@@ -18,7 +18,7 @@ namespace Strategy.Core
             CommandRejected = null;
         }
 
-        public static bool Dispatch(PlayerCommand command, Action<PlayerCommand> offlineExecutor)
+        public static bool Dispatch(PlayerCommand command, Func<PlayerCommand, bool> offlineExecutor)
         {
             CommandSubmitted?.Invoke(command);
 
@@ -28,7 +28,16 @@ namespace Strategy.Core
                 return false;
             }
 
-            offlineExecutor?.Invoke(command);
+            // Без виконавця перевіряємо лише коректність параметрів команди.
+            if (offlineExecutor == null)
+                return true;
+
+            if (!offlineExecutor(command))
+            {
+                CommandRejected?.Invoke(command, $"Cannot execute {command.Type} in the current game state.");
+                return false;
+            }
+
             CommandExecuted?.Invoke(command);
             return true;
         }

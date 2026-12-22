@@ -373,7 +373,7 @@ namespace Strategy.UI
                 _rootGroup = GetComponent<CanvasGroup>();
 
             if (_saveGameManager == null)
-                _saveGameManager = FindFirstObjectByType<SaveGameManager>();
+                _saveGameManager = FindAnyObjectByType<SaveGameManager>();
         }
 
         private void ResolveDependencies()

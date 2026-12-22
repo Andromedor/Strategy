@@ -39,6 +39,8 @@ namespace Strategy.Buildings
         [SerializeField] private Color _invalidColor = new Color(1f, 0f, 0f, 0.5f);
 
         public static bool IsPlacing { get; private set; }
+        private static int _lastPlacementClickFrame = -1;
+        public static bool ConsumesWorldClick => IsPlacing || _lastPlacementClickFrame == Time.frameCount;
         private bool _isValidPlacement;
         private bool _canPlaceClick;
 
@@ -49,9 +51,7 @@ namespace Strategy.Buildings
         private ConstructionCenter _currentConstructionCenter;
         private Vector2Int _currentGridCell;
         private int _rotationSteps;
-        private readonly List<BehaviourState> _previewBehaviourStates = new();
-        private readonly List<ColliderState> _previewColliderStates = new();
-        private readonly List<RigidbodyState> _previewRigidbodyStates = new();
+        private readonly HashSet<Vector2Int> _visitedBuildAreaCells = new();
         private readonly List<Vector2Int> _gridCellBuffer = new();
         private readonly List<Vector3> _gridCellCenterBuffer = new();
         private readonly List<Vector2Int> _invalidGridCellBuffer = new();
@@ -64,6 +64,7 @@ namespace Strategy.Buildings
         private static void ResetStaticState()
         {
             IsPlacing = false;
+            _lastPlacementClickFrame = -1;
         }
 
         private void Awake()
@@ -82,6 +83,8 @@ namespace Strategy.Buildings
         {
             EventManager.OnConstructionCenterSelected -= SetConstructionCenter;
             EventManager.OnConstructionClosed -= ClearConstructionCenter;
+            if (_currentBuildingData != null)
+                EndPlacement();
         }
 
         /// <summary>Зберігає активний ConstructionCenter, якщо він належить поточній команді; інакше очищає посилання.</summary>
@@ -96,7 +99,7 @@ namespace Strategy.Buildings
         private void ClearConstructionCenter()
         {
             if (IsPlacing)
-                CancelPlacement();
+                EndPlacement();
 
             if (_currentConstructionCenter != null)
                 _currentConstructionCenter.HideBuildArea();
@@ -109,9 +112,9 @@ namespace Strategy.Buildings
             if (!IsPlacing || _previewObject == null || Mouse.current == null)
                 return;
 
-            PositionObject();
+            bool hasGround = TryPositionObject();
             HandleRotation();
-            CheckPlacement();
+            CheckPlacement(hasGround);
             UpdatePreviewColor();
             UpdateBuildAreaGridMarkers();
 
@@ -134,7 +137,9 @@ namespace Strategy.Buildings
 
             if (Mouse.current.rightButton.wasPressedThisFrame)
             {
-                CancelPlacement();
+                // Порядок Update не повинен перетворювати скасування будівництва на наказ руху.
+                _lastPlacementClickFrame = Time.frameCount;
+                EndPlacement();
             }
         }
 
@@ -166,8 +171,7 @@ namespace Strategy.Buildings
             _renderers = _previewObject.GetComponentsInChildren<Renderer>();
             _propertyBlock = new MaterialPropertyBlock();
 
-            PositionObject();
-            CheckPlacement();
+            CheckPlacement(TryPositionObject());
             UpdatePreviewColor();
         }
 
@@ -182,67 +186,56 @@ namespace Strategy.Buildings
             _previewObject = Instantiate(prefab, inactiveRoot.transform);
             _previewObject.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
 
-            CacheAndDisablePreviewGameplay();
+            DisablePreviewGameplay();
 
             _previewObject.transform.SetParent(previewContainer, true);
             _previewObject.SetActive(true);
             Destroy(inactiveRoot);
         }
 
-        /// <summary>Зберігає початкові стани увімкнення/кінематики всіх Behaviour, Collider та Rigidbody на попередньому перегляді, після чого вимикає їх.</summary>
-        private void CacheAndDisablePreviewGameplay()
+        // Готова будівля створюється окремо, тому зберігати стани компонентів копії не потрібно.
+        private void DisablePreviewGameplay()
         {
-            _previewBehaviourStates.Clear();
-            _previewColliderStates.Clear();
-            _previewRigidbodyStates.Clear();
-
             foreach (Behaviour behaviour in _previewObject.GetComponentsInChildren<Behaviour>(true))
-            {
-                _previewBehaviourStates.Add(new BehaviourState(behaviour));
                 behaviour.enabled = false;
-            }
 
             foreach (Collider previewCollider in _previewObject.GetComponentsInChildren<Collider>(true))
-            {
-                _previewColliderStates.Add(new ColliderState(previewCollider));
                 previewCollider.enabled = false;
-            }
 
             foreach (Rigidbody rigidbody in _previewObject.GetComponentsInChildren<Rigidbody>(true))
             {
-                _previewRigidbodyStates.Add(new RigidbodyState(rigidbody));
                 rigidbody.detectCollisions = false;
                 rigidbody.isKinematic = true;
             }
         }
 
         /// <summary>Кидає промінь від курсора миші проти маски землі та переміщує об'єкт попереднього перегляду до точки попадання.</summary>
-        private void PositionObject()
+        private bool TryPositionObject()
         {
             if (_camera == null)
                 _camera = UnityEngine.Camera.main;
 
             if (_camera == null || Mouse.current == null)
-                return;
+                return false;
 
             Ray ray = _camera.ScreenPointToRay(Mouse.current.position.ReadValue());
-            if (Physics.Raycast(ray, out var hit, 1000,_groundMask))
-            {
-                if (IsGridPlacementActive())
-                {
-                    _currentGridCell = BuildingGridPlacementService.WorldToCell(hit.point, _gridConfig);
-                    _previewObject.transform.SetPositionAndRotation(
-                        BuildingGridPlacementService.GetPlacementPosition(
-                            _currentBuildingData,
-                            _currentGridCell,
-                            _rotationSteps,
-                            _gridConfig),
-                        BuildingGridPlacementService.RotationFromSteps(_rotationSteps));
-                    return;
-                }
+            if (!Physics.Raycast(ray, out var hit, 1000f, _groundMask))
+                return false;
 
+            if (IsGridPlacementActive())
+            {
+                _currentGridCell = BuildingGridPlacementService.WorldToCell(hit.point, _gridConfig);
+                _previewObject.transform.SetPositionAndRotation(
+                    BuildingGridPlacementService.GetPlacementPosition(
+                        _currentBuildingData, _currentGridCell, _rotationSteps, _gridConfig),
+                    BuildingGridPlacementService.RotationFromSteps(_rotationSteps));
+            }
+            else
+            {
                 _previewObject.transform.position = hit.point;
             }
+
+            return true;
         }
 
         /// <summary>Обертає об'єкт попереднього перегляду на _rotationStep градусів навколо осі Y при натисканні Q або E.</summary>
@@ -294,11 +287,11 @@ namespace Strategy.Buildings
         /// Встановлює _isValidPlacement, перевіряючи, чи знаходиться попередній перегляд усередині дійсної зони будівництва
         /// та чи не виявляє OverlapBox у його позиції жодних блокуючих об'єктів.
         /// </summary>
-        private void CheckPlacement()
+        private void CheckPlacement(bool hasGround)
         {
             _isValidPlacement = true;
 
-            if (!HasAvailableConstructionArea())
+            if (!hasGround || !HasAvailableConstructionArea())
             {
                 _isValidPlacement = false;
                 RefreshGridFootprintBuffers();
@@ -381,19 +374,6 @@ namespace Strategy.Buildings
             UpdateGridMarkers();
         }
 
-        /// <summary>Видаляє блок властивостей тонування з усіх рендерерів попереднього перегляду, відновлюючи їх оригінальний вигляд матеріалу.</summary>
-        private void ResetPreviewColor()
-        {
-            if (_renderers == null)
-                return;
-
-            foreach (Renderer renderer in _renderers)
-            {
-                if (renderer != null)
-                    renderer.SetPropertyBlock(null);
-            }
-        }
-
         /// <summary>
         /// Витрачає ресурси, створює чистий інстанс будівлі з prefab і прибирає preview.
         /// Це не переносить вимкнені preview-компоненти в gameplay-об'єкт.
@@ -412,7 +392,6 @@ namespace Strategy.Buildings
             int placedRotationSteps = _rotationSteps;
             BuildingData placedData = _currentBuildingData;
             TeamType placedTeam = ResolveCurrentTeam();
-            GameObject preview = _previewObject;
 
             GameObject building = Instantiate(
                 placedData.Prefab,
@@ -436,13 +415,7 @@ namespace Strategy.Buildings
             }
 
             BeginPlacedBuildingConstruction(building, placedData);
-            Destroy(preview);
-            ClearPreviewState();
-
-            _previewObject = null;
-            IsPlacing = false;
-
-            HideAllBuildAreas();
+            EndPlacement();
         }
 
         /// <summary>Запускає стан будівництва для щойно розміщеної будівлі.</summary>
@@ -458,48 +431,13 @@ namespace Strategy.Buildings
             construction.Begin(buildingData);
         }
 
-        private void CancelPlacement()
+        private void EndPlacement()
         {
             if (_previewObject != null)
                 Destroy(_previewObject);
 
-            ClearPreviewState();
-
             _previewObject = null;
             IsPlacing = false;
-            HideAllBuildAreas();
-        }
-
-        /// <summary>Повторно вмикає всі Behaviour, Collider та Rigidbody підтвердженої будівлі, використовуючи збережені початкові стани.</summary>
-        private void RestorePreviewGameplay()
-        {
-            foreach (RigidbodyState state in _previewRigidbodyStates)
-            {
-                if (state.Component == null)
-                    continue;
-
-                state.Component.isKinematic = state.IsKinematic;
-                state.Component.detectCollisions = state.DetectCollisions;
-            }
-
-            foreach (ColliderState state in _previewColliderStates)
-            {
-                if (state.Component != null)
-                    state.Component.enabled = state.Enabled;
-            }
-
-            foreach (BehaviourState state in _previewBehaviourStates)
-            {
-                if (state.Component != null)
-                    state.Component.enabled = state.Enabled;
-            }
-        }
-
-        private void ClearPreviewState()
-        {
-            _previewBehaviourStates.Clear();
-            _previewColliderStates.Clear();
-            _previewRigidbodyStates.Clear();
             _renderers = null;
             _propertyBlock = null;
             _currentBuildingData = null;
@@ -507,6 +445,7 @@ namespace Strategy.Buildings
             _gridCellCenterBuffer.Clear();
             _invalidGridCellBuffer.Clear();
             HideGridMarkers();
+            HideAllBuildAreas();
         }
 
         /// <summary>Вираховує економічну вартість будівлі з ресурсів гравця; повертає true, якщо доступно (або безкоштовно).</summary>
@@ -606,7 +545,7 @@ namespace Strategy.Buildings
             }
 
             _buildAreaGridCellCenters.Clear();
-            HashSet<Vector2Int> visitedCells = new();
+            _visitedBuildAreaCells.Clear();
             float cellSize = BuildingGridPlacementService.ResolveCellSize(_gridConfig);
 
             foreach (ConstructionCenter center in ConstructionCenter.All)
@@ -623,16 +562,12 @@ namespace Strategy.Buildings
                     {
                         Vector2Int cell = centerCell + new Vector2Int(x, y);
 
-                        if (!visitedCells.Add(cell))
-                            continue;
-
-                        // exclude cells occupied by the current building footprint to prevent z-fighting
                         if (_gridCellBuffer.Contains(cell))
                             continue;
 
                         Vector3 cellCenter = BuildingGridPlacementService.CellToWorld(cell, _gridConfig);
-
-                        if (center.IsInsideBuildArea(cellCenter))
+                        // Клітинка поза радіусом одного центру може бути в зоні сусіднього.
+                        if (center.IsInsideBuildArea(cellCenter) && _visitedBuildAreaCells.Add(cell))
                             _buildAreaGridCellCenters.Add(cellCenter);
                     }
                 }
@@ -752,7 +687,6 @@ namespace Strategy.Buildings
             return false;
         }
 
-        /// <summary>Повертає true, якщо центр активний і або не має TeamComponent, або його команда збігається з _currentTeam.</summary>
         private bool IsConstructionCenterForCurrentTeam(ConstructionCenter center)
         {
             if (center == null || !center.isActiveAndEnabled)
@@ -772,44 +706,6 @@ namespace Strategy.Buildings
         {
             public GameObject GameObject;
             public Renderer[] Renderers;
-        }
-
-        private struct BehaviourState
-        {
-            public BehaviourState(Behaviour component)
-            {
-                Component = component;
-                Enabled = component.enabled;
-            }
-
-            public Behaviour Component;
-            public bool Enabled;
-        }
-
-        private struct ColliderState
-        {
-            public ColliderState(Collider component)
-            {
-                Component = component;
-                Enabled = component.enabled;
-            }
-
-            public Collider Component;
-            public bool Enabled;
-        }
-
-        private struct RigidbodyState
-        {
-            public RigidbodyState(Rigidbody component)
-            {
-                Component = component;
-                IsKinematic = component.isKinematic;
-                DetectCollisions = component.detectCollisions;
-            }
-
-            public Rigidbody Component;
-            public bool IsKinematic;
-            public bool DetectCollisions;
         }
     }
 }

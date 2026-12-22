@@ -75,6 +75,7 @@ namespace Strategy.Tests
         private readonly Type _eventManagerType = Type.GetType(EventManagerTypeName);
         private readonly Type _teamRelationsType = Type.GetType(TeamRelationsTypeName);
         private readonly Type _teamType = Type.GetType(TeamTypeName);
+        private readonly Type _teamComponentType = Type.GetType("Strategy.Units.TeamComponent, Assembly-CSharp");
         private readonly Type _gameTickRunnerType = Type.GetType(GameTickRunnerTypeName);
 
         private GameObject _navMeshRoot;
@@ -85,6 +86,7 @@ namespace Strategy.Tests
         public IEnumerator SetUp()
         {
             Assert.NotNull(_buildingProductionType);
+            Assert.NotNull(_teamComponentType);
             Assert.NotNull(_buildingHealthType);
             Assert.NotNull(_unitSpawnActivatorType);
             Assert.NotNull(_unitDestinationReservationsType);
@@ -542,6 +544,105 @@ namespace Strategy.Tests
         }
 
         [UnityTest]
+        public IEnumerator SelectionCardsGroupByDataAndCountHiddenUnits()
+        {
+            GameObject panelObject = new("Selection Info");
+            Component panel = panelObject.AddComponent(_selectionInfoPanelUiType);
+            ScriptableObject first = ScriptableObject.CreateInstance(_unitDataType);
+            ScriptableObject second = ScriptableObject.CreateInstance(_unitDataType);
+            first.name = second.name = "Tank";
+            SetField(panel, "_maxVisibleUnitCards", 2);
+            try
+            {
+                foreach (ScriptableObject data in new[] { first, second, first, null, null })
+                {
+                    GameObject unit = new("Tank");
+                    unit.transform.SetParent(panelObject.transform);
+                    if (data != null)
+                        SetField(unit.AddComponent(_unitCombatType), "_unitData", data);
+                    InvokeStaticVoid(_eventManagerType, "RaiseUnitSelected", unit);
+                }
+
+                yield return null;
+                IList cards = (IList)GetFieldValue(panel, "_visibleCardModels");
+                Assert.AreEqual(2, cards.Count);
+                Assert.AreEqual(2, GetPropertyValue<int>(cards[0], "Count"));
+                Assert.AreEqual("More", GetPropertyValue<string>(cards[1], "DisplayName"));
+                Assert.AreEqual(3, GetPropertyValue<int>(cards[1], "Count"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(panelObject);
+                UnityEngine.Object.DestroyImmediate(first);
+                UnityEngine.Object.DestroyImmediate(second);
+            }
+        }
+
+        [Test]
+        public void UnrelatedUnitDeathKeepsFactoryInfoVisible()
+        {
+            GameObject panelObject = new("Selection Info");
+            GameObject unit = new("Unselected Unit");
+            Component factory = CreateSelectableFactory("Selected Factory");
+            try
+            {
+                Component panel = panelObject.AddComponent(_selectionInfoPanelUiType);
+                InvokeStaticVoid(_eventManagerType, "RaiseFactorySelected", factory);
+                InvokeStaticVoid(_eventManagerType, "RaiseUnitDeselected", unit);
+                Assert.AreSame(factory, GetFieldValue(panel, "_selectedObject"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(panelObject);
+                UnityEngine.Object.DestroyImmediate(factory.gameObject);
+                UnityEngine.Object.DestroyImmediate(unit);
+            }
+        }
+
+        [Test]
+        public void AttackCommandPublishesOneTargetChangePerUnit()
+        {
+            GameObject unit = new("Attacker");
+            GameObject target = new("Target");
+            EventInfo changed = _eventManagerType.GetEvent("OnUnitAttackTargetChanged");
+            int count = 0;
+            void CountChanges(GameObject sender, Transform destination)
+            {
+                if (sender == unit && destination == target.transform)
+                    count++;
+            }
+
+            Action<GameObject, Transform> handler = CountChanges;
+            changed.AddEventHandler(null, handler);
+            try
+            {
+                unit.AddComponent(_teamComponentType);
+                unit.AddComponent(_unitCombatType);
+                InvokeVoid(target.AddComponent(_teamComponentType), "SetTeam", Enum.Parse(_teamType, "Enemy"));
+                target.AddComponent(_buildingHealthType);
+                Type commands = Type.GetType("Strategy.Core.PlayerCommand, Assembly-CSharp");
+                Type executor = Type.GetType("Strategy.Core.PlayerCommandExecutor, Assembly-CSharp");
+                object command = commands.GetMethod("AttackTarget").Invoke(null, new object[]
+                {
+                    Enum.Parse(_teamType, "Player"), 0, new[] { unit }, target.transform
+                });
+                Type dispatcher = Type.GetType("Strategy.Core.CommandDispatcher, Assembly-CSharp");
+                Type callback = typeof(Func<,>).MakeGenericType(commands, typeof(bool));
+                Delegate execute = executor.GetMethod("Execute").CreateDelegate(callback);
+                Assert.IsTrue(InvokeStaticBool(dispatcher, "Dispatch", command, execute));
+                InvokeVoid(target.GetComponent(_teamComponentType), "SetTeam", Enum.Parse(_teamType, "Player"));
+                Assert.IsFalse(InvokeStaticBool(dispatcher, "Dispatch", command, execute));
+                Assert.AreEqual(1, count);
+            }
+            finally
+            {
+                changed.RemoveEventHandler(null, handler);
+                UnityEngine.Object.DestroyImmediate(unit);
+                UnityEngine.Object.DestroyImmediate(target);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator SelectionInfoKeepsUnitsWhenBuildingSelectionClosesOnSameMouseRelease()
         {
             GameObject panelObject = new GameObject("Selection Info Regression Panel");
@@ -604,6 +705,7 @@ namespace Strategy.Tests
             Component selectionController = cameraObject.AddComponent(_unitCommandControllerType);
             Component factory = CreateSelectableFactory("Selectable Factory");
             GameObject baseObject = new GameObject("MilitaryBase");
+            baseObject.AddComponent(_teamComponentType);
             baseObject.layer = LayerMask.NameToLayer("Building");
             baseObject.AddComponent<BoxCollider>();
             baseObject.AddComponent(_constructionCenterType);
@@ -682,6 +784,7 @@ namespace Strategy.Tests
             GameObject unit = CreateUnit(new Vector3(0f, 0f, 0f));
             Component factory = CreateSelectableFactory("Grouped Factory");
             GameObject baseObject = new GameObject("Grouped MilitaryBase");
+            baseObject.AddComponent(_teamComponentType);
             baseObject.layer = LayerMask.NameToLayer("Building");
             baseObject.AddComponent<BoxCollider>();
             baseObject.AddComponent(_constructionCenterType);
@@ -882,6 +985,77 @@ namespace Strategy.Tests
             UnityEngine.Object.Destroy(item);
             UnityEngine.Object.Destroy(config);
         }
+
+        [Test]
+        public void SquadMoveAssignsDistinctFormationSlots()
+        {
+            Type commands = Type.GetType("Strategy.Core.PlayerCommand, Assembly-CSharp");
+            Type executor = Type.GetType("Strategy.Core.PlayerCommandExecutor, Assembly-CSharp");
+            GameObject[] units = new GameObject[6];
+            try
+            {
+                for (int i = 0; i < units.Length; i++)
+                {
+                    units[i] = CreateUnit(new Vector3(-15f + 6f * i, 0f, -10f));
+                    units[i].AddComponent(_teamComponentType);
+                }
+
+                object command = commands.GetMethod("MoveUnits").Invoke(null, new object[]
+                {
+                    Enum.Parse(_teamType, "Player"), 0, units, new Vector3(0f, 0f, 12f)
+                });
+                Assert.IsTrue(InvokeStaticBool(executor, "Execute", command));
+                HashSet<Vector3> destinations = new();
+                foreach (GameObject unit in units)
+                    Assert.IsTrue(destinations.Add(unit.GetComponent<NavMeshAgent>().destination));
+            }
+            finally
+            {
+                foreach (GameObject unit in units)
+                    UnityEngine.Object.DestroyImmediate(unit);
+            }
+        }
+
+#if UNITY_EDITOR
+        [Test]
+        public void ProductionPanelReusesAuthoredButtonWhenFactoryChanges()
+        {
+            GameObject prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                "Assets/Prefabs/UI/ProductionButtonPrefab.prefab");
+            GameObject root = new("Production Panel", typeof(RectTransform));
+            root.SetActive(false);
+            Component panel = root.AddComponent(Type.GetType("Strategy.UI.ProductionPanelUI, Assembly-CSharp"));
+            SetField(panel, "_contentRoot", root.transform);
+            SetField(panel, "_buttonPrefab", prefab.GetComponent(_productionButtonUiType));
+            ScriptableObject config = ScriptableObject.CreateInstance(_productionConfigType);
+            ScriptableObject item = CreateProductionItem("Tank", 5f, out GameObject unitPrefab);
+            InvokeVoid(config, "AddItem", item);
+            Component factory = CreateProductionFactory("Factory", config);
+            Component empty = CreateSelectableFactory("Empty Factory");
+            try
+            {
+                InvokeVoid(panel, "OpenFactory", factory);
+                Transform button = root.transform.GetChild(0);
+                InvokeVoid(panel, "OpenFactory", empty);
+                Assert.IsFalse(button.gameObject.activeSelf);
+                InvokeVoid(panel, "OpenFactory", factory);
+                Assert.AreEqual(1, root.transform.childCount);
+                Assert.AreSame(button, root.transform.GetChild(0));
+                Assert.IsTrue(button.gameObject.activeSelf);
+                Assert.AreEqual("Tank", GetStringProperty(button.Find("NameText").GetComponent(_textMeshProUiType), "text"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(factory.gameObject);
+                UnityEngine.Object.DestroyImmediate(empty.gameObject);
+                UnityEngine.Object.DestroyImmediate(unitPrefab);
+                UnityEngine.Object.DestroyImmediate(GetPropertyValue<UnityEngine.Object>(item, "UnitData"));
+                UnityEngine.Object.DestroyImmediate(item);
+                UnityEngine.Object.DestroyImmediate(config);
+            }
+        }
+#endif
 
         [UnityTest]
         public IEnumerator ProductionButtonUiShowsQueueBadgeAndActiveProgress()

@@ -27,6 +27,7 @@ namespace Strategy.UI
         [SerializeField, Min(0.03f)] private float _productionStateRefreshInterval = 0.1f;
 
         private readonly List<ProductionButtonUI> _buttons = new();
+        private readonly Stack<ProductionButtonUI> _spareButtons = new();
         private readonly List<BuildingProduction> _selectedFactories = new();
         private readonly List<ProductionItemData> _displayItems = new();
         private readonly List<BuildingProduction> _stateFactories = new();
@@ -40,6 +41,7 @@ namespace Strategy.UI
             EventManager.OnSelectionChanged += OnSelectionChanged;
             ResourceManager.OnResourceChanged += RefreshButtons;
             BuildingProduction.FactoriesChanged += RefreshCurrentFactory;
+            ApplyLayout();
             OpenFactory(GetInitialFactory());
         }
 
@@ -79,10 +81,6 @@ namespace Strategy.UI
                 : GetInitialFactory());
         }
 
-        /// <summary>
-        /// Очищає існуючі кнопки та створює новий набір рядків <see cref="ProductionButtonUI"/>
-        /// для кожного дійсного <see cref="ProductionItemData"/> на <paramref name="factory"/>.
-        /// </summary>
         private void OpenFactory(BuildingProduction factory)
         {
             if (factory != null && !BelongsToTeam(factory))
@@ -96,36 +94,10 @@ namespace Strategy.UI
                 _selectedFactories.Add(factory);
             }
 
-            ClearButtons();
-
             BuildDisplayItems();
-            int validItems = CountValidItems(_displayItems);
-            ApplyLayout(validItems);
-
-            if (_currentFactory == null && _selectedFactories.Count == 0)
-            {
-                SetEmptyText(string.Empty);
-                return;
-            }
-
             SetEmptyText(string.Empty);
-
-            foreach (ProductionItemData item in _displayItems)
-            {
-                if (item == null)
-                    continue;
-
-                ProductionButtonUI button =
-                    Instantiate(_buttonPrefab, _contentRoot);
-
-                button.SetStyle(_fontAsset, _buttonSprite);
-                button.Initialize(item, OnItemClicked);
-                _buttons.Add(button);
-            }
-
-            RebuildLayout();
+            SyncButtons();
             RefreshButtons(ResourceManager.Instance != null ? ResourceManager.Instance.Resource : 0);
-            RefreshProductionStates();
         }
 
         /// <summary>
@@ -160,7 +132,6 @@ namespace Strategy.UI
             CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
 
             RefreshButtons(ResourceManager.Instance != null ? ResourceManager.Instance.Resource : 0);
-            RefreshProductionStates();
         }
 
         /// <summary>
@@ -214,28 +185,46 @@ namespace Strategy.UI
                 _stateFactories.Add(_currentFactory);
         }
 
-        /// <summary>Знищує всі створені дочірні кнопки та очищає список кнопок.</summary>
-        private void ClearButtons()
+        private void SyncButtons()
         {
-            if (_contentRoot == null)
+            bool layoutChanged = _buttons.Count != _displayItems.Count;
+            while (_buttons.Count > _displayItems.Count)
             {
-                _buttons.Clear();
-                return;
+                int last = _buttons.Count - 1;
+                ProductionButtonUI button = _buttons[last];
+                _buttons.RemoveAt(last);
+                button.gameObject.SetActive(false);
+                _spareButtons.Push(button);
             }
 
-            foreach (Transform child in _contentRoot)
+            for (int i = 0; i < _displayItems.Count; i++)
             {
-                Destroy(child.gameObject);
+                if (i == _buttons.Count)
+                {
+                    ProductionButtonUI button = _spareButtons.Count > 0
+                        ? _spareButtons.Pop()
+                        : Instantiate(_buttonPrefab, _contentRoot);
+                    button.SetStyle(_fontAsset, _buttonSprite);
+                    _buttons.Add(button);
+                }
+
+                ProductionButtonUI current = _buttons[i];
+                if (current.Item != _displayItems[i])
+                    current.Initialize(_displayItems[i], OnItemClicked);
+
+                if (!current.gameObject.activeSelf)
+                    current.gameObject.SetActive(true);
             }
 
-            _buttons.Clear();
+            if (layoutChanged)
+                RebuildLayout();
         }
 
         /// <summary>
         /// Налаштовує <see cref="GridLayoutGroup"/> та <see cref="ContentSizeFitter"/> на кореневому
         /// контейнері для фіксованого 3-колонкового макету з автоматичним підбором висоти.
         /// </summary>
-        private void ApplyLayout(int itemCount)
+        private void ApplyLayout()
         {
             GridLayoutGroup grid = _contentRoot != null
                 ? _contentRoot.GetComponent<GridLayoutGroup>()
@@ -344,7 +333,7 @@ namespace Strategy.UI
 
             foreach (ProductionItemData item in factory.Items)
             {
-                if (item != null && !ContainsEquivalentItem(_displayItems, item))
+                if (IsValidProductionItem(item) && !ContainsEquivalentItem(_displayItems, item))
                     _displayItems.Add(item);
             }
         }
@@ -382,22 +371,6 @@ namespace Strategy.UI
         private static bool IsValidProductionItem(ProductionItemData item)
         {
             return item != null && item.UnitData != null && item.UnitData.Prefab != null;
-        }
-
-        private static int CountValidItems(IReadOnlyList<ProductionItemData> items)
-        {
-            if (items == null)
-                return 0;
-
-            int count = 0;
-
-            foreach (ProductionItemData item in items)
-            {
-                if (item != null)
-                    count++;
-            }
-
-            return count;
         }
 
         /// <summary>

@@ -12,6 +12,7 @@ namespace Strategy.Buildings
         private static readonly Dictionary<Vector2Int, GameObject> CellOwners = new();
         private static readonly Dictionary<GameObject, List<Vector2Int>> OwnerCells = new();
         private static readonly List<Vector2Int> SharedCells = new();
+        private static readonly Collider[] CellHits = new Collider[16];
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -392,24 +393,33 @@ namespace Strategy.Buildings
             LayerMask blockMask,
             Transform ignoredRoot)
         {
-            Collider[] hits = Physics.OverlapBox(
-                center,
-                halfExtents,
-                Quaternion.identity,
-                blockMask,
-                QueryTriggerInteraction.Collide);
+            if (blockMask.value == 0)
+                return false;
 
-            foreach (Collider hit in hits)
+            if (ignoredRoot == null)
+                return Physics.CheckBox(center, halfExtents, Quaternion.identity, blockMask, QueryTriggerInteraction.Collide);
+
+            int count = Physics.OverlapBoxNonAlloc(
+                center, halfExtents, CellHits, Quaternion.identity, blockMask, QueryTriggerInteraction.Collide);
+            bool blocked = false;
+            for (int i = 0; i < count; i++)
             {
-                if (hit == null)
-                    continue;
-
-                if (ignoredRoot != null && hit.transform.IsChildOf(ignoredRoot))
-                    continue;
-
-                return true;
+                Collider hit = CellHits[i];
+                CellHits[i] = null;
+                if (hit != null && !hit.transform.IsChildOf(ignoredRoot))
+                    blocked = true;
             }
 
+            if (blocked || count < CellHits.Length)
+                return blocked;
+
+            // Якщо буфер заповнив лише попередній перегляд, інший колайдер міг не потрапити у вибірку.
+            foreach (Collider hit in Physics.OverlapBox(
+                         center, halfExtents, Quaternion.identity, blockMask, QueryTriggerInteraction.Collide))
+            {
+                if (hit != null && !hit.transform.IsChildOf(ignoredRoot))
+                    return true;
+            }
             return false;
         }
 

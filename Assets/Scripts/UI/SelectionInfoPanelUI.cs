@@ -32,6 +32,7 @@ namespace Strategy.UI
         private readonly List<SelectionUnitCardViewModel> _visibleCardModels = new();
         private Object _selectedObject;
         private float _nextRefreshTime;
+        private bool _unitsChanged;
 
         private void OnEnable()
         {
@@ -56,15 +57,21 @@ namespace Strategy.UI
             EventManager.OnBuildingDestroyed -= OnBuildingDestroyed;
         }
 
-        private void Update()
+        private void LateUpdate()
         {
-            if (Time.unscaledTime < _nextRefreshTime)
+            // Під час виділення рамкою надходить подія для кожного юніта. Картки будуємо один раз за кадр.
+            if (!_unitsChanged && Time.unscaledTime < _nextRefreshTime)
                 return;
 
             _nextRefreshTime = Time.unscaledTime + 0.25f;
 
-            if (_selectedUnits.Count > 0)
-                RefreshUnits();
+            if (_unitsChanged || _selectedUnits.Count > 0)
+            {
+                int previousCount = _selectedUnits.Count;
+                RemoveDeadUnits();
+                if (_unitsChanged || _selectedUnits.Count != previousCount || _selectedUnits.Count == 1)
+                    RefreshUnits();
+            }
             else if (_selectedObject != null)
                 RefreshObject();
         }
@@ -72,27 +79,19 @@ namespace Strategy.UI
         /// <summary>Додає юніт до списку вибору та оновлює відображення.</summary>
         private void OnUnitSelected(GameObject unit)
         {
-            if (unit == null)
+            if (unit == null || _selectedUnits.Contains(unit))
                 return;
 
             _selectedObject = null;
-
-            if (!_selectedUnits.Contains(unit))
-                _selectedUnits.Add(unit);
-
-            RefreshUnits();
+            _selectedUnits.Add(unit);
+            _unitsChanged = true;
         }
 
         /// <summary>Видаляє юніт із вибору та або оновлює решту списку, або показує стан бездіяльності.</summary>
         private void OnUnitDeselected(GameObject unit)
         {
-            if (unit != null)
-                _selectedUnits.Remove(unit);
-
-            if (_selectedUnits.Count > 0)
-                RefreshUnits();
-            else
-                ShowIdle();
+            if (_selectedUnits.Remove(unit))
+                _unitsChanged = true;
         }
 
         /// <summary>Перемикає відображення на інформацію про завод, очищуючи будь-який вибір юнітів.</summary>
@@ -127,13 +126,8 @@ namespace Strategy.UI
         {
             _selectedObject = null;
 
-            if (_selectedUnits.Count > 0)
-            {
-                RefreshUnits();
-                return;
-            }
-
-            ShowIdle();
+            if (_selectedUnits.Count == 0)
+                ShowIdle();
         }
 
         private void OnBuildingDestroyed(GameObject building)
@@ -152,17 +146,11 @@ namespace Strategy.UI
             _selectedObject = null;
             SetInfoTextVisible(true);
             SetText("No selection", "Select units or buildings", "Orders and object data will appear here.");
-            SetCompactRows(null);
-            SetUnitCards(null);
         }
 
-        /// <summary>
-        /// Видаляє знищені юніти з вибору, потім відображає характеристики одного юніта або
-        /// компактний список кількох юнітів залежно від кількості у виборі.
-        /// </summary>
         private void RefreshUnits()
         {
-            RemoveDeadUnits();
+            _unitsChanged = false;
 
             if (_selectedUnits.Count == 0)
             {
@@ -259,7 +247,10 @@ namespace Strategy.UI
         /// <summary>Очищає список вибраних юнітів та видаляє рядки компактного списку.</summary>
         private void ClearUnits()
         {
+            _unitsChanged = false;
             _selectedUnits.Clear();
+            _unitGroups.Clear();
+            _visibleCardModels.Clear();
             SetCompactRows(null);
             SetUnitCards(null);
         }
@@ -341,8 +332,8 @@ namespace Strategy.UI
 
                 UnitCombat combat = unit.GetComponent<UnitCombat>();
                 UnitData data = combat != null ? combat.UnitData : null;
-                string key = data != null ? data.GetInstanceID().ToString() : GetDisplayName(unit.name);
-                int groupIndex = FindGroupIndex(key);
+                string fallbackName = data == null ? GetDisplayName(unit.name) : null;
+                int groupIndex = FindGroupIndex(data, fallbackName);
 
                 if (groupIndex >= 0)
                 {
@@ -350,9 +341,9 @@ namespace Strategy.UI
                     continue;
                 }
 
-                string displayName = ResolveUnitDisplayName(data, unit);
+                string displayName = fallbackName ?? ResolveUnitDisplayName(data, unit);
                 _unitGroups.Add(new SelectionUnitGroup(
-                    key,
+                    data,
                     displayName,
                     data != null ? data.SelectionIcon : null,
                     ResolveFallbackText(data, displayName),
@@ -386,11 +377,12 @@ namespace Strategy.UI
             return _visibleCardModels;
         }
 
-        private int FindGroupIndex(string key)
+        private int FindGroupIndex(UnitData data, string fallbackName)
         {
             for (int i = 0; i < _unitGroups.Count; i++)
             {
-                if (_unitGroups[i].Key == key)
+                SelectionUnitGroup group = _unitGroups[i];
+                if (group.Data == data && (data != null || group.DisplayName == fallbackName))
                     return i;
             }
 
@@ -516,16 +508,16 @@ namespace Strategy.UI
 
         private sealed class SelectionUnitGroup
         {
-            public SelectionUnitGroup(string key, string displayName, Sprite icon, string fallbackText, int count)
+            public SelectionUnitGroup(UnitData data, string displayName, Sprite icon, string fallbackText, int count)
             {
-                Key = key;
+                Data = data;
                 DisplayName = displayName;
                 Icon = icon;
                 FallbackText = fallbackText;
                 Count = count;
             }
 
-            public string Key { get; }
+            public UnitData Data { get; }
             public string DisplayName { get; }
             public Sprite Icon { get; }
             public string FallbackText { get; }

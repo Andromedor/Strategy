@@ -39,8 +39,10 @@ namespace Strategy.UI
         {
             EventManager.OnConstructionCentersChanged += RefreshAvailability;
             ResourceManager.OnTeamResourceChanged += OnTeamResourceChanged;
-            BuildButtons();
-            RefreshAvailability();
+            if (_buttons.Count == 0)
+                BuildButtons();
+            else
+                RefreshAvailability();
         }
 
         private void OnDisable()
@@ -244,7 +246,7 @@ namespace Strategy.UI
         private void StartPlacement(BuildingData building)
         {
             if (_placementManager == null)
-                _placementManager = FindFirstObjectByType<BuildingPlacementManager>();
+                _placementManager = FindAnyObjectByType<BuildingPlacementManager>();
 
             if (_placementManager == null || building == null)
                 return;
@@ -292,13 +294,12 @@ namespace Strategy.UI
                 RefreshAvailability();
         }
 
-        /// <summary>Знищує всі дочірні GameObject під кореневим контейнером та очищає список кнопок.</summary>
         private void ClearButtons()
         {
-            if (_contentRoot != null)
+            foreach (Button button in _buttons)
             {
-                foreach (Transform child in _contentRoot)
-                    Destroy(child.gameObject);
+                if (button != null)
+                    Destroy(button.gameObject);
             }
 
             _buttons.Clear();

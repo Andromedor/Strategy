@@ -60,7 +60,7 @@ namespace Strategy.UI
 
         private void SpawnMatch()
         {
-            MatchStartSpawner spawner = FindFirstObjectByType<MatchStartSpawner>();
+            MatchStartSpawner spawner = FindAnyObjectByType<MatchStartSpawner>();
             if (spawner == null)
             {
                 SetStatus("MatchStartSpawner not found.");
@@ -94,7 +94,7 @@ namespace Strategy.UI
             }
 
             bool spawned = spawner.SpawnAll();
-            FindFirstObjectByType<AiDirector>()?.SpawnControllersForMatch();
+            FindAnyObjectByType<AiDirector>()?.SpawnControllersForMatch();
             SetStatus(spawned ? "Match spawned." : "Match already spawned or invalid.");
         }
 

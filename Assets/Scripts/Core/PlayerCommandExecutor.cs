@@ -12,38 +12,29 @@ namespace Strategy.Core
         private static readonly List<GameObject> CommandUnits = new();
         private static readonly List<BuildingProduction> CommandFactories = new();
 
-        public static void Execute(PlayerCommand command)
+        public static bool Execute(PlayerCommand command)
         {
-            switch (command.Type)
+            return command.Type switch
             {
-                case PlayerCommandType.MoveUnits:
-                    ExecuteMoveUnits(command);
-                    break;
-
-                case PlayerCommandType.AttackTarget:
-                    ExecuteAttackTarget(command);
-                    break;
-
-                case PlayerCommandType.ProduceUnit:
-                    ExecuteProduceUnit(command, out _);
-                    break;
-
-                case PlayerCommandType.UpgradeOutpost:
-                    ExecuteUpgradeOutpost(command);
-                    break;
-            }
+                PlayerCommandType.MoveUnits => ExecuteMoveUnits(command),
+                PlayerCommandType.AttackTarget => ExecuteAttackTarget(command),
+                PlayerCommandType.ProduceUnit => ExecuteProduceUnit(command, out _),
+                PlayerCommandType.UpgradeOutpost => ExecuteUpgradeOutpost(command),
+                _ => false
+            };
         }
 
-        public static void ExecuteMoveUnits(PlayerCommand command)
+        public static bool ExecuteMoveUnits(PlayerCommand command)
         {
             BuildCommandUnits(command);
 
             if (CommandUnits.Count == 0)
-                return;
+                return false;
 
             Vector3 anchor = command.TargetPosition;
             Quaternion rotation = ResolveFormationRotation(CommandUnits[0], anchor);
             float spacing = ResolveFormationSpacing(CommandUnits);
+            bool accepted = false;
 
             for (int i = 0; i < CommandUnits.Count; i++)
             {
@@ -61,37 +52,44 @@ namespace Strategy.Core
                 if (TrySampleNavMesh(destination, agent, out Vector3 sampledDestination))
                     destination = sampledDestination;
 
-                EventManager.RaiseUnitMoveCommand(unit, destination);
-
                 if (spawnActivator != null && spawnActivator.IsSpawning)
                 {
                     spawnActivator.QueueMoveAfterSpawn(destination);
+                }
+                else if (agent == null || !agent.enabled || !agent.isOnNavMesh || !agent.SetDestination(destination))
+                {
                     continue;
                 }
 
-                if (agent != null && agent.enabled && agent.isOnNavMesh)
-                    agent.SetDestination(destination);
+                accepted = true;
+                EventManager.RaiseUnitMoveCommand(unit, destination);
             }
+
+            return accepted;
         }
 
-        public static void ExecuteAttackTarget(PlayerCommand command)
+        public static bool ExecuteAttackTarget(PlayerCommand command)
         {
-            if (command.TargetTransform == null)
-                return;
+            Transform target = command.TargetTransform;
+            if (target == null || !target.gameObject.activeInHierarchy ||
+                target.GetComponentInParent<Outpost>() != null ||
+                target.GetComponentInParent<IDamageable>() == null ||
+                !IsHostileTarget(command.Team, target) || command.Targets == null)
+                return false;
 
-            BuildCommandUnits(command);
-
-            for (int i = 0; i < CommandUnits.Count; i++)
+            bool accepted = false;
+            for (int i = 0; i < command.Targets.Count; i++)
             {
-                GameObject unit = CommandUnits[i];
+                GameObject unit = command.Targets[i];
                 UnitCombat combat = unit != null ? unit.GetComponent<UnitCombat>() : null;
-
-                if (combat == null || !IsHostileTarget(command.Team, command.TargetTransform))
+                if (combat == null || combat.IsDead || !BelongsToTeam(unit, command.Team))
                     continue;
 
-                combat.SetManualAttackTarget(command.TargetTransform);
-                EventManager.RaiseUnitAttackTargetChanged(unit, command.TargetTransform);
+                combat.SetManualAttackTarget(target);
+                accepted = true;
             }
+
+            return accepted;
         }
 
         public static bool ExecuteProduceUnit(PlayerCommand command, out BuildingProduction targetFactory)
@@ -146,8 +144,7 @@ namespace Strategy.Core
                 if (target == null || !BelongsToTeam(target, command.Team))
                     continue;
 
-                if (target.GetComponent<UnitCombat>() == null &&
-                    target.GetComponent<NavMeshAgent>() == null &&
+                if (target.GetComponent<NavMeshAgent>() == null &&
                     target.GetComponent<UnitSpawnActivator>() == null)
                 {
                     continue;
@@ -203,8 +200,9 @@ namespace Strategy.Core
         private static Vector3 ResolveFormationOffset(int index, float spacing)
         {
             int row = index / 3;
+            // Центральне місце першого ряду вже зайняте ведучим.
             int column = index % 3;
-            float x = (column - 1) * spacing;
+            float x = (column == 0 ? 0 : column == 1 ? -1 : 1) * spacing;
             float z = -row * spacing;
             return new Vector3(x, 0f, z);
         }

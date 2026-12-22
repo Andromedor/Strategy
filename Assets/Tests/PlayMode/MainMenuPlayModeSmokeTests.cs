@@ -30,7 +30,7 @@ namespace Strategy.Tests
             Assert.NotNull(controller);
             Assert.NotNull(GameObject.Find("MainMenuCamera"), "Main menu scene should have a camera even before Play Mode layout code runs.");
 
-            EventSystem eventSystem = UnityEngine.Object.FindFirstObjectByType<EventSystem>();
+            EventSystem eventSystem = UnityEngine.Object.FindAnyObjectByType<EventSystem>();
             Assert.NotNull(eventSystem);
             Type inputSystemModuleType = RequireType(InputSystemModuleTypeName);
             Assert.NotNull(eventSystem.GetComponent(inputSystemModuleType), "Main menu must use InputSystemUIInputModule.");
@@ -42,6 +42,17 @@ namespace Strategy.Tests
             AssertPanel(controller, "_onlinePanel", false);
             AssertPanel(controller, "_loadPanel", false);
             AssertPanel(controller, "_settingsPanel", false);
+            Canvas.ForceUpdateCanvases();
+            Type textType = RequireType("TMPro.TextMeshProUGUI, Unity.TextMeshPro");
+            foreach (string label in new[] { "BriefingText", "CurrentContent" })
+            {
+                GameObject textObject = GameObject.Find(label);
+                Assert.NotNull(textObject, label);
+                Component text = textObject.GetComponent(textType);
+                Assert.IsFalse((bool)textType.GetProperty("isTextTruncated").GetValue(text), label);
+                Material font = (Material)textType.GetProperty("fontSharedMaterial").GetValue(text);
+                Assert.AreEqual(Color.white, font.GetColor("_FaceColor"), label);
+            }
         }
 
         [UnityTest]
@@ -64,7 +75,12 @@ namespace Strategy.Tests
             Click(GetButton(controller, "_loadButton"));
             yield return null;
             AssertPanel(controller, "_loadPanel", true);
-            Click(GetButton(controller, "_loadSaveButton"));
+            Button loadSave = GetButton(controller, "_loadSaveButton");
+            IList saves = GetField<IList>(controller, "_saveFiles");
+            Assert.AreEqual(saves.Count > 0, loadSave.interactable);
+            // Симулюємо порожній список у пам'яті, щоб тест не завантажував збереження гравця.
+            saves.Clear();
+            Click(loadSave);
             yield return null;
             Assert.That(GetTextValue(controller, "_statusText"), Does.Contain("No save"));
             Click(GetButton(controller, "_backFromLoadButton"));

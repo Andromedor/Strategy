@@ -137,16 +137,8 @@ namespace Strategy.UI
                 LocalPlayerContext.LocalPlayerId,
                 _currentOutpost.transform);
 
-            if (CommandDispatcher.Dispatch(command, ExecuteUpgradeCommand))
+            if (CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute))
                 Refresh();
-        }
-
-        private void ExecuteUpgradeCommand(PlayerCommand command)
-        {
-            Outpost outpost = command.TargetTransform != null
-                ? command.TargetTransform.GetComponentInParent<Outpost>()
-                : null;
-            outpost?.TryUpgrade(command.Team);
         }
 
         /// <summary>Знаходить дочірню мітку TMP_Text кнопки покращення для подальшого використання.</summary>

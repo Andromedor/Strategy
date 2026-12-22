@@ -60,18 +60,19 @@ namespace Strategy.UI
         }
 
         /// <summary>
-        /// Приховує всі зареєстровані панелі, потім активує ту, що відповідає <paramref name="type"/>.
+        /// Зберігає активну панель при повторному виборі, щоб не перезапускати її підписки.
         /// Викликається напряму або через <see cref="EventManager.OnOpenPanel"/>.
         /// </summary>
         public void OpenPanel(PanelType type)
         {
+            _panelDictionary.TryGetValue(type, out GameObject panelObject);
             foreach (GameObject panel in _panelDictionary.Values)
             {
-                if (panel != null)
+                if (panel != null && panel != panelObject && panel.activeSelf)
                     panel.SetActive(false);
             }
 
-            if (_panelDictionary.TryGetValue(type, out GameObject panelObject) && panelObject != null)
+            if (panelObject != null && !panelObject.activeSelf)
                 panelObject.SetActive(true);
         }
     }

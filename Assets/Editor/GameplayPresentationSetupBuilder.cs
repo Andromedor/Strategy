@@ -138,7 +138,7 @@ public static class GameplayPresentationSetupBuilder
 
     private static void EnsureMinimap(RenderTexture texture, Bounds mapBounds)
     {
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+        Canvas canvas = RtsHudBuilder.FindHudCanvas();
         RectTransform slot = FindRect(canvas != null ? canvas.transform : null, "MinimapSlot");
         if (slot != null)
             RebuildMinimapSlot(slot, texture);

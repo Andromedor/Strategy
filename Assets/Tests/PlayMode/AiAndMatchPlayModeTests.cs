@@ -274,6 +274,36 @@ namespace Strategy.Tests
         }
 
         [Test]
+        public void DisablingPlacementManagerReleasesWorldInput()
+        {
+            Type placement = RequireType("Strategy.Buildings.BuildingPlacementManager, Assembly-CSharp");
+            PropertyInfo placing = placement.GetProperty("IsPlacing");
+            GameObject center = new("Player base");
+            GameObject manager = new("Placement");
+            GameObject prefab = new("Preview source");
+            ScriptableObject building = ScriptableObject.CreateInstance(RequireType(BuildingDataTypeName));
+            Component controller = manager.AddComponent(placement);
+            try
+            {
+                center.AddComponent(RequireType(TeamComponentTypeName));
+                center.AddComponent(RequireType(ConstructionCenterTypeName));
+                SetField(building, "_prefab", prefab);
+                InvokeVoid(controller, "StartPlacement", building);
+                Assert.IsTrue((bool)placing.GetValue(null));
+                Assert.IsFalse(GetFieldValue<bool>(controller, "_isValidPlacement"), "Placement requires a ground hit.");
+                manager.SetActive(false);
+                Assert.IsFalse((bool)placing.GetValue(null));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(manager);
+                UnityEngine.Object.DestroyImmediate(center);
+                UnityEngine.Object.DestroyImmediate(prefab);
+                UnityEngine.Object.DestroyImmediate(building);
+            }
+        }
+
+        [Test]
         public void ConstructionPanelDisablesBuildButtonWhenResourcesAreInsufficient()
         {
             Type panelType = RequireType(ConstructionPanelUITypeName);
@@ -314,8 +344,13 @@ namespace Strategy.Tests
             Assert.NotNull(button);
             Assert.IsFalse(button.interactable);
 
+            panelObject.SetActive(false);
             InvokeVoid(resources, "SetResource", player, 300);
+            panelObject.SetActive(true);
+            Assert.AreEqual(1, contentObject.transform.childCount);
             Assert.IsTrue(button.interactable);
+            InvokeVoid(resources, "SetResource", player, 230);
+            Assert.IsFalse(button.interactable);
 
             UnityEngine.Object.DestroyImmediate(panelObject);
             UnityEngine.Object.DestroyImmediate(contentObject);

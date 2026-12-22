@@ -209,7 +209,7 @@ public static class GameMenuSetupBuilder
         SetPreferredHeight(mainHint.gameObject, 70f);
 
         GameObject mainBriefing = CreateWindowPanel(mainPanel.transform, "MainBriefing", 0.38f, 0.05f, 0.98f, 0.96f);
-        AddVerticalLayout(mainBriefing, 30, 30, 16);
+        AddVerticalLayout(mainBriefing, 30, 30, 16, controlChildHeight: true);
         CreateSectionHeader(mainBriefing.transform, "КОМАНДНИЙ ЦЕНТР");
         TMP_Text briefingTitle = CreateText(mainBriefing.transform, "BriefingTitle", "Швидкий старт стратегії", 32f, TextAlignmentOptions.Left);
         briefingTitle.fontStyle = FontStyles.Bold;
@@ -438,7 +438,7 @@ public static class GameMenuSetupBuilder
         SetPreferredHeight(mainHint.gameObject, 60f);
 
         GameObject mainBriefing = CreateWindowPanel(mainPanel.transform, "MainBriefing", 0.42f, 0.04f, 0.98f, 0.96f);
-        AddVerticalLayout(mainBriefing, 30, 28, 14);
+        AddVerticalLayout(mainBriefing, 30, 28, 14, controlChildHeight: true);
         CreateSectionHeader(mainBriefing.transform, "КОМАНДНИЙ ЦЕНТР");
         TMP_Text briefingTitle = CreateText(mainBriefing.transform, "BriefingTitle", "Швидкий старт стратегії", 30f, TextAlignmentOptions.Left);
         briefingTitle.fontStyle = FontStyles.Bold;
@@ -619,7 +619,7 @@ public static class GameMenuSetupBuilder
     {
         EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
 
-        TMP_InputField[] inputs = Object.FindObjectsByType<TMP_InputField>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        TMP_InputField[] inputs = Object.FindObjectsByType<TMP_InputField>(FindObjectsInactive.Include);
         for (int i = 0; i < inputs.Length; i++)
         {
             TMP_InputField input = inputs[i];
@@ -627,7 +627,7 @@ public static class GameMenuSetupBuilder
                 issues.Add($"{MainMenuScenePath}: TMP_InputField '{input.name}' has no textViewport.");
         }
 
-        GameMenuController controller = Object.FindFirstObjectByType<GameMenuController>(FindObjectsInactive.Include);
+        GameMenuController controller = Object.FindAnyObjectByType<GameMenuController>(FindObjectsInactive.Include);
         if (controller == null)
         {
             issues.Add($"{MainMenuScenePath}: GameMenuController is missing.");
@@ -730,7 +730,7 @@ public static class GameMenuSetupBuilder
     private static void ValidateNoPrototypeCleanupTargets<T>(string scenePath, List<string> issues)
         where T : Component
     {
-        T[] components = Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        T[] components = Object.FindObjectsByType<T>(FindObjectsInactive.Include);
         for (int i = 0; i < components.Length; i++)
         {
             GameObject target = ResolvePrototypeCleanupRoot(components[i]);
@@ -895,7 +895,7 @@ public static class GameMenuSetupBuilder
 
     private static void ConfigurePrototypeStartPoints(int activeSpawns, IReadOnlyList<int> enabledPlayerCounts)
     {
-        PlayerStartPoint[] points = Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        PlayerStartPoint[] points = Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include);
         System.Array.Sort(points, (first, second) => first.SlotIndex.CompareTo(second.SlotIndex));
 
         for (int i = 0; i < points.Length; i++)
@@ -945,7 +945,7 @@ public static class GameMenuSetupBuilder
     private static void CollectPrototypeCleanupTargets<T>(HashSet<GameObject> targets)
         where T : Component
     {
-        T[] components = Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        T[] components = Object.FindObjectsByType<T>(FindObjectsInactive.Include);
         for (int i = 0; i < components.Length; i++)
         {
             GameObject target = ResolvePrototypeCleanupRoot(components[i]);
@@ -977,7 +977,7 @@ public static class GameMenuSetupBuilder
 
     private static void RebuildSceneNavMesh()
     {
-        NavMeshSurface[] surfaces = Object.FindObjectsByType<NavMeshSurface>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        NavMeshSurface[] surfaces = Object.FindObjectsByType<NavMeshSurface>(FindObjectsInactive.Include);
         for (int i = 0; i < surfaces.Length; i++)
             surfaces[i].BuildNavMesh();
     }
@@ -985,7 +985,7 @@ public static class GameMenuSetupBuilder
     private static void UpdateMainScene(MapCatalog catalog, GameAssetRegistry registry)
     {
         EditorSceneManager.OpenScene(MainScenePath);
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+        Canvas canvas = RtsHudBuilder.FindHudCanvas();
         GameObject systems = GameObject.Find("Match Systems") ?? new GameObject("Match Systems");
 
         SaveGameManager saveManager = GetOrAdd<SaveGameManager>(systems);
@@ -1219,13 +1219,14 @@ public static class GameMenuSetupBuilder
         return panel;
     }
 
-    private static void AddVerticalLayout(GameObject target, int horizontalPadding, int verticalPadding, float spacing)
+    private static void AddVerticalLayout(GameObject target, int horizontalPadding, int verticalPadding, float spacing,
+        bool controlChildHeight = false)
     {
         VerticalLayoutGroup layout = target.GetComponent<VerticalLayoutGroup>() ?? target.AddComponent<VerticalLayoutGroup>();
         layout.padding = new RectOffset(horizontalPadding, horizontalPadding, verticalPadding, verticalPadding);
         layout.spacing = spacing;
         layout.childControlWidth = true;
-        layout.childControlHeight = false;
+        layout.childControlHeight = controlChildHeight;
         layout.childForceExpandWidth = true;
         layout.childForceExpandHeight = false;
     }

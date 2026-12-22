@@ -373,7 +373,7 @@ public static class QuadAutocannonPrefabConfigurator
     private static void ConfigureSceneNavigation()
     {
         Scene scene = EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
-        NavMeshSurface surface = Object.FindFirstObjectByType<NavMeshSurface>();
+        NavMeshSurface surface = Object.FindAnyObjectByType<NavMeshSurface>();
 
         if (surface == null)
         {
@@ -486,7 +486,7 @@ public static class QuadAutocannonPrefabConfigurator
     private static void ValidateMainSceneNavigation(List<string> errors)
     {
         EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
-        NavMeshSurface surface = Object.FindFirstObjectByType<NavMeshSurface>();
+        NavMeshSurface surface = Object.FindAnyObjectByType<NavMeshSurface>();
 
         if (surface == null)
         {

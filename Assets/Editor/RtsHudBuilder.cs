@@ -94,7 +94,7 @@ public static class RtsHudBuilder
         RectTransform commandDeck = CreatePanel("CommandDeck", bottomHud, genericSprite, PanelColor);
         CommandPanels commandPanels = BuildCommandDeck(commandDeck, buttonSprite);
 
-        UIManager manager = Object.FindFirstObjectByType<UIManager>();
+        UIManager manager = Object.FindAnyObjectByType<UIManager>();
         if (manager == null)
             manager = commandDeck.gameObject.AddComponent<UIManager>();
         ConfigureUIManager(manager, commandPanels);
@@ -128,7 +128,7 @@ public static class RtsHudBuilder
         List<string> errors = new List<string>();
         EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
 
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+        Canvas canvas = FindHudCanvas();
         if (canvas == null)
         {
             errors.Add("Canvas is missing.");
@@ -160,28 +160,28 @@ public static class RtsHudBuilder
         ValidateProductionButtonPrefab(errors);
         ValidateSelectionUnitCardPrefab(errors);
 
-        if (Object.FindFirstObjectByType<RtsHudResponsiveLayout>() == null)
+        if (Object.FindAnyObjectByType<RtsHudResponsiveLayout>() == null)
             errors.Add("RtsHudResponsiveLayout is missing.");
 
-        if (Object.FindFirstObjectByType<SelectionInfoPanelUI>() == null)
+        if (Object.FindAnyObjectByType<SelectionInfoPanelUI>() == null)
             errors.Add("SelectionInfoPanelUI is missing.");
 
-        if (Object.FindFirstObjectByType<ControlGroupBarUI>() == null)
+        if (Object.FindAnyObjectByType<ControlGroupBarUI>() == null)
             errors.Add("ControlGroupBarUI is missing.");
 
-        if (Object.FindFirstObjectByType<UnitControlGroupController>() == null)
+        if (Object.FindAnyObjectByType<UnitControlGroupController>() == null)
             errors.Add("UnitControlGroupController is missing.");
 
-        if (Object.FindFirstObjectByType<ConstructionPanelUI>(FindObjectsInactive.Include) == null)
+        if (Object.FindAnyObjectByType<ConstructionPanelUI>(FindObjectsInactive.Include) == null)
             errors.Add("ConstructionPanelUI is missing.");
 
-        if (Object.FindFirstObjectByType<ProductionPanelUI>(FindObjectsInactive.Include) == null)
+        if (Object.FindAnyObjectByType<ProductionPanelUI>(FindObjectsInactive.Include) == null)
             errors.Add("ProductionPanelUI is missing.");
 
-        if (Object.FindFirstObjectByType<OutpostPanelUI>(FindObjectsInactive.Include) == null)
+        if (Object.FindAnyObjectByType<OutpostPanelUI>(FindObjectsInactive.Include) == null)
             errors.Add("OutpostPanelUI is missing.");
 
-        UIManager manager = Object.FindFirstObjectByType<UIManager>();
+        UIManager manager = Object.FindAnyObjectByType<UIManager>();
         if (manager == null)
             errors.Add("UIManager is missing.");
         else
@@ -199,13 +199,32 @@ public static class RtsHudBuilder
         Debug.Log("RTS HUD validation passed.");
     }
 
+    internal static Canvas FindHudCanvas()
+    {
+        // Індикатори будівель мають власні Canvas. Перебудова HUD не повинна очищати їх.
+        Canvas fallback = null;
+        foreach (Canvas canvas in Object.FindObjectsByType<Canvas>())
+        {
+            if (!canvas.isRootCanvas || canvas.renderMode == RenderMode.WorldSpace ||
+                canvas.gameObject.scene != SceneManager.GetActiveScene())
+                continue;
+
+            if (canvas.name == "Canvas")
+                return canvas;
+
+            fallback ??= canvas;
+        }
+
+        return fallback;
+    }
+
     /// <summary>
     /// Знаходить або створює Canvas сцени та налаштовує його з CanvasScaler у режимі
     /// Scale With Screen Size на 1920x1080 та GraphicRaycaster.
     /// </summary>
     private static Canvas EnsureCanvas()
     {
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+        Canvas canvas = FindHudCanvas();
 
         if (canvas == null)
         {
@@ -241,7 +260,7 @@ public static class RtsHudBuilder
     /// </summary>
     private static void EnsureEventSystem()
     {
-        if (Object.FindFirstObjectByType<EventSystem>() != null)
+        if (Object.FindAnyObjectByType<EventSystem>() != null)
             return;
 
         new GameObject(
@@ -256,7 +275,7 @@ public static class RtsHudBuilder
     /// </summary>
     private static void EnsureUnitControlGroupController()
     {
-        UnitCommandController selectionController = Object.FindFirstObjectByType<UnitCommandController>();
+        UnitCommandController selectionController = Object.FindAnyObjectByType<UnitCommandController>();
 
         if (selectionController == null)
             return;
@@ -290,8 +309,7 @@ public static class RtsHudBuilder
     private static void RemoveLegacyResourceStatus()
     {
         OutpostStatusUI[] statuses = Object.FindObjectsByType<OutpostStatusUI>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
 
         for (int i = 0; i < statuses.Length; i++)
         {
@@ -616,7 +634,7 @@ public static class RtsHudBuilder
         RectTransform constructionContent = CreateScrollContent(constructionPanel, "ConstructionScroll", out TMP_Text constructionEmpty);
         SetObject(construction, "_contentRoot", constructionContent);
         SetObject(construction, "_emptyText", constructionEmpty);
-        SetObject(construction, "_placementManager", Object.FindFirstObjectByType<BuildingPlacementManager>());
+        SetObject(construction, "_placementManager", Object.FindAnyObjectByType<BuildingPlacementManager>());
         SetObject(construction, "_fontAsset", _uiFontAsset);
         SetObject(construction, "_buttonSprite", buttonSprite);
         SetBuildingList(construction, AssetDatabase.LoadAssetAtPath<BuildingData>(HeavyFactoryDataPath));
@@ -978,8 +996,7 @@ public static class RtsHudBuilder
         }
 
         OutpostStatusUI[] statuses = Object.FindObjectsByType<OutpostStatusUI>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
 
         int topStatusCount = 0;
         OutpostStatusUI topStatus = null;

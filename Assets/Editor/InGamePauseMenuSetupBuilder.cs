@@ -40,7 +40,7 @@ public static class InGamePauseMenuSetupBuilder
         foreach (string scenePath in GameplayScenes)
         {
             Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
-            Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+            Canvas canvas = RtsHudBuilder.FindHudCanvas();
             if (canvas == null)
                 canvas = CreateCanvas();
 
@@ -62,7 +62,7 @@ public static class InGamePauseMenuSetupBuilder
         MapCatalog mapCatalog,
         BuildingPlacementGridConfig gridConfig)
     {
-        SaveGameManager saveManager = Object.FindFirstObjectByType<SaveGameManager>();
+        SaveGameManager saveManager = Object.FindAnyObjectByType<SaveGameManager>();
         if (saveManager == null)
         {
             GameObject systems = GameObject.Find("Match Systems") ?? new GameObject("Match Systems");
@@ -168,7 +168,7 @@ public static class InGamePauseMenuSetupBuilder
 
     private static void EnsureEventSystem()
     {
-        if (Object.FindFirstObjectByType<EventSystem>() != null)
+        if (Object.FindAnyObjectByType<EventSystem>() != null)
             return;
 
         new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));

@@ -27,6 +27,7 @@ namespace Strategy.Tests
         private readonly Type _buildingHealthType = Type.GetType(BuildingHealthTypeName);
         private readonly Type _constructionCenterType = Type.GetType(ConstructionCenterTypeName);
         private readonly Type _teamType = Type.GetType(TeamTypeName);
+        private readonly Type _teamComponentType = Type.GetType("Strategy.Units.TeamComponent, Assembly-CSharp");
 
         [SetUp]
         public void SetUp()
@@ -40,6 +41,7 @@ namespace Strategy.Tests
             Assert.NotNull(_buildingHealthType);
             Assert.NotNull(_constructionCenterType);
             Assert.NotNull(_teamType);
+            Assert.NotNull(_teamComponentType);
         }
 
         [Test]
@@ -94,6 +96,8 @@ namespace Strategy.Tests
 
             try
             {
+                Assert.IsFalse(CanPlace(buildingData, gridConfig, Vector2Int.zero), "An unowned center must not grant build access.");
+                centerObject.AddComponent(_teamComponentType);
                 Assert.IsTrue(CanPlace(buildingData, gridConfig, Vector2Int.zero));
                 Assert.IsFalse(CanPlace(buildingData, gridConfig, new Vector2Int(3, 0)));
             }
@@ -135,11 +139,39 @@ namespace Strategy.Tests
         }
 
         [Test]
+        public void DensePreviewCannotHideAnExternalBlocker()
+        {
+            GameObject preview = new("Preview");
+            GameObject blocker = new("Blocker");
+            Vector3 cell = new(150f, 0f, 150f);
+            preview.transform.position = blocker.transform.position = cell;
+            preview.layer = blocker.layer = LayerMask.NameToLayer("Building");
+            LayerMask mask = 1 << preview.layer;
+            try
+            {
+                for (int i = 0; i < 20; i++)
+                    preview.AddComponent<BoxCollider>().isTrigger = true;
+
+                Physics.SyncTransforms();
+                Assert.IsFalse(InvokeStatic<bool>("IsCellBlocked", cell, null, mask, preview.transform));
+                blocker.AddComponent<BoxCollider>().isTrigger = true;
+                Physics.SyncTransforms();
+                Assert.IsTrue(InvokeStatic<bool>("IsCellBlocked", cell, null, mask, preview.transform));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(preview);
+                UnityEngine.Object.DestroyImmediate(blocker);
+            }
+        }
+
+        [Test]
         public void TriggerBuildingColliderMarksOnlyBlockedFootprintCellInvalid()
         {
             ScriptableObject buildingData = CreateBuildingData(new Vector2Int(2, 2), new Vector3(10f, 6f, 10f), new Vector3(0f, 3f, 0f));
             ScriptableObject gridConfig = CreateGridConfig(5f);
             GameObject centerObject = new("Construction Center");
+            centerObject.AddComponent(_teamComponentType);
             centerObject.AddComponent(_constructionCenterType);
             SetField(centerObject.GetComponent(_constructionCenterType), "_buildRadius", 50f);
             GameObject blocker = new("MilitaryBase Trigger Blocker");

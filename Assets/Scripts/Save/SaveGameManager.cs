@@ -505,7 +505,7 @@ namespace Strategy.Save
             if (IsGameplayCamera(mainCamera))
                 return mainCamera;
 
-            UnityEngine.Camera[] cameras = FindObjectsByType<UnityEngine.Camera>(FindObjectsSortMode.None);
+            UnityEngine.Camera[] cameras = FindObjectsByType<UnityEngine.Camera>();
             for (int i = 0; i < cameras.Length; i++)
             {
                 if (IsGameplayCamera(cameras[i]))

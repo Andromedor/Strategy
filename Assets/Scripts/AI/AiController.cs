@@ -24,7 +24,6 @@ namespace Strategy.AI
         [SerializeField, Min(0)] private int _buildSearchRadiusCells = 8;
 
         private readonly List<UnitCombat> _ownUnits = new();
-        private readonly List<GameObject> _unitObjects = new();
         private readonly List<GameObject> _squadObjects = new();
         private readonly List<BuildingProduction> _ownFactories = new();
         private readonly List<GameObject> _factoryObjects = new();
@@ -143,7 +142,6 @@ namespace Strategy.AI
         private void RefreshWorldState()
         {
             _ownUnits.Clear();
-            _unitObjects.Clear();
             _ownFactories.Clear();
             _factoryObjects.Clear();
             _ownConstructionCenters.Clear();
@@ -161,7 +159,6 @@ namespace Strategy.AI
                     continue;
 
                 _ownUnits.Add(unit);
-                _unitObjects.Add(unit.gameObject);
             }
 
             for (int i = 0; i < BuildingProduction.All.Count; i++)
@@ -249,20 +246,14 @@ namespace Strategy.AI
             Vector3 targetPosition = center.Position + center.transform.forward * Mathf.Min(12f, center.BuildRadius * 0.5f);
             PlayerCommand command = PlayerCommand.BuildStructure(_team, _playerId, _factoryData, targetPosition);
 
-            CommandDispatcher.Dispatch(
-                command,
-                executed =>
-                {
-                    if (BuildingCommandExecutor.TryExecuteBuildStructure(
-                            executed,
-                            _gridConfig,
-                            _buildingBlockMask,
-                            _buildSearchRadiusCells,
-                            out _))
-                    {
-                        _nextBuildTime = simulationTime + profile.BuildCooldown;
-                    }
-                });
+            if (CommandDispatcher.Dispatch(command, ExecuteBuild))
+                _nextBuildTime = simulationTime + profile.BuildCooldown;
+        }
+
+        private bool ExecuteBuild(PlayerCommand command)
+        {
+            return BuildingCommandExecutor.TryExecuteBuildStructure(
+                command, _gridConfig, _buildingBlockMask, _buildSearchRadiusCells, out _);
         }
 
         private void TryProduceUnit()
@@ -304,7 +295,9 @@ namespace Strategy.AI
                 return false;
 
             SelectClosestUnits(threat.position, Mathf.Min(_ownUnits.Count, ResolveProfile().AttackGroupSize), _squadObjects);
-            DispatchAttack(threat, _squadObjects);
+            if (!DispatchAttack(threat, _squadObjects))
+                return false;
+
             _nextAttackTime = Mathf.Max(_nextAttackTime, simulationTime + 2f);
             return true;
         }
@@ -330,7 +323,9 @@ namespace Strategy.AI
                 return false;
 
             PlayerCommand command = PlayerCommand.MoveUnits(_team, _playerId, _squadObjects, target.transform.position);
-            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
+            if (!CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute))
+                return false;
+
             _nextCaptureTime = simulationTime + profile.CaptureCooldown;
             return true;
         }
@@ -347,8 +342,8 @@ namespace Strategy.AI
                 return;
 
             SelectClosestUnits(target.transform.position, profile.AttackGroupSize, _squadObjects);
-            DispatchAttack(target.transform, _squadObjects);
-            _nextAttackTime = simulationTime + profile.AttackCooldown;
+            if (DispatchAttack(target.transform, _squadObjects))
+                _nextAttackTime = simulationTime + profile.AttackCooldown;
         }
 
         private Transform FindClosestThreatNearOwnBuilding(float radius)
@@ -449,13 +444,13 @@ namespace Strategy.AI
             }
         }
 
-        private void DispatchAttack(Transform target, IReadOnlyList<GameObject> units)
+        private bool DispatchAttack(Transform target, IReadOnlyList<GameObject> units)
         {
             if (target == null || units == null || units.Count == 0)
-                return;
+                return false;
 
             PlayerCommand command = PlayerCommand.AttackTarget(_team, _playerId, units, target);
-            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
+            return CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
         }
 
         private bool BelongsToTeam(GameObject target)

@@ -320,7 +320,7 @@ public static class MatchAiSetupBuilder
 
     private static void EnsureHudPrefabsInScene()
     {
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+        Canvas canvas = RtsHudBuilder.FindHudCanvas();
         if (canvas == null)
             return;
 
@@ -357,8 +357,7 @@ public static class MatchAiSetupBuilder
     private static void RemoveLegacyMilitaryBaseInstances()
     {
         ConstructionCenter[] centers = Object.FindObjectsByType<ConstructionCenter>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
 
         for (int i = centers.Length - 1; i >= 0; i--)
         {

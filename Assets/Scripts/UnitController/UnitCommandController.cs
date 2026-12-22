@@ -105,7 +105,8 @@ namespace Strategy.Units
             if (Mouse.current == null)
                 return;
 
-            if (Mouse.current.rightButton.wasPressedThisFrame && _selections.Count > 0)
+            if (Mouse.current.rightButton.wasPressedThisFrame && _selections.Count > 0 &&
+                !BuildingPlacementManager.ConsumesWorldClick && !IsPointerOverUi())
                 ControlUnits();
 
             if (Mouse.current.leftButton.wasPressedThisFrame)
@@ -218,33 +219,7 @@ namespace Strategy.Units
                 targets,
                 enemy);
 
-            CommandDispatcher.Dispatch(command, ExecuteAttackCommand);
-        }
-
-        private void ExecuteAttackCommand(PlayerCommand command)
-        {
-            CommandAttack(command.TargetTransform);
-        }
-
-        /// <summary>Призначає вручну обрану ціль атаки для UnitCombat кожного вибраного юніта та викидає OnUnitAttackTargetChanged.</summary>
-        private void CommandAttack(Transform enemy)
-        {
-            if (!IsAttackableTarget(enemy))
-                return;
-
-            foreach (GameObject selection in _selections)
-            {
-                if (selection == null)
-                    continue;
-
-                UnitCombat attack = selection.GetComponent<UnitCombat>();
-
-                if (attack == null)
-                    continue;
-
-                attack.SetManualAttackTarget(enemy);
-                EventManager.RaiseUnitAttackTargetChanged(selection, enemy);
-            }
+            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
         }
 
         private bool TryRaycastAttackTarget(Ray ray, out Transform target)
@@ -318,17 +293,12 @@ namespace Strategy.Units
             CommandDispatcher.Dispatch(command, ExecuteMoveCommand);
         }
 
-        private void ExecuteMoveCommand(PlayerCommand command)
+        private bool ExecuteMoveCommand(PlayerCommand command)
         {
-            CommandMove(command.TargetPosition);
-        }
-
-        private void CommandMove(Vector3 targetPoint)
-        {
-            GameObject firstUnit = GetFirstCommandableUnit();
-
+            Vector3 targetPoint = command.TargetPosition;
+            GameObject firstUnit = GetFirstCommandableUnit(command.Targets);
             if (firstUnit == null)
-                return;
+                return false;
 
             Vector3 dir = (targetPoint - firstUnit.transform.position).normalized;
 
@@ -336,12 +306,14 @@ namespace Strategy.Units
                 dir = firstUnit.transform.forward;
 
             Quaternion rotation = Quaternion.LookRotation(dir);
-            float formationSpacing = ResolveFormationSpacing();
+            float formationSpacing = ResolveFormationSpacing(command.Targets);
+            bool accepted = false;
             int index = 0;
             _reservedMoveDestinations.Clear();
 
-            foreach (GameObject selection in _selections)
+            for (int i = 0; i < command.Targets.Count; i++)
             {
+                GameObject selection = command.Targets[i];
                 if (selection == null)
                     continue;
 
@@ -362,6 +334,7 @@ namespace Strategy.Units
                     spawnActivator.QueueMoveAfterSpawn(queuedDestination);
                     ReserveMoveDestination(agent, queuedDestination);
                     EventManager.RaiseUnitMoveCommand(selection, queuedDestination);
+                    accepted = true;
                     continue;
                 }
 
@@ -376,7 +349,10 @@ namespace Strategy.Units
 
                 ReserveMoveDestination(agent, destination);
                 EventManager.RaiseUnitMoveCommand(selection, destination);
+                accepted = true;
             }
+
+            return accepted;
         }
 
         /// <summary>
@@ -572,12 +548,13 @@ namespace Strategy.Units
             _reservedMoveDestinations.Add(destination);
         }
 
-        private float ResolveFormationSpacing()
+        private float ResolveFormationSpacing(IReadOnlyList<GameObject> targets)
         {
             float spacing = Mathf.Max(0.1f, _formationSpacing);
 
-            foreach (GameObject selection in _selections)
+            for (int i = 0; i < targets.Count; i++)
             {
+                GameObject selection = targets[i];
                 if (selection == null)
                     continue;
 
@@ -659,10 +636,11 @@ namespace Strategy.Units
             return center + rotation * new Vector3(x, 0f, z);
         }
 
-        private GameObject GetFirstCommandableUnit()
+        private static GameObject GetFirstCommandableUnit(IReadOnlyList<GameObject> targets)
         {
-            foreach (GameObject obj in _selections)
+            for (int i = 0; i < targets.Count; i++)
             {
+                GameObject obj = targets[i];
                 if (obj != null &&
                     (obj.GetComponent<NavMeshAgent>() != null ||
                      obj.GetComponent<UnitSpawnActivator>() != null))
@@ -674,7 +652,7 @@ namespace Strategy.Units
             return null;
         }
 
-        /// <summary>Знімає виділення з усіх юнітів та записує початкову точку попадання на землю для потенційного прямокутника перетягування.</summary>
+        /// <summary>Фіксує склад групи на момент видачі наказу, щоб подальша зміна вибору не змінювала його адресатів.</summary>
         private GameObject[] SnapshotCommandableUnits()
         {
             _commandTargetBuffer.Clear();
