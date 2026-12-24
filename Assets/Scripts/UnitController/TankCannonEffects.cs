@@ -1,4 +1,5 @@
 using System.Collections;
+using Strategy.Presentation;
 using UnityEngine;
 
 namespace Strategy.Units
@@ -22,6 +23,7 @@ namespace Strategy.Units
         private ParticleSystem _smoke;
         private Light _muzzleLight;
         private bool _infantry;
+        private UnitCombat _weapon;
         private Coroutine _recoilCoroutine;
         private Coroutine _lightCoroutine;
         private Vector3 _gunRestLocalPosition;
@@ -63,10 +65,13 @@ namespace Strategy.Units
         {
             EnsureReady();
 
-            if (_muzzleFlash != null)
+            bool compact = _muzzle != null &&
+                CombatFx.InScene().Muzzle(_muzzle.position, _muzzle.forward, CombatFxProfile.Classify(_weapon));
+
+            if (!compact && _muzzleFlash != null)
                 _muzzleFlash.Emit(_flashParticles);
 
-            if (_smoke != null)
+            if (!compact && _smoke != null)
                 _smoke.Emit(_smokeParticles);
 
             if (_gun != null)
@@ -77,7 +82,7 @@ namespace Strategy.Units
                 _recoilCoroutine = StartCoroutine(PlayRecoil());
             }
 
-            if (_useMuzzleLight && _muzzleLight != null)
+            if (!compact && _useMuzzleLight && _muzzleLight != null)
             {
                 if (_lightCoroutine != null)
                     StopCoroutine(_lightCoroutine);
@@ -104,6 +109,7 @@ namespace Strategy.Units
             if (_muzzleFlash == null)
             {
                 _infantry = TryGetComponent<InfantryLoadout>(out _);
+                _weapon = GetComponent<UnitCombat>();
                 _muzzleFlash = CreateMuzzleFlash();
             }
 
@@ -166,7 +172,7 @@ namespace Strategy.Units
             main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = _infantry ? new ParticleSystem.MinMaxCurve(.22f, .4f) : new ParticleSystem.MinMaxCurve(.45f, .9f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(.55f, 1.35f);
+            main.startSpeed = _infantry ? new ParticleSystem.MinMaxCurve(.55f, 1.35f) : new ParticleSystem.MinMaxCurve(.75f, 3.35f);
             main.startSize = _infantry ? new ParticleSystem.MinMaxCurve(.12f, .22f) : new ParticleSystem.MinMaxCurve(.28f, .7f);
             main.startRotation = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
             main.maxParticles = Mathf.Max(1, _smokeParticles * 4);
@@ -178,8 +184,8 @@ namespace Strategy.Units
             drift.space = ParticleSystemSimulationSpace.World;
             drift.y = .48f;
             main.startColor = new ParticleSystem.MinMaxGradient(
-                new Color(0.45f, 0.43f, 0.39f, 0.5f),
-                new Color(0.18f, 0.17f, 0.16f, 0.25f));
+                new Color(.78f, .77f, .74f, .46f),
+                new Color(.49f, .48f, .46f, .21f));
 
             ParticleSystem.EmissionModule emission = particles.emission;
             emission.enabled = false;

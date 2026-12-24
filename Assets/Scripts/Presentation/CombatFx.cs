@@ -1,0 +1,154 @@
+using Strategy.Core;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Strategy.Presentation
+{
+    internal sealed class CombatFx : MonoBehaviour
+    {
+        private CombatFxProfile _profile;
+        private BurstPool _jets, _fragments;
+        private ImpactParticles _particles;
+        private readonly Light[] _lights = new Light[6];
+        private readonly float[] _litAt = new float[6];
+        private int _nextLight;
+        private float _releaseAt;
+        private int _viewFrame = -1;
+        private float _pixelsPerMetre;
+        private bool _perspective;
+        private Vector3 _eye, _forward;
+#if UNITY_EDITOR
+        internal bool SkipBurstsForProfiling { get; set; }
+#endif
+
+        internal static CombatFx InScene()
+        {
+            Transform root = RuntimeObjectContainer.Get("Combat FX");
+            return root.TryGetComponent<CombatFx>(out var fx) ? fx : root.gameObject.AddComponent<CombatFx>();
+        }
+
+        private void Awake()
+        {
+            _profile = Resources.Load<CombatFxProfile>("WeaponFX/Combat");
+            _jets = new BurstPool(transform, _profile.muzzleJets, .2f, 24);
+            _fragments = new BurstPool(transform, _profile.hotFragments, .8f, 40);
+            _particles = new ImpactParticles(transform, _profile);
+            enabled = false;
+        }
+
+        // Масштаб проєкції спільний для всіх пострілів за кадр. Контрольна камера
+        // мінікарти не має впливати на деталізацію основного виду.
+        private bool IsSmall(Vector3 point, float scale)
+        {
+            if (scale >= .7f) return false;
+            if (_viewFrame != Time.frameCount)
+            {
+                _viewFrame = Time.frameCount;
+                UnityEngine.Camera view = UnityEngine.Camera.main;
+                _pixelsPerMetre = float.PositiveInfinity;
+                _perspective = false;
+                if (view != null && view.pixelHeight > 0)
+                {
+                    _pixelsPerMetre = .5f * view.pixelHeight * Mathf.Abs(view.projectionMatrix.m11);
+                    _perspective = !view.orthographic;
+                    _eye = view.transform.position;
+                    _forward = view.transform.forward;
+                }
+            }
+            float depth = _perspective ? Mathf.Max(.01f, Vector3.Dot(point - _eye, _forward)) : 1;
+            return scale * _pixelsPerMetre < 10 * depth;
+        }
+
+        // Повертає true, якщо спалах і дим уже повністю відтворені спільними системами.
+        internal bool Muzzle(Vector3 point, Vector3 forward, ShotKind kind)
+        {
+#if UNITY_EDITOR
+            if (SkipBurstsForProfiling) return false;
+#endif
+            var style = _profile.Style(kind);
+            float scale = style.muzzleScale;
+            if (IsSmall(point, style.impactScale))
+            {
+                _particles.SmallMuzzle(point, forward, scale);
+                return true;
+            }
+            bool played = _jets.TryPlay(point, Quaternion.LookRotation(forward), scale);
+            _particles.Muzzle(point, forward, scale, !played);
+            Wake();
+            return false;
+        }
+
+        internal void Impact(Vector3 point, Vector3 normal, ShotKind kind)
+        {
+#if UNITY_EDITOR
+            if (SkipBurstsForProfiling) return;
+#endif
+            var style = _profile.Style(kind);
+            if (IsSmall(point, style.impactScale))
+            {
+                _particles.SmallImpact(point, normal, style);
+                return;
+            }
+            Vector3 outwards = (normal + Vector3.up * .35f).normalized;
+            bool played = _fragments.TryPlay(point, Quaternion.FromToRotation(Vector3.up, outwards), style.impactScale);
+            _particles.Impact(point, normal, style, !played);
+            if (style.impactScale >= .7f)
+                LightBlast(point + normal * (.65f * style.impactScale), style.impactScale);
+            Wake();
+        }
+
+        internal void StyleShell(MeshRenderer shell)
+        {
+            shell.sharedMaterial = _profile.shell;
+            shell.shadowCastingMode = ShadowCastingMode.Off;
+            var trail = shell.gameObject.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = _profile.streak;
+            trail.shadowCastingMode = ShadowCastingMode.Off;
+            trail.time = .14f;
+            trail.startWidth = .2f;
+            trail.endWidth = .02f;
+            trail.startColor = new Color(1, .87f, .56f);
+            trail.endColor = new Color(1, .38f, .12f, 0);
+        }
+
+        private void LightBlast(Vector3 point, float scale)
+        {
+            int i = _nextLight;
+            _nextLight = (i + 1) % _lights.Length;
+            if (_lights[i] == null)
+            {
+                var go = new GameObject("Blast Light");
+                go.transform.SetParent(transform, false);
+                _lights[i] = go.AddComponent<Light>();
+                _lights[i].type = LightType.Point;
+                _lights[i].color = new Color(1, .53f, .16f);
+            }
+            _lights[i].transform.position = point;
+            _lights[i].range = 4.2f * scale;
+            _lights[i].intensity = 12 * scale;
+            _lights[i].enabled = true;
+            _litAt[i] = Time.time;
+        }
+
+        private void Wake()
+        {
+            enabled = true;
+            _releaseAt = Time.time + .85f;
+        }
+
+        private void Update()
+        {
+            _jets.ReleaseExpired();
+            _fragments.ReleaseExpired();
+            for (int i = 0; i < _lights.Length; i++)
+            {
+                var light = _lights[i];
+                if (light == null || !light.enabled) continue;
+                float fade = Mathf.Clamp01(1 - (Time.time - _litAt[i]) / .19f);
+                light.intensity = light.range * 2.86f * fade * fade;
+                light.enabled = fade > 0;
+            }
+            if (Time.time >= _releaseAt) enabled = false;
+        }
+    }
+}

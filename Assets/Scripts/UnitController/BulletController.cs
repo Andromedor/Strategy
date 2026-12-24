@@ -21,6 +21,8 @@ namespace Strategy.Units
         private GameObject _owner;
         private TrailRenderer[] _trails;
         private InfantryTracer _tracer;
+        private ShotKind _shot;
+        private Vector3 _launch;
         private float _spawnTime;
 
         private void Awake()
@@ -55,7 +57,11 @@ namespace Strategy.Units
             _owner = owner;
             _spawnTime = Time.time;
             ClearTrails();
-            _tracer?.Apply(owner != null && owner.TryGetComponent<UnitCombat>(out var unit) ? unit.WeaponData : null);
+            var unit = owner == null ? null : owner.GetComponent<UnitCombat>();
+            // Зброю можна змінити, поки куля в польоті.
+            _shot = CombatFxProfile.Classify(unit);
+            _launch = transform.position;
+            _tracer?.Apply(unit != null ? unit.WeaponData : null);
             SetTrailEmission(true);
         }
 
@@ -90,6 +96,10 @@ namespace Strategy.Units
         /// </summary>
         private void OnTriggerEnter(Collider other)
         {
+            // Кілька колайдерів можуть повідомити про той самий контакт за один фізичний крок.
+            if (!gameObject.activeInHierarchy)
+                return;
+
             if (_owner == null)
             {
                 ReturnToPool();
@@ -114,6 +124,7 @@ namespace Strategy.Units
             if (damageable == null)
                 return;
 
+            ShowHit(other);
             ApplyImpact(damageable);
             ReturnToPool();
         }
@@ -139,9 +150,28 @@ namespace Strategy.Units
 
             IDamageable damageable = target.GetComponentInParent<IDamageable>();
             if (damageable != null)
+            {
+                ShowHit(target.GetComponentInChildren<Collider>());
                 ApplyImpact(damageable);
+            }
 
             ReturnToPool();
+        }
+
+        private void ShowHit(Collider surface)
+        {
+            // Швидкий снаряд може вже опинитись усередині моделі. Відновлюємо точку входу
+            // тільки на підтвердженій цілі, не змінюючи вибір цілі фізикою.
+            Vector3 point = transform.position;
+            Vector3 path = point - _launch;
+            Vector3 normal = Vector3.up;
+            if (surface != null && path.sqrMagnitude > .0001f &&
+                surface.Raycast(new Ray(_launch, path), out var hit, path.magnitude + ImpactDistance))
+            {
+                point = hit.point;
+                normal = hit.normal;
+            }
+            CombatFx.InScene().Impact(point, normal, _shot);
         }
 
         private void ApplyImpact(IDamageable target)

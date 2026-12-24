@@ -22,6 +22,13 @@ namespace Strategy.Presentation
 
         private void Flash(Vector3 impact)
         {
+            var forward = (impact - transform.position).normalized;
+            if (forward.sqrMagnitude > 0)
+            {
+                var fx = CombatFx.InScene();
+                fx.Muzzle(transform.position, forward, ShotKind.Rifle);
+                fx.Impact(impact, -forward, ShotKind.Rifle);
+            }
             _line.SetPosition(0, transform.position);
             _line.SetPosition(1, impact);
             _line.enabled = true;

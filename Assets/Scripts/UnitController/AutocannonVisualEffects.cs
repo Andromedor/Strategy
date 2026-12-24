@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using Strategy.Presentation;
 using UnityEngine;
 
 namespace Strategy.Units
@@ -59,14 +60,15 @@ namespace Strategy.Units
 
             int index = Mathf.Clamp(muzzleIndex, 0, _effectSets.Count - 1);
             MuzzleEffectSet effectSet = _effectSets[index];
+            bool compact = CombatFx.InScene().Muzzle(effectSet.Muzzle.position, effectSet.Muzzle.forward, ShotKind.Autocannon);
 
-            if (effectSet.Flash != null)
+            if (!compact && effectSet.Flash != null)
                 effectSet.Flash.Emit(_flashParticles);
 
-            if (effectSet.Smoke != null)
+            if (!compact && effectSet.Smoke != null)
                 effectSet.Smoke.Emit(_smokeParticles);
 
-            if (_useMuzzleLight && effectSet.Light != null)
+            if (!compact && _useMuzzleLight && effectSet.Light != null)
             {
                 if (effectSet.LightCoroutine != null)
                     StopCoroutine(effectSet.LightCoroutine);

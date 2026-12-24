@@ -14,12 +14,16 @@ Shader "Strategy/Porcelain"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-        CBUFFER_START(UnityPerMaterial)
-            half4 _BaseColor, _Livery;
-            float _Damage, _Blood;
-        CBUFFER_END
+        // Одна сітка може належати різним командам і мати різні пошкодження в одному виклику малювання.
+        UNITY_INSTANCING_BUFFER_START(Appearance)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _BaseColor)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _Livery)
+            UNITY_DEFINE_INSTANCED_PROP(float, _Damage)
+            UNITY_DEFINE_INSTANCED_PROP(float, _Blood)
+        UNITY_INSTANCING_BUFFER_END(Appearance)
         struct Vertex
         {
+            UNITY_VERTEX_INPUT_INSTANCE_ID
             float3 pos : POSITION;
             float3 normal : NORMAL;
             half4 paint : COLOR;
@@ -29,6 +33,7 @@ Shader "Strategy/Porcelain"
         };
         struct Surface
         {
+            UNITY_VERTEX_INPUT_INSTANCE_ID
             float4 clip : SV_POSITION;
             float3 world : TEXCOORD0;
             half3 normal : TEXCOORD1;
@@ -41,7 +46,7 @@ Shader "Strategy/Porcelain"
         };
         float3 Bent(Vertex v)
         {
-            float3 p = v.pos + v.dent.xyz * _Damage;
+            float3 p = v.pos + v.dent.xyz * UNITY_ACCESS_INSTANCED_PROP(Appearance, _Damage);
             if(v.occlusion.y > 0)
                 p.z += v.occlusion.y * (.23*sin(p.x*3.1-_Time.y*3.8+p.y*.4)+.09*sin(6*p.x-_Time.y*5));
             return p;
@@ -49,6 +54,8 @@ Shader "Strategy/Porcelain"
         Surface Vert(Vertex v)
         {
             Surface o;
+            UNITY_SETUP_INSTANCE_ID(v);
+            UNITY_TRANSFER_INSTANCE_ID(v, o);
             o.world = TransformObjectToWorld(Bent(v));
             o.clip = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
@@ -68,6 +75,7 @@ Shader "Strategy/Porcelain"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
@@ -104,6 +112,9 @@ Shader "Strategy/Porcelain"
 
             half4 Frag(Surface i) : SV_Target
             {
+                UNITY_SETUP_INSTANCE_ID(i);
+                float damage = UNITY_ACCESS_INSTANCED_PROP(Appearance, _Damage);
+                float blood = UNITY_ACCESS_INSTANCED_PROP(Appearance, _Blood);
                 half3 n = normalize(i.normal);
                 half3 view = GetWorldSpaceNormalizeViewDir(i.world);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.world));
@@ -121,7 +132,7 @@ Shader "Strategy/Porcelain"
                 #ifndef UNITY_COLORSPACE_GAMMA
                     base = SRGBToLinear(base);
                 #endif
-                base = lerp(base,_Livery.rgb,team);
+                base = lerp(base,UNITY_ACCESS_INSTANCED_PROP(Appearance, _Livery).rgb,team);
                 half rim = pow(1.h-saturate(dot(n,view)), 3.h);
                 half spec = smoothstep(.87h,.94h,dot(n,SafeNormalize(view+l)));
                 half3 col = base * light;
@@ -163,21 +174,21 @@ Shader "Strategy/Porcelain"
                     col = lerp(col,half3(.13,.083,.048)*band,saturate((.46-oxide)*1.6+i.shade*.49));
                     col = lerp(col,half3(.34,.32,.285)*band,(.56*exposed+.24*scratch)*(.4+.6*grit));
                 }
-                if (_Blood > .001)
+                if (blood > .001)
                 {
                     float2 cloth = i.local.xy + i.local.z * float2(.51,.27);
-                    float stain = Noise(cloth*16)*.6 + Noise(cloth*73)*.4 + .135*_Blood;
-                    col = lerp(col,half3(.118,.002,.004)*band,smoothstep(.765,.87,stain)*saturate(3*_Blood));
+                    float stain = Noise(cloth*16)*.6 + Noise(cloth*73)*.4 + .135*blood;
+                    col = lerp(col,half3(.118,.002,.004)*band,smoothstep(.765,.87,stain)*saturate(3*blood));
                 }
-                if (_Damage > .001)
+                if (damage > .001)
                 {
                     float3 p = i.local.xyz;
                     float scar = i.local.w + .064*sin(p.z*11+p.y*9+sin(p.x*9)) + .033*sin(p.x*31+p.y*16);
-                    float burn = smoothstep(.29,.59,scar*_Damage);
+                    float burn = smoothstep(.29,.59,scar*damage);
                     col = lerp(col,half3(.014,.009,.012),burn);
-                    col += half3(1.6,.25,.025) * (1-smoothstep(.0,.023,abs(scar*_Damage-.64)));
+                    col += half3(1.6,.25,.025) * (1-smoothstep(.0,.023,abs(scar*damage-.64)));
                 }
-                return half4(MixFog(col*_BaseColor.rgb,i.fog),1);
+                return half4(MixFog(col*UNITY_ACCESS_INSTANCED_PROP(Appearance, _BaseColor).rgb,i.fog),1);
             }
             ENDHLSL
         }
@@ -187,10 +198,12 @@ Shader "Strategy/Porcelain"
             ZWrite On ColorMask 0
             HLSLPROGRAM
             #pragma vertex Cast
+            #pragma multi_compile_instancing
             #pragma fragment Depth
             float3 _LightDirection;
             float4 Cast(Vertex v) : SV_POSITION
             {
+                UNITY_SETUP_INSTANCE_ID(v);
                 float3 p = ApplyShadowBias(TransformObjectToWorld(Bent(v)),TransformObjectToWorldNormal(v.normal),_LightDirection);
                 return TransformWorldToHClip(p);
             }
@@ -204,6 +217,7 @@ Shader "Strategy/Porcelain"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Depth
+            #pragma multi_compile_instancing
             half4 Depth() : SV_Target { return 0; }
             ENDHLSL
         }

@@ -8,6 +8,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.TestTools;
+using UnityEngine.VFX;
 using Object = UnityEngine.Object;
 
 namespace Strategy.Tests
@@ -230,6 +231,147 @@ namespace Strategy.Tests
             }
             Assert.Less(flash.main.startSize.constantMax, .45f);
             Assert.Less(smoke.main.startLifetime.constantMax, .5f);
+        }
+
+        private static Component CombatFx() => (Component)Script("Presentation.CombatFx").GetMethod("InScene",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, null);
+
+        [UnityTest]
+        public IEnumerator DistantRifleRetainsFlashSmokeAndSparksAndRestoresDetailOnZoom()
+        {
+            var fx = CombatFx();
+            var view = new GameObject("Test view").AddComponent<Camera>();
+            var rt = RenderTexture.GetTemporary(640, 360, 16);
+            try
+            {
+                view.tag = "MainCamera";
+                view.targetTexture = rt;
+                view.transform.position = Vector3.back * 40;
+                view.orthographic = false;
+                yield return null;
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance;
+                var rifle = Enum.Parse(Script("Presentation.ShotKind"), "Rifle");
+                var muzzle = fx.GetType().GetMethod("Muzzle", flags);
+                var args = new object[] { Vector3.zero, Vector3.forward, rifle };
+                Assert.AreEqual(true, muzzle.Invoke(fx, args));
+                fx.GetType().GetMethod("Impact", flags).Invoke(fx, args);
+                foreach (string layer in new[] { "Impact Flash", "Smoke and dust", "Sparks" })
+                    Assert.Positive(fx.transform.Find(layer).GetComponent<ParticleSystem>().particleCount);
+                view.transform.position = Vector3.back * 3;
+                yield return null;
+                Assert.AreEqual(false, muzzle.Invoke(fx, args));
+                view.orthographic = true;
+                view.orthographicSize = 25;
+                yield return null;
+                Assert.AreEqual(true, muzzle.Invoke(fx, args));
+            }
+            finally
+            {
+                view.targetTexture = null;
+                RenderTexture.ReleaseTemporary(rt);
+                Object.DestroyImmediate(view.gameObject);
+                Object.DestroyImmediate(fx.gameObject);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator MissedArtilleryShellLeavesSmokeAndReusesFragments()
+        {
+            var gun = Spawn("SelfPropelledArtillery");
+            var muzzle = (Transform)Field(Combat(gun), "_pointPosition");
+            var fx = CombatFx();
+            var fire = fx.transform.Find("Fire").GetComponent<ParticleSystem>();
+            var smoke = fx.transform.Find("Smoke and dust").GetComponent<ParticleSystem>();
+            var create = Script("Units.ArtilleryProjectile").GetMethod("Create");
+            var jets = Resources.Load<VisualEffectAsset>("WeaponFX/MuzzleJets");
+            var fragments = Resources.Load<VisualEffectAsset>("WeaponFX/HotFragments");
+            Assert.IsNotNull(jets);
+            Assert.IsNotNull(fragments);
+            VisualEffect first = null;
+            try
+            {
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    fire.Clear();
+                    smoke.Clear();
+                    var point = new Vector3(4 * pass, 0, 20);
+                    Call(gun.GetComponent(Script("Units.TankCannonEffects")), "PlayShotEffect");
+                    if (SystemInfo.supportsComputeShaders)
+                        Assert.IsTrue(fx.GetComponentsInChildren<VisualEffect>().Any(v => v.visualEffectAsset == jets));
+                    var shell = (Component)create.Invoke(null, new object[] { muzzle.position });
+                    shell.transform.SetParent(_scene.transform);
+                    Call(shell, "Initialize", muzzle.position, point, 5f, .05f, gun,
+                        gun.GetComponent(Script("Units.TeamComponent")), null, false, 10f, 4f, 1f, 1f, .5f, .5f);
+                    yield return new WaitForSeconds(.14f);
+                    Assert.IsTrue(shell == null);
+                    Assert.Positive(fire.particleCount);
+                    if (SystemInfo.supportsComputeShaders)
+                    {
+                        var burst = fx.GetComponentsInChildren<VisualEffect>().Single(v =>
+                            v.visualEffectAsset == fragments && v.transform.position == point);
+                        if (pass == 0) first = burst;
+                        else Assert.AreSame(first, burst);
+                    }
+                    else Assert.Positive(fx.transform.Find("Sparks").GetComponent<ParticleSystem>().particleCount);
+                    yield return new WaitForSeconds(.86f);
+                    Assert.Positive(smoke.particleCount);
+                    Assert.IsFalse(fx.GetComponentsInChildren<Light>().Any(light => light.enabled));
+                    if (first != null) Assert.IsFalse(first.gameObject.activeSelf);
+                }
+            }
+            finally { Object.DestroyImmediate(fx.gameObject); }
+        }
+
+        [Test]
+        public void PooledRoundsShowOnlyConfirmedHitsWithTheirOwnCalibre()
+        {
+            var rifle = Spawn("Iris");
+            var tank = Spawn("MeadleTank");
+            var scout = Spawn("LightTank");
+            Team(rifle, 0);
+            Team(tank, 0);
+            Team(scout, 1);
+            scout.transform.position = Vector3.forward * 7;
+            Physics.SyncTransforms();
+
+            var instance = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bullet.prefab"),
+                _scene.transform);
+            var round = instance.GetComponent(Script("Units.BulletController"));
+            var trigger = round.GetType().GetMethod("OnTriggerEnter", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance);
+            var fx = CombatFx();
+            var flash = fx.transform.Find("Impact Flash").GetComponent<ParticleSystem>();
+            var fire = fx.transform.Find("Fire").GetComponent<ParticleSystem>();
+            var smoke = fx.transform.Find("Smoke and dust").GetComponent<ParticleSystem>();
+            flash.Clear();
+            fire.Clear();
+            smoke.Clear();
+            try
+            {
+                instance.transform.position = Vector3.up;
+                Call(round, "Initialize", 1f, 65f, scout.transform, rifle, 1f);
+                trigger.Invoke(round, new object[] { tank.GetComponentInChildren<Collider>() });
+                Assert.IsTrue(instance.activeSelf);
+                Assert.Zero(flash.particleCount);
+                instance.transform.position = scout.transform.position + Vector3.up * .2f;
+                trigger.Invoke(round, new object[] { scout.GetComponentInChildren<Collider>() });
+                Assert.IsFalse(instance.activeSelf);
+                Assert.AreEqual(1, flash.particleCount);
+                Assert.Zero(fire.particleCount);
+                Assert.Positive(smoke.particleCount);
+                int rifleSmoke = smoke.particleCount;
+
+                instance.SetActive(true);
+                Call(round, "Initialize", 1f, 10f, scout.transform, tank, 1f);
+                round.GetType().GetMethod("FlyBullet", System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance).Invoke(round, null);
+                Assert.IsFalse(instance.activeSelf);
+                Assert.AreEqual(2, flash.particleCount);
+                Assert.Positive(fire.particleCount);
+                Assert.Greater(smoke.particleCount, 2 * rifleSmoke);
+            }
+            finally { Object.DestroyImmediate(fx.gameObject); }
         }
 
         [Test]

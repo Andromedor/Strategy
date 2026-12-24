@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 88af7cbfd6b605140a91c7403cd0ccb4, type: 3}
+  m_Name: Combat
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Presentation.CombatFxProfile
+  muzzleJets: {fileID: 8926484042661614526, guid: a8fc5e2bf9649a14f9b1f41b85bacaad, type: 3}
+  hotFragments: {fileID: 8926484042661614526, guid: 0df60c0306d8bf94bb9bac658a505c8d, type: 3}
+  flash: {fileID: 2100000, guid: 40335edcd49b8434db8311b9f575640a, type: 2}
+  smoke: {fileID: 2100000, guid: 2f1288215095bb048bfd7ea853fbd01d, type: 2}
+  fire: {fileID: 2100000, guid: cedc284e98589e34a86c4da40fe65545, type: 2}
+  streak: {fileID: 2100000, guid: 28ac856aa14952845b1ce948c089939d, type: 2}
+  shell: {fileID: 2100000, guid: dcae7668a4477d84e8dba5f1fbb66513, type: 2}
+  rifle:
+    muzzleScale: 0.38
+    impactScale: 0.2
+    flames: 0
+    smoke: 3
+    smokeDuration: 0.48
+  autocannon:
+    muzzleScale: 0.58
+    impactScale: 0.36
+    flames: 2
+    smoke: 4
+    smokeDuration: 0.68
+  launcher:
+    muzzleScale: 0.78
+    impactScale: 0.82
+    flames: 7
+    smoke: 9
+    smokeDuration: 1.45
+  tank:
+    muzzleScale: 1.22
+    impactScale: 1.12
+    flames: 10
+    smoke: 13
+    smokeDuration: 1.85
+  artillery:
+    muzzleScale: 1.85
+    impactScale: 1.9
+    flames: 16
+    smoke: 21
+    smokeDuration: 2.8

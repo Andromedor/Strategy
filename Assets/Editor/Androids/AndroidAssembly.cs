@@ -66,7 +66,7 @@ namespace Strategy.Art.Editor
         {
             if(!AssetDatabase.IsValidFolder(Frame.Art+"/Meshes")) AssetDatabase.CreateFolder(Frame.Art,"Meshes");
             if(AssetDatabase.LoadAssetAtPath<Material>(MaterialPath)==null)
-                AssetDatabase.CreateAsset(new Material(Load<Shader>(Frame.Art+"/Porcelain.shader")),MaterialPath);
+                AssetDatabase.CreateAsset(new Material(Load<Shader>(Frame.Art+"/Porcelain.shader")) { enableInstancing = true },MaterialPath);
             if(AssetDatabase.LoadAssetAtPath<FactionPalette>(PalettePath)!=null) return;
             var palette=Data<FactionPalette>(PalettePath);
             Set(palette,"_factionName","Андроїди людства");
