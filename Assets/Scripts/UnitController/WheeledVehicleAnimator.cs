@@ -2,18 +2,11 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
-using Strategy.Core;
-using Strategy.Buildings;
-using Strategy.Data;
-using Strategy.Units;
-using Strategy.UI;
 namespace Strategy.Units
 {
     /// <summary>
-    /// Анімує колеса колісного транспортного засобу: кермові передні колеса повертаються відповідно до
-    /// поточного кута повороту з NavMeshVehicleMotor (або агента), а всі ведучі колеса обертаються
-    /// пропорційно до прямолінійної швидкості. GameObject-и опорних точок створюються під час виконання
-    /// навколо кожного трансформу колеса.
+    /// Кути керованих коліс і довжини дуг розраховуються від спільного центра повороту на задній осі.
+    /// Аніматор читає фактичне зміщення, не втручаючись у планування маршруту.
     /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public class WheeledVehicleAnimator : MonoBehaviour
@@ -26,257 +19,147 @@ namespace Strategy.Units
         [SerializeField] private float _maxSteerAngle = 24f;
         [SerializeField] private float _steerResponsiveness = 5.2f;
         [SerializeField] private float _maxSteerSpeed = 85f;
-        [SerializeField] private float _spinMultiplier = 1.08f;
-        [SerializeField] private float _spinDirection = -1f;
+        [SerializeField] private float _spinMultiplier = 1f;
+        [SerializeField] private float _spinDirection = 1f;
         [SerializeField] private float _steerDirection = 1f;
         [SerializeField] private float _moveThreshold = 0.05f;
 
-        private readonly List<WheelVisual> _wheels = new List<WheelVisual>();
+        private readonly List<WheelVisual> _wheels = new(4);
         private Vector3 _lastPosition;
-        private bool _hasLastPosition;
-        private float _spinAngle;
+        private Vector3 _lastForward;
         private float _currentSteerAngle;
+        private float _wheelbase;
 
         private void Awake()
         {
-            if (_agent == null)
-                _agent = GetComponent<NavMeshAgent>();
-
-            if (_vehicleMotor == null)
-                _vehicleMotor = GetComponent<NavMeshVehicleMotor>();
-
+            if (_agent == null) _agent = GetComponent<NavMeshAgent>();
+            if (_vehicleMotor == null) _vehicleMotor = GetComponent<NavMeshVehicleMotor>();
             BuildWheelVisuals();
         }
 
         private void OnEnable()
         {
             _lastPosition = transform.position;
-            _hasLastPosition = true;
+            _lastForward = transform.forward;
         }
 
-        private void Update()
-        {
-            float deltaTime = Time.deltaTime;
-
-            if (deltaTime <= 0f || _wheels.Count == 0)
-                return;
-
-            Vector3 velocity = GetVelocity(deltaTime);
-            UpdateSteering(GetTargetSteerAngle(velocity), deltaTime);
-            UpdateSpin(velocity, deltaTime);
-        }
-
-        /// <summary>
-        /// Створює WheelVisual для кожного унікального трансформу колеса в _driveWheels і _steeringWheels,
-        /// вставляючи опорний GameObject між кожним колесом та його оригінальним батьком для обертання при керуванні.
-        /// </summary>
         private void BuildWheelVisuals()
         {
             _wheels.Clear();
+            var seen = new HashSet<Transform>();
+            Vector3 rear = Vector3.zero;
+            Vector3 front = Vector3.zero;
+            int rearCount = 0;
+            int frontCount = 0;
 
-            HashSet<Transform> steeringSet = new HashSet<Transform>();
-
-            if (_steeringWheels != null)
+            void AddAxle(Transform[] axle, bool steer)
             {
-                for (int i = 0; i < _steeringWheels.Length; i++)
+                if (axle == null) return;
+                foreach (var wheel in axle)
                 {
-                    if (_steeringWheels[i] != null)
-                        steeringSet.Add(_steeringWheels[i]);
+                    if (wheel == null || !seen.Add(wheel)) continue;
+                    var point = transform.InverseTransformPoint(wheel.position);
+                    if (steer) { front += point; frontCount++; }
+                    else { rear += point; rearCount++; }
+                    _wheels.Add(new WheelVisual(wheel, point, steer));
                 }
             }
 
-            HashSet<Transform> added = new HashSet<Transform>();
-            AddWheelSet(_driveWheels, steeringSet, added);
-            AddWheelSet(_steeringWheels, steeringSet, added);
+            // Кермовані колеса можуть одночасно бути ведучими.
+            AddAxle(_steeringWheels, true);
+            AddAxle(_driveWheels, false);
+            if (rearCount == 0 || frontCount == 0) return;
+            rear /= rearCount;
+            front /= frontCount;
+            _wheelbase = front.z - rear.z;
+            foreach (var wheel in _wheels) wheel.Offset -= rear;
         }
 
-        /// <summary>
-        /// Перебирає wheelSet та реєструє кожне унікальне ненульове колесо як WheelVisual, позначаючи
-        /// його як кермоване, якщо воно присутнє в steeringSet.
-        /// </summary>
-        private void AddWheelSet(
-            Transform[] wheelSet,
-            HashSet<Transform> steeringSet,
-            HashSet<Transform> added)
+        private void LateUpdate()
         {
-            if (wheelSet == null)
-                return;
-
-            for (int i = 0; i < wheelSet.Length; i++)
-            {
-                Transform wheel = wheelSet[i];
-
-                if (wheel == null || added.Contains(wheel))
-                    continue;
-
-                added.Add(wheel);
-                _wheels.Add(CreateWheelVisual(wheel, steeringSet.Contains(wheel)));
-            }
-        }
-
-        /// <summary>
-        /// Вставляє батьківський об'єкт "_MotionPivot" між колесом та його оригінальним батьком, зберігаючи
-        /// світову позицію та масштаб, щоб опорна точка могла повертатися для керування без впливу на обертання.
-        /// </summary>
-        private WheelVisual CreateWheelVisual(Transform wheel, bool canSteer)
-        {
-            Transform originalParent = wheel.parent;
-            Vector3 localPosition = wheel.localPosition;
-            Quaternion localRotation = wheel.localRotation;
-            Vector3 localScale = wheel.localScale;
-
-            GameObject pivotObject = new GameObject(wheel.name + "_MotionPivot");
-            pivotObject.layer = wheel.gameObject.layer;
-            pivotObject.transform.SetParent(originalParent, false);
-            pivotObject.transform.localPosition = localPosition;
-            pivotObject.transform.localRotation = localRotation;
-            pivotObject.transform.localScale = Vector3.one;
-
-            wheel.SetParent(pivotObject.transform, false);
-            wheel.localPosition = Vector3.zero;
-            wheel.localRotation = Quaternion.identity;
-            wheel.localScale = localScale;
-
-            return new WheelVisual(pivotObject.transform, wheel, localRotation, canSteer);
-        }
-
-        /// <summary>
-        /// Вимірює швидкість за кадр із дельти позиції; повертається до agent.velocity, коли
-        /// переміщення нижче _moveThreshold (уникає тремтіння майже в стані спокою).
-        /// </summary>
-        private Vector3 GetVelocity(float deltaTime)
-        {
-            if (!_hasLastPosition)
-            {
-                _lastPosition = transform.position;
-                _hasLastPosition = true;
-                return Vector3.zero;
-            }
-
-            Vector3 velocity = (transform.position - _lastPosition) / deltaTime;
+            float dt = Time.deltaTime;
+            if (dt <= 0 || _wheels.Count == 0) return;
+            var forward = transform.forward;
+            var displacement = transform.position - _lastPosition;
             _lastPosition = transform.position;
-            velocity.y = 0f;
+            displacement.y = 0;
+            var longitudinal = Vector3.Dot(displacement, (_lastForward + forward).normalized);
+            float yaw = Vector3.SignedAngle(_lastForward, forward, Vector3.up) * Mathf.Deg2Rad;
+            _lastForward = forward;
 
-            if (velocity.sqrMagnitude > _moveThreshold * _moveThreshold)
-                return velocity;
+            // Після телепортації не докручуємо колеса на всю відстань стрибка.
+            if (displacement.sqrMagnitude > Mathf.Pow(Mathf.Max(1f, dt * 40f), 2f)) return;
+            if (Mathf.Abs(longitudinal) < _moveThreshold * dt) longitudinal = 0;
+            float target = TargetSteering(displacement, longitudinal, yaw);
+            float blend = 1f - Mathf.Exp(-_steerResponsiveness * dt);
+            _currentSteerAngle = Mathf.MoveTowards(_currentSteerAngle,
+                Mathf.Lerp(_currentSteerAngle, target, blend), Mathf.Max(1f, _maxSteerSpeed) * dt);
+            if (longitudinal == 0 && Mathf.Abs(_currentSteerAngle) < .001f && target == 0) return;
 
-            if (_agent != null && _agent.enabled)
+            float tangent = Mathf.Tan(_currentSteerAngle * Mathf.Deg2Rad);
+            float degrees = longitudinal * Mathf.Rad2Deg * _spinMultiplier * _spinDirection /
+                            Mathf.Max(.01f, _wheelRadius * Mathf.Abs(transform.lossyScale.y));
+            foreach (WheelVisual wheel in _wheels)
             {
-                Vector3 agentVelocity = _agent.velocity;
-                agentVelocity.y = 0f;
-                return agentVelocity;
+                var motion = WheelMotion(_wheelbase, wheel.Offset, wheel.CanSteer, tangent);
+                wheel.Spin = Mathf.Repeat(wheel.Spin + degrees * motion.distanceRatio, 360f);
+                wheel.Mesh.localRotation = Quaternion.Euler(0, motion.yaw, 0) *
+                                           wheel.Rest * Quaternion.Euler(wheel.Spin, 0, 0);
             }
-
-            return velocity;
         }
 
-        /// <summary>
-        /// Повертає бажаний кут повороту, надаючи перевагу NavMeshVehicleMotor.CurrentSteerAngle, коли
-        /// доступний, інакше обчислює його зі steeringTarget агента або запасної швидкості.
-        /// </summary>
-        private float GetTargetSteerAngle(Vector3 fallbackVelocity)
+        private float TargetSteering(Vector3 delta, float distance, float yaw)
         {
-            if (_vehicleMotor != null)
-                return _vehicleMotor.CurrentSteerAngle;
-
-            if (_agent != null && _agent.enabled)
+            float target = 0;
+            if (_vehicleMotor != null && _vehicleMotor.isActiveAndEnabled)
+                target = _vehicleMotor.CurrentSteerAngle;
+            else
             {
-                Vector3 pathDirection = Vector3.zero;
-
-                if (_agent.hasPath && !_agent.pathPending)
+                if (_agent != null && _agent.enabled && _agent.isOnNavMesh && _agent.hasPath && !_agent.pathPending)
+                    delta = _agent.steeringTarget - transform.position;
+                if (delta.sqrMagnitude > .000001f)
                 {
-                    pathDirection = _agent.steeringTarget - transform.position;
-                    pathDirection.y = 0f;
+                    var local = transform.InverseTransformDirection(delta);
+                    target = Mathf.Atan2(local.x * Mathf.Sign(local.z), Mathf.Abs(local.z)) * Mathf.Rad2Deg;
                 }
-
-                if (pathDirection.sqrMagnitude > 0.01f)
-                    return GetSteerAngleFromDirection(pathDirection);
             }
 
-            return GetSteerAngleFromDirection(fallbackVelocity);
+            // На дузі фактичний поворот корпусу точніший за напрямок до наступної точки NavMesh.
+            // Знак дистанції коригує напрям керма заднім ходом.
+            if (distance != 0 && Mathf.Abs(yaw) > .00001f && _wheelbase > .001f)
+                target = Mathf.Atan(_wheelbase * transform.lossyScale.z * yaw / distance) * Mathf.Rad2Deg;
+            return Mathf.Clamp(target * _steerDirection, -_maxSteerAngle, _maxSteerAngle);
         }
 
-        /// <summary>
-        /// Перетворює напрямок керування у світовому просторі на локальний кут повороту в градусах,
-        /// обмежений _maxSteerAngle та масштабований _steerDirection.
-        /// </summary>
-        private float GetSteerAngleFromDirection(Vector3 steeringVelocity)
+        internal static (float yaw, float distanceRatio) WheelMotion(float wheelbase, Vector3 point,
+            bool steered, float tangent)
         {
-            if (steeringVelocity.sqrMagnitude > _moveThreshold * _moveThreshold)
-            {
-                Vector3 localVelocity = transform.InverseTransformDirection(steeringVelocity);
-                float forwardMagnitude = Mathf.Max(Mathf.Abs(localVelocity.z), 0.05f);
-                float targetSteerAngle = Mathf.Atan2(localVelocity.x, forwardMagnitude) * Mathf.Rad2Deg;
-                targetSteerAngle = Mathf.Clamp(targetSteerAngle, -_maxSteerAngle, _maxSteerAngle);
-                return targetSteerAngle * _steerDirection;
-            }
+            if (wheelbase <= .001f)
+                return (steered ? Mathf.Atan(tangent) * Mathf.Rad2Deg : 0, 1f);
 
-            return 0f;
+            // Нормалізація на радіус повороту дає скінченне значення навіть на прямій.
+            float curvature = tangent / wheelbase;
+            float forward = 1 - point.x * curvature;
+            float lateral = steered ? point.z * curvature : 0f;
+            float angle = steered ? Mathf.Atan2(lateral, forward) * Mathf.Rad2Deg : 0;
+            return (angle, Mathf.Sqrt(forward * forward + lateral * lateral));
         }
 
-        /// <summary>
-        /// Плавно переміщує _currentSteerAngle до targetSteerAngle та застосовує результат як
-        /// обертання по Y до опорної точки кожного кермованого колеса.
-        /// </summary>
-        private void UpdateSteering(float targetSteerAngle, float deltaTime)
-        {
-            float steerBlend = 1f - Mathf.Exp(-_steerResponsiveness * deltaTime);
-            float blendedTarget = Mathf.LerpAngle(_currentSteerAngle, targetSteerAngle, steerBlend);
-            _currentSteerAngle = Mathf.MoveTowardsAngle(
-                _currentSteerAngle,
-                blendedTarget,
-                Mathf.Max(1f, _maxSteerSpeed) * deltaTime);
-
-            for (int i = 0; i < _wheels.Count; i++)
-            {
-                WheelVisual wheel = _wheels[i];
-
-                if (!wheel.CanSteer)
-                    continue;
-
-                wheel.Pivot.localRotation = wheel.BaseRotation * Quaternion.Euler(0f, _currentSteerAngle, 0f);
-            }
-        }
-
-        /// <summary>
-        /// Накопичує кут обертання з прямолінійної швидкості, поділеної на довжину кола колеса, потім
-        /// застосовує його як обертання по X до кожного трансформу меша колеса.
-        /// </summary>
-        private void UpdateSpin(Vector3 velocity, float deltaTime)
-        {
-            float localForwardSpeed = transform.InverseTransformDirection(velocity).z;
-
-            if (Mathf.Abs(localForwardSpeed) < _moveThreshold)
-                return;
-
-            float circumference = Mathf.Max(0.05f, Mathf.PI * 2f * _wheelRadius);
-            _spinAngle += localForwardSpeed / circumference * 360f * _spinMultiplier * _spinDirection * deltaTime;
-
-            for (int i = 0; i < _wheels.Count; i++)
-            {
-                WheelVisual wheel = _wheels[i];
-                wheel.Wheel.localRotation = Quaternion.Euler(_spinAngle, 0f, 0f);
-            }
-        }
-
-        /// <summary>
-        /// Зберігає посилання на опорну точку (батько для керування) та колесо (дочірній об'єкт для обертання)
-        /// трансформи для одного колеса, разом з його базовим обертанням та прапорцем керованості.
-        /// </summary>
         private sealed class WheelVisual
         {
-            public WheelVisual(Transform pivot, Transform wheel, Quaternion baseRotation, bool canSteer)
-            {
-                Pivot = pivot;
-                Wheel = wheel;
-                BaseRotation = baseRotation;
-                CanSteer = canSteer;
-            }
+            public readonly Transform Mesh;
+            public readonly Quaternion Rest;
+            public readonly bool CanSteer;
+            public Vector3 Offset;
+            public float Spin;
 
-            public Transform Pivot { get; }
-            public Transform Wheel { get; }
-            public Quaternion BaseRotation { get; }
-            public bool CanSteer { get; }
+            public WheelVisual(Transform wheel, Vector3 offset, bool steer)
+            {
+                Mesh = wheel;
+                Rest = wheel.localRotation;
+                Offset = offset;
+                CanSteer = steer;
+            }
         }
     }
 }

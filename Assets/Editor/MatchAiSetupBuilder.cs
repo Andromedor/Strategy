@@ -311,6 +311,7 @@ public static class MatchAiSetupBuilder
         SetObject(directorSerialized, "_mediumProfile", mediumProfile);
         SetObject(directorSerialized, "_defaultProfile", mediumProfile);
         SetObject(directorSerialized, "_factoryData", factory);
+        SetObject(directorSerialized, "_barracksData", AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/Barracks.asset"));
         SetObject(directorSerialized, "_gridConfig", gridConfig);
         SetLayerMask(directorSerialized, "_buildingBlockMask", blockMask);
         directorSerialized.ApplyModifiedPropertiesWithoutUndo();

@@ -1,0 +1,512 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace Strategy.Tests
+{
+    public class AndroidPresentationTests
+    {
+        private GameObject _scene;
+        private GameObject _wreck;
+        private Component[] _existingWeapons;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _scene = new GameObject("Presentation tests");
+            _scene.SetActive(false);
+            _existingWeapons = Dropped();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var weapon in Dropped().Except(_existingWeapons))
+                if (weapon != null) Object.DestroyImmediate(weapon.gameObject);
+            if (_wreck != null) Object.DestroyImmediate(_wreck);
+            Object.DestroyImmediate(_scene);
+        }
+
+        private static Type Script(string name) => Type.GetType("Strategy." + name + ", Assembly-CSharp", true);
+        private static Object Data(string name) => AssetDatabase.LoadMainAssetAtPath("Assets/Balance/" + name + ".asset");
+        private static Object Field(Object owner, string name) => new SerializedObject(owner).FindProperty(name).objectReferenceValue;
+        private static Component[] Dropped() => ((IEnumerable)Script("Units.InfantryWeapon")
+            .GetProperty("Dropped").GetValue(null)).Cast<Component>().ToArray();
+        private static Component Combat(GameObject unit) => unit.GetComponent(Script("Units.UnitCombat"));
+        private static Component Gear(GameObject unit) => unit.GetComponent(Script("Units.InfantryLoadout"));
+        private static object Read(Component component, string key) => component.GetType().GetProperty(key).GetValue(component);
+        private static object Call(Component component, string method, params object[] args) =>
+            component.GetType().GetMethod(method).Invoke(component, args);
+
+        private GameObject Spawn(string name)
+        {
+            var prefab = name == "Outpost"
+                ? AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Outpost.prefab")
+                : (GameObject)Field(Data(name), "_prefab");
+            _scene.SetActive(false);
+            var instance = Object.Instantiate(prefab, _scene.transform);
+            if (instance.TryGetComponent(out NavMeshAgent agent)) agent.enabled = false;
+            if (instance.GetComponent(Script("Buildings.BuildingGridOccupancy")) is Behaviour grid) grid.enabled = false;
+            _scene.SetActive(true);
+            return instance;
+        }
+
+        private static void Team(GameObject unit, int id) =>
+            Call(unit.GetComponent(Script("Units.TeamComponent")), "SetTeam", Enum.ToObject(Script("Units.TeamType"), id));
+
+        [UnityTest]
+        public IEnumerator TankFiresBothWeaponsAtDifferentTargetsAndTracksWhileTurning()
+        {
+            var tank = Spawn("MeadleTank");
+            var scout = Spawn("LightTank");
+            var infantry = Spawn("Iris");
+            var friendly = Spawn("Orion");
+            Team(tank, 0);
+            Team(scout, 1);
+            Team(infantry, 1);
+            Team(friendly, 0);
+            scout.transform.position = Vector3.forward * 9f;
+            infantry.transform.position = Vector3.right * 11f;
+            friendly.transform.position = Vector3.left * 4f;
+            var gun = tank.GetComponent(Script("Units.TankMachineGun"));
+            var barrel = (Transform)Field(gun, "_barrel");
+            Assert.IsNull(friendly.GetComponent(gun.GetType()));
+            Assert.IsNull(scout.GetComponent(gun.GetType()));
+            var poolRoot = new GameObject("Test pool");
+            poolRoot.transform.SetParent(_scene.transform);
+            poolRoot.SetActive(false);
+            var pool = poolRoot.AddComponent(Script("Units.BulletPool"));
+            var config = new SerializedObject(pool);
+            config.FindProperty("_poolSize").intValue = 1;
+            config.FindProperty("bulletPrefab").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bullet.prefab");
+            config.ApplyModifiedPropertiesWithoutUndo();
+            poolRoot.SetActive(true);
+            var ammo = (GameObject)Call(pool, "GetBullet");
+            Call(pool, "ReturnBullet", ammo);
+            try
+            {
+                Physics.SyncTransforms();
+                var primary = Combat(tank);
+                float initial = (float)Read(Combat(scout), "CurrentHealth");
+                Call(primary, "SetManualAttackTarget", scout.transform);
+                yield return new WaitForSeconds(.55f);
+                primary.GetType().GetMethod("CheckEnemies", System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance).Invoke(primary, null);
+                yield return new WaitForSeconds(1f);
+                Assert.Less((float)Read(Combat(scout), "CurrentHealth"), initial);
+                Assert.Less((float)Read(Combat(infantry), "CurrentHealth"), 42f);
+                Assert.AreEqual(42f, Read(Combat(friendly), "CurrentHealth"));
+                Assert.AreSame(Combat(infantry), Read(gun, "Target"));
+                Assert.Greater(Vector3.Dot(barrel.forward, Vector3.right), .95f);
+                Assert.Greater(Vector3.Dot(tank.transform.Find("Frame/Mantle").forward, Vector3.forward), .99f);
+                scout.transform.position = Vector3.left * 10;
+                yield return new WaitForSeconds(.35f);
+                Assert.Greater(Vector3.Dot(tank.transform.Find("Frame/Mantle").forward, Vector3.left), .99f);
+                Assert.Greater(Vector3.Dot(barrel.forward, Vector3.right), .95f);
+                Team(infantry, 0);
+                float hp = (float)Read(Combat(infantry), "CurrentHealth");
+                yield return new WaitForSeconds(.46f);
+                Assert.IsNull(Read(gun, "Target"));
+                Assert.AreEqual(hp, Read(Combat(infantry), "CurrentHealth"));
+            }
+            finally { if (ammo != null) Object.DestroyImmediate(ammo); }
+        }
+
+        [UnityTest]
+        public IEnumerator CupolaRejectsCoverAndDistantInfantry()
+        {
+            var tank = Spawn("MeadleTank");
+            var infantry = Spawn("Bastion");
+            Team(tank, 0);
+            Team(infantry, 1);
+            infantry.transform.position = Vector3.forward * 8f;
+            var wall = new GameObject("Cover") { layer = LayerMask.NameToLayer("Obstacle") };
+            wall.transform.SetParent(_scene.transform);
+            wall.transform.position = Vector3.forward * 4;
+            wall.AddComponent<BoxCollider>().size = new Vector3(6, 10, .25f);
+            Physics.SyncTransforms();
+            yield return new WaitForSeconds(.5f);
+            var gun = tank.GetComponent(Script("Units.TankMachineGun"));
+            Assert.IsNull(Read(gun, "Target"));
+            wall.SetActive(false);
+            infantry.transform.position = Vector3.forward * 21f;
+            yield return new WaitForSeconds(.35f);
+            Assert.AreEqual(55f, Read(Combat(infantry), "CurrentHealth"));
+            infantry.transform.position = Vector3.forward * 10f;
+            yield return new WaitForSeconds(.45f);
+            Assert.Less((float)Read(Combat(infantry), "CurrentHealth"), 55f);
+        }
+
+        private static MaterialPropertyBlock Panel(GameObject root)
+        {
+            var block = new MaterialPropertyBlock();
+            root.transform.Find("Frame").GetComponentInChildren<MeshRenderer>().GetPropertyBlock(block);
+            return block;
+        }
+
+        [UnityTest]
+        public IEnumerator InfantryFeetMeetGroundBelowAgentWithoutMovingRoot()
+        {
+            var unit = Spawn("Orion");
+            var ground = new GameObject("Ground") { layer = LayerMask.NameToLayer("Ground") };
+            ground.transform.SetParent(_scene.transform);
+            ground.transform.position = new Vector3(10, -.5f, 10);
+            ground.AddComponent<BoxCollider>().size = new Vector3(3, 1, 3);
+            var root = new Vector3(10, .12f, 10);
+            unit.transform.position = root;
+            Physics.SyncTransforms();
+            yield return new WaitForSeconds(.25f);
+            Assert.AreEqual(root, unit.transform.position);
+            foreach (int sign in new[] { -1, 1 })
+            {
+                var foot = unit.transform.Find($"Frame/Hip{sign}/Knee{sign}/Ankle{sign}");
+                Assert.AreEqual(0f, foot.GetComponent<MeshRenderer>().bounds.min.y, .012f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator InfantryStepsIntoLeftAndRightTurns()
+        {
+            var unit = Spawn("Iris");
+            var left = unit.transform.Find("Frame/Hip-1/Knee-1/Ankle-1");
+            var right = unit.transform.Find("Frame/Hip1/Knee1/Ankle1");
+            float previousDelta = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = 1f / 60;
+                yield return null;
+                foreach (int sign in new[] { -1, 1 })
+                {
+                    var lead = sign < 0 ? left : right;
+                    var support = sign < 0 ? right : left;
+                    Vector3 anchor = support.position;
+                    float restHeight = lead.position.y;
+                    bool lifted = false, followed = false;
+                    for (int frame = 0; frame < 48; frame++)
+                    {
+                        if (frame < 15) unit.transform.Rotate(0, sign * 6, 0);
+                        yield return null;
+                        if (!lifted && lead.position.y > restHeight + .045f)
+                        {
+                            Assert.Less(Vector3.Distance(anchor, support.position), .025f);
+                            lifted = true;
+                        }
+                        if (lifted && support.position.y > restHeight + .045f) followed = true;
+                    }
+                    Assert.IsTrue(lifted && followed, $"Потрібен крок обома ногами, напрямок {sign}");
+                    foreach (var foot in new[] { left, right })
+                    {
+                        Assert.AreEqual(restHeight, foot.position.y, .015f);
+                        Assert.Less(Vector3.Angle(unit.transform.forward, foot.forward), 21f);
+                    }
+                }
+            }
+            finally { Time.captureDeltaTime = previousDelta; }
+        }
+
+        [Test]
+        public void RifleSmokeAndFlashUseSeparateTransparentMaterials()
+        {
+            var unit = Spawn("Orion");
+            var muzzle = (Transform)Field(Combat(unit), "_pointPosition");
+            var flash = muzzle.Find("Muzzle Flash").GetComponent<ParticleSystem>();
+            var smoke = muzzle.Find("Muzzle Smoke").GetComponent<ParticleSystem>();
+            var bright = flash.GetComponent<ParticleSystemRenderer>().sharedMaterial;
+            var dim = smoke.GetComponent<ParticleSystemRenderer>().sharedMaterial;
+            Assert.AreNotEqual(bright, dim);
+            foreach (var material in new[] { bright, dim })
+            {
+                Assert.IsTrue(material.shader.isSupported);
+                Assert.GreaterOrEqual(material.renderQueue, (int)UnityEngine.Rendering.RenderQueue.Transparent);
+            }
+            Assert.Less(flash.main.startSize.constantMax, .45f);
+            Assert.Less(smoke.main.startLifetime.constantMax, .5f);
+        }
+
+        [Test]
+        public void RifleTracerResetsForPooledTankRound()
+        {
+            var rifle = Spawn("Iris");
+            var tank = Spawn("MeadleTank");
+            var instance = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bullet.prefab"),
+                _scene.transform);
+            var bullet = instance.GetComponent(Script("Units.BulletController"));
+            var trail = instance.GetComponentInChildren<TrailRenderer>();
+            var body = instance.GetComponent<MeshRenderer>();
+            var original = (trail.sharedMaterial, trail.time, trail.widthMultiplier);
+            Call(bullet, "Initialize", 4f, 65f, tank.transform, rifle, 1f);
+            Assert.IsFalse(body.enabled);
+            Assert.Less(trail.time, .1f);
+            Assert.Less(trail.widthMultiplier, .25f);
+            Assert.AreNotEqual(original.sharedMaterial, trail.sharedMaterial);
+            instance.SetActive(false);
+            instance.SetActive(true);
+            Call(bullet, "Initialize", 10f, 10f, rifle.transform, tank, 1f);
+            Assert.IsTrue(body.enabled);
+            Assert.AreEqual(original, (trail.sharedMaterial, trail.time, trail.widthMultiplier));
+        }
+
+        [UnityTest]
+        public IEnumerator TeamSurvivesDamageAndWreckHasNoGameplay()
+        {
+            var unit = Spawn("MeadleTank");
+            var team = unit.GetComponent(Script("Units.TeamComponent"));
+            var colors = new HashSet<Color>();
+            for (int i = 0; i < 9; i++)
+            {
+                team.GetType().GetMethod("SetTeam").Invoke(team, new[] { Enum.ToObject(Script("Units.TeamType"), i) });
+                Assert.That(colors.Add(Panel(unit).GetColor("_Livery")), Is.True);
+            }
+            var last = Panel(unit).GetColor("_Livery");
+            var combat = unit.GetComponent(Script("Units.UnitCombat"));
+            var damage = combat.GetType().GetMethod("TakeDamage");
+            damage.Invoke(combat, new object[]{55f});
+            Assert.That(Panel(unit).GetFloat("_Damage"), Is.GreaterThan(.5f));
+            Assert.That(Panel(unit).GetColor("_Livery"), Is.EqualTo(last));
+            _wreck = unit.transform.Find("Frame").gameObject;
+            damage.Invoke(combat, new object[]{1000f});
+            yield return null;
+            Assert.IsTrue(unit == null);
+            Assert.IsTrue(_wreck != null && _wreck.transform.parent == null);
+            Assert.IsEmpty(_wreck.GetComponentsInChildren<Collider>());
+            Assert.IsNull(_wreck.GetComponent(Script("Units.UnitCombat")));
+            Assert.IsTrue(_wreck.GetComponent(Script("Presentation.WreckMotion")) is Behaviour {enabled:true});
+        }
+
+        [TestCase("HeavyFactory")]
+        [TestCase("Barracks")]
+        [TestCase("MilitaryBase")]
+        public void DeliveryFollowsRestoredConstruction(string name)
+        {
+            var building = Spawn(name);
+            var state = building.GetComponent(Script("Buildings.BuildingConstructionState"));
+            var carrier = building.transform.Find("Carrier").gameObject;
+            Assert.IsFalse(carrier.activeSelf);
+            state.GetType().GetMethod("RestoreForLoad").Invoke(state, new object[]{Data(name),true,5f,10f,
+                name=="HeavyFactory" ? 1000.5f : name=="Barracks" ? 600.5f : 2500.5f});
+            Assert.IsTrue(carrier.activeSelf);
+            Assert.Greater(carrier.transform.localPosition.y, 10f);
+            Assert.AreEqual(0, Panel(building).GetFloat("_Damage"));
+            var parts = building.transform.Find("Frame").GetComponentsInChildren<MeshRenderer>();
+            Assert.IsTrue(parts.Any(p=>p.enabled) && parts.Any(p=>!p.enabled));
+            state.GetType().GetMethod("CompleteImmediately").Invoke(state,null);
+            Assert.IsFalse(carrier.activeSelf);
+            Assert.IsTrue(parts.All(p=>p.enabled));
+            Assert.IsNotNull(building.transform.Find("Frame/Standard"));
+        }
+
+        [Test]
+        public void CapturedRelayShowsOwnerWithoutBuildingHealth()
+        {
+            var relay = Spawn("Outpost");
+            Assert.IsNull(relay.GetComponent(Script("Buildings.BuildingHealth")));
+            var neutral = Panel(relay).GetColor("_Livery");
+            var owner = Enum.ToObject(Script("Units.TeamType"), 3);
+            var saved = Activator.CreateInstance(Script("Buildings.OutpostSaveState"),true,owner,false,owner,0f,false,0f);
+            var capture = relay.GetComponent(Script("Buildings.Outpost"));
+            capture.GetType().GetMethod("RestoreState").Invoke(capture,new[]{saved});
+            Assert.AreNotEqual(neutral, Panel(relay).GetColor("_Livery"));
+            Assert.AreEqual(3, relay.GetComponentsInChildren<NavMeshObstacle>(true).Length);
+        }
+
+        [TestCase("LightTank")]
+        [TestCase("SelfPropelledArtillery")]
+        [TestCase("MeadleTank")]
+        [TestCase("Iris")]
+        [TestCase("Orion")]
+        [TestCase("Vega")]
+        [TestCase("Atlas")]
+        [TestCase("Bastion")]
+        [TestCase("Lyra")]
+        public void ProductHasWeaponAndSaveReferences(string name)
+        {
+            var unit = Spawn(name);
+            var combat = unit.GetComponent(Script("Units.UnitCombat"));
+            Assert.AreEqual(Data(name), Field(combat,"_unitData"));
+            Assert.IsTrue(((Transform)Field(combat,"_pointPosition")).IsChildOf((Transform)Field(combat,"_gun")));
+            var product = Data(name+"Production");
+            Assert.AreEqual(Data(name),Field(product,"_unitData"));
+            Assert.IsNotNull(Field(product,"_icon"));
+            var queue = new SerializedObject(Data((Gear(unit)!=null?"Barracks":"Factory")+" Production Config")).FindProperty("_items");
+            Assert.IsTrue(Enumerable.Range(0,queue.arraySize).Any(i=>queue.GetArrayElementAtIndex(i).objectReferenceValue==product));
+            foreach(string path in new[]{"Assets/Resources/","Assets/ScriptableObjects/Registries/"})
+            {
+                var registry = new SerializedObject(AssetDatabase.LoadMainAssetAtPath(path+"GameAssetRegistry.asset"));
+                foreach(string field in new[]{"_units","_productionItems"})
+                {
+                    var list = registry.FindProperty(field);
+                    var asset = field=="_units"?Data(name):product;
+                    Assert.AreEqual(1,Enumerable.Range(0,list.arraySize).Count(i=>
+                        list.GetArrayElementAtIndex(i).FindPropertyRelative("_asset").objectReferenceValue==asset));
+                }
+            }
+        }
+
+        [Test]
+        public void BarracksHasIndependentQueueFootprintAndRegistry()
+        {
+            var barracks = Spawn("Barracks");
+            var grid = barracks.GetComponent(Script("Buildings.BuildingGridOccupancy"));
+            Assert.AreEqual(Data("Barracks"), Field(grid,"_buildingData"));
+            Assert.AreEqual(new Vector2Int(2,2), new SerializedObject(Data("Barracks")).FindProperty("_gridFootprintCells").vector2IntValue);
+            var production = barracks.GetComponent(Script("Buildings.BuildingProduction"));
+            var roster = (IEnumerable)Read(production,"Items");
+            Assert.AreEqual(6,roster.Cast<Object>().Distinct().Count());
+            Assert.IsNotNull(Field(production,"_gate"));
+            Assert.IsNotNull(Field(Data("Barracks"),"_icon"));
+            var registry = AssetDatabase.LoadMainAssetAtPath("Assets/Resources/GameAssetRegistry.asset");
+            Assert.AreEqual(Data("Barracks"),registry.GetType().GetMethod("GetBuilding").Invoke(registry,new object[]{"barracks"}));
+            Assert.IsFalse(roster.Cast<Object>().Contains(Data("MeadleTankProduction")));
+        }
+
+        [UnityTest]
+        public IEnumerator SevereHitDropsWeaponAndEnemyCanSwapOnlyOnce()
+        {
+            var gunner=Spawn("Bastion");
+            var scout=Spawn("Vega");
+            var other=Spawn("Orion");
+            Call(scout.GetComponent(Script("Units.TeamComponent")),"SetTeam",Enum.ToObject(Script("Units.TeamType"),1));
+            Component launcher=(Component)Read(Gear(gunner),"Held");
+            Call(Combat(gunner),"TakeDamage",34f);
+            Assert.IsTrue((bool)Read(Gear(gunner),"Wounded"));
+            Assert.AreEqual(0f,Read(Combat(gunner),"AttackRange"));
+            Assert.IsTrue((bool)Read(launcher,"IsDropped"));
+            yield return new WaitForSeconds(.56f);
+            Assert.IsTrue(launcher.transform.Find("Indicator").gameObject.activeSelf);
+            other.transform.position = Vector3.right * 6;
+            Assert.IsFalse((bool)Call(Gear(other),"TryPickup",launcher));
+            Assert.IsTrue((bool)Call(Gear(scout),"TryPickup",launcher));
+            other.transform.position = Vector3.zero;
+            Assert.IsFalse((bool)Call(Gear(other),"TryPickup",launcher));
+            Assert.AreEqual(Data("Vega"),Read(Combat(scout),"UnitData"));
+            Assert.AreEqual(Data("Bastion"),Read(Combat(scout),"WeaponData"));
+            Assert.AreEqual(24f,Read(Combat(scout),"AttackRange"));
+            Assert.IsFalse(launcher.transform.Find("Indicator").gameObject.activeSelf);
+            Assert.IsTrue(Dropped().Any(item=>Equals(Data("Vega"),Read(item,"Profile"))));
+            yield return null;
+        }
+
+        [Test]
+        public void HealthRestoreDoesNotSimulateImpact()
+        {
+            var unit=Spawn("Iris");
+            Call(Combat(unit),"SetCurrentHealthForLoad",12f);
+            Assert.IsTrue((bool)Read(Gear(unit),"Wounded"));
+            Assert.AreEqual(Data("Iris"),Read(Combat(unit),"WeaponData"));
+            Assert.IsFalse(unit.transform.Find("Frame/Blood/Spray").gameObject.activeSelf);
+            Call(Gear(unit),"Restore",Data("Atlas"));
+            Assert.AreEqual(Data("Atlas"),Read(Combat(unit),"WeaponData"));
+            Assert.AreEqual(12f,Read(Combat(unit),"CurrentHealth"));
+        }
+
+        [UnityTest]
+        public IEnumerator BladeRechecksDistanceAndCanStrikeBuildingEdge()
+        {
+            var unit=Spawn("Vega");
+            var building=Spawn("Barracks");
+            building.transform.position=Vector3.forward * 6.1f;
+            Call(building.GetComponent(Script("Units.TeamComponent")),"SetTeam",Enum.ToObject(Script("Units.TeamType"),1));
+            var health=building.GetComponent(Script("Buildings.BuildingHealth"));
+            float initial=(float)Read(health,"CurrentHealth");
+            var combat=Combat(unit);
+            var fire=combat.GetType().GetMethod("FireAtTarget",System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance);
+            Physics.SyncTransforms();
+            var swing=(IEnumerator)fire.Invoke(combat,new object[]{building.transform});
+            Assert.IsTrue(swing.MoveNext());
+            Assert.AreEqual(initial,Read(health,"CurrentHealth"));
+            building.transform.position=Vector3.forward*9;
+            Physics.SyncTransforms();
+            yield return swing.Current;
+            Assert.IsFalse(swing.MoveNext());
+            Assert.AreEqual(initial,Read(health,"CurrentHealth"));
+            building.transform.position=Vector3.forward*6.1f;
+            Physics.SyncTransforms();
+            yield return (IEnumerator)fire.Invoke(combat,new object[]{building.transform});
+            Assert.AreEqual(initial-21f,Read(health,"CurrentHealth"));
+        }
+
+        [Test]
+        public void LauncherBonusChecksActualImpactAndResetsOnReuse()
+        {
+            var launcher=Spawn("Bastion");
+            var tank=Spawn("MeadleTank");
+            var rifle=Spawn("Orion");
+            var bullet=_scene.AddComponent(Script("Units.BulletController"));
+            var impact=bullet.GetType().GetMethod("ApplyImpact",System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance);
+            var profile=Data("Bastion");
+            float multiplier=(float)profile.GetType().GetProperty("ArmourMultiplier").GetValue(profile);
+            Call(bullet,"Initialize",12f,31f,tank.transform,launcher,multiplier);
+            float hp=(float)Read(Combat(tank),"CurrentHealth");
+            impact.Invoke(bullet,new object[]{Combat(tank)});
+            Assert.AreEqual(hp-48,Read(Combat(tank),"CurrentHealth"));
+            impact.Invoke(bullet,new object[]{Combat(rifle)});
+            Assert.AreEqual(30f,Read(Combat(rifle),"CurrentHealth"));
+            Call(bullet,"Initialize",4f,65f,tank.transform,rifle,1f);
+            impact.Invoke(bullet,new object[]{Combat(tank)});
+            Assert.AreEqual(hp-52,Read(Combat(tank),"CurrentHealth"));
+        }
+
+        [TestCase("Iris")]
+        [TestCase("Orion")]
+        [TestCase("Lyra")]
+        [TestCase("Bastion")]
+        [TestCase("Atlas")]
+        [TestCase("Vega")]
+        public void BothHandsReachAllWeaponGrips(string character)
+        {
+            var unit=Spawn(character);
+            var gear=Gear(unit);
+            var gait=unit.GetComponent(Script("Presentation.RifleGait"));
+            foreach(var name in new[]{"Iris","Orion","Lyra","Bastion","Atlas","Vega"})
+            {
+                var profile=Data(name);
+                Call(gear,"Restore",profile);
+                var weapon=(Component)Read(gear,"Held");
+                foreach(float ready in new[]{0f,1f})
+                {
+                    foreach(float attack in new[]{0f,.25f,.5f,.75f,1f})
+                    {
+                        gait.GetType().GetField("_attack",System.Reflection.BindingFlags.NonPublic|
+                            System.Reflection.BindingFlags.Instance).SetValue(gait,attack);
+                        Call(gait,"PoseForPreview",ready);
+                        foreach(int side in new[]{-1,1})
+                        {
+                            var wrist=unit.transform.Find($"Frame/Harness/Sleeve{side}/Glove{side}/Hand{side}");
+                            var grip=weapon.transform.Find("Grip"+side);
+                            Assert.Less(Vector3.Distance(wrist.position,grip.position),.008f,
+                                $"{character} {name} {side} {ready} {attack}");
+                        }
+                    }
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SevereFatalHitReleasesLimbAndKeepsWeaponSeparate()
+        {
+            var unit=Spawn("Atlas");
+            _wreck=unit.transform.Find("Frame").gameObject;
+            var item=(Component)Read(Gear(unit),"Held");
+            Call(Combat(unit),"TakeDamage",200f);
+            yield return null;
+            Assert.IsTrue(unit==null);
+            Assert.IsTrue(_wreck.transform.Find("Blood/Pool").gameObject.activeSelf);
+            Assert.IsTrue(_wreck.transform.Cast<Transform>().Any(t=>t.name.StartsWith("Sleeve")||t.name.StartsWith("Knee")));
+            Assert.IsTrue((bool)Read(item,"IsDropped"));
+            Assert.IsFalse(item.transform.IsChildOf(_wreck.transform));
+            Assert.IsEmpty(_wreck.GetComponentsInChildren<Collider>());
+        }
+    }
+}
+#endif

@@ -51,6 +51,13 @@ public static class SelfPropelledArtilleryPrefabBuilder
     [MenuItem("Tools/RTS/Rebuild Self-Propelled Artillery")]
     public static void Build()
     {
+        var current = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+        if (current != null && current.TryGetComponent<Strategy.Presentation.TeamLivery>(out _))
+        {
+            Strategy.Art.Editor.AndroidAssembly.RebuildArtillery();
+            return;
+        }
+
         ConfigureModelImporter();
 
         GameObject modelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);

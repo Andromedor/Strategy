@@ -1,17 +1,10 @@
 using System.Collections;
 using UnityEngine;
 
-using Strategy.Core;
-using Strategy.Buildings;
-using Strategy.Data;
-using Strategy.Units;
-using Strategy.UI;
 namespace Strategy.Units
 {
     /// <summary>
-    /// Керує всіма візуальними ефектами для гармати гусеничного юніта: спалах дула, дим, відкат гармати
-    /// та необов'язковий спалах точкового світла. Усі системи частинок та світло створюються процедурно
-    /// під час виконання; готові ресурси не потрібні.
+    /// Відтворює відкат, спалах та дим для одиночного ствола техніки або зброї піхотинця.
     /// </summary>
     public class TankCannonEffects : MonoBehaviour
     {
@@ -28,8 +21,7 @@ namespace Strategy.Units
         private ParticleSystem _muzzleFlash;
         private ParticleSystem _smoke;
         private Light _muzzleLight;
-        private Material _flashMaterial;
-        private Material _smokeMaterial;
+        private bool _infantry;
         private Coroutine _recoilCoroutine;
         private Coroutine _lightCoroutine;
         private Vector3 _gunRestLocalPosition;
@@ -42,8 +34,10 @@ namespace Strategy.Units
 
         private void OnDestroy()
         {
-            DestroyRuntimeObject(_flashMaterial);
-            DestroyRuntimeObject(_smokeMaterial);
+            // Після відділення моделі її дуло може пережити бойовий компонент.
+            if (_muzzleLight != null) _muzzleLight.enabled = false;
+            if (_muzzleFlash != null) _muzzleFlash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (_smoke != null) _smoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
 
         /// <summary>
@@ -108,7 +102,10 @@ namespace Strategy.Units
                 return;
 
             if (_muzzleFlash == null)
+            {
+                _infantry = TryGetComponent<InfantryLoadout>(out _);
                 _muzzleFlash = CreateMuzzleFlash();
+            }
 
             if (_smoke == null)
                 _smoke = CreateSmoke();
@@ -129,9 +126,10 @@ namespace Strategy.Units
             main.loop = false;
             main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.035f, 0.08f);
+            main.startLifetime = _infantry ? new ParticleSystem.MinMaxCurve(.035f, .057f) : new ParticleSystem.MinMaxCurve(.035f, .08f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(2.6f, 4.6f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.8f);
+            main.startSize = _infantry ? new ParticleSystem.MinMaxCurve(.14f, .28f) : new ParticleSystem.MinMaxCurve(.35f, .8f);
+            main.maxParticles = Mathf.Max(1, _flashParticles * 2);
             main.startColor = new ParticleSystem.MinMaxGradient(
                 new Color(1f, 0.92f, 0.34f, 0.95f),
                 new Color(1f, 0.38f, 0.08f, 0.8f));
@@ -142,12 +140,14 @@ namespace Strategy.Units
             ParticleSystem.ShapeModule shape = particles.shape;
             shape.enabled = true;
             shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = 12f;
-            shape.radius = 0.04f;
+            shape.angle = _infantry ? 7f : 12f;
+            shape.radius = _infantry ? .015f : .04f;
 
             ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
-            renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = _flashMaterial = CreateParticleMaterial(new Color(1f, 0.66f, 0.12f, 0.9f));
+            renderer.renderMode = _infantry ? ParticleSystemRenderMode.Stretch : ParticleSystemRenderMode.Billboard;
+            renderer.lengthScale = 1.75f;
+            renderer.velocityScale = .008f;
+            renderer.sharedMaterial = Resources.Load<Material>("WeaponFX/Flash");
             renderer.sortingFudge = 2f;
 
             return particles;
@@ -165,9 +165,18 @@ namespace Strategy.Units
             main.loop = false;
             main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.9f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.55f, 1.35f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.28f, 0.7f);
+            main.startLifetime = _infantry ? new ParticleSystem.MinMaxCurve(.22f, .4f) : new ParticleSystem.MinMaxCurve(.45f, .9f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(.55f, 1.35f);
+            main.startSize = _infantry ? new ParticleSystem.MinMaxCurve(.12f, .22f) : new ParticleSystem.MinMaxCurve(.28f, .7f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
+            main.maxParticles = Mathf.Max(1, _smokeParticles * 4);
+            var size = particles.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, .65f, 1, 1.9f));
+            var drift = particles.velocityOverLifetime;
+            drift.enabled = true;
+            drift.space = ParticleSystemSimulationSpace.World;
+            drift.y = .48f;
             main.startColor = new ParticleSystem.MinMaxGradient(
                 new Color(0.45f, 0.43f, 0.39f, 0.5f),
                 new Color(0.18f, 0.17f, 0.16f, 0.25f));
@@ -200,7 +209,7 @@ namespace Strategy.Units
 
             ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = _smokeMaterial = CreateParticleMaterial(new Color(0.42f, 0.4f, 0.36f, 0.45f));
+            renderer.sharedMaterial = Resources.Load<Material>("WeaponFX/Smoke");
             renderer.sortingFudge = 1f;
 
             return particles;
@@ -239,7 +248,7 @@ namespace Strategy.Units
             Light light = lightObject.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = new Color(1f, 0.62f, 0.18f);
-            light.range = 4f;
+            light.range = _infantry ? 1.45f : 4f;
             light.intensity = 0f;
             light.enabled = false;
 
@@ -300,58 +309,11 @@ namespace Strategy.Units
         private IEnumerator FlashMuzzleLight()
         {
             _muzzleLight.enabled = true;
-            _muzzleLight.intensity = 8f;
+            _muzzleLight.intensity = _infantry ? 2.2f : 8f;
             yield return new WaitForSeconds(0.045f);
             _muzzleLight.intensity = 0f;
             _muzzleLight.enabled = false;
             _lightCoroutine = null;
-        }
-
-        /// <summary>
-        /// Створює новий матеріал частинок без освітлення, використовуючи найкращий доступний шейдер
-        /// URP/Standard/запасний, та встановлює властивості кольору.
-        /// </summary>
-        private static Material CreateParticleMaterial(Color color)
-        {
-            Shader shader =
-                Shader.Find("Universal Render Pipeline/Particles/Unlit") ??
-                Shader.Find("Particles/Standard Unlit") ??
-                Shader.Find("Sprites/Default") ??
-                Shader.Find("Unlit/Color");
-
-            Material material = new Material(shader);
-            SetMaterialColor(material, color);
-            return material;
-        }
-
-        /// <summary>
-        /// Встановлює властивості _BaseColor та _Color на матеріалі, якщо вони існують, підтримуючи
-        /// як назви властивостей URP, так і застарілого Standard шейдера.
-        /// </summary>
-        private static void SetMaterialColor(Material material, Color color)
-        {
-            if (material == null)
-                return;
-
-            if (material.HasProperty("_BaseColor"))
-                material.SetColor("_BaseColor", color);
-
-            if (material.HasProperty("_Color"))
-                material.SetColor("_Color", color);
-        }
-
-        /// <summary>
-        /// Знищує об'єкт UnityEngine.Object під час виконання правильно як у режимі гри, так і в режимі редагування.
-        /// </summary>
-        private static void DestroyRuntimeObject(Object runtimeObject)
-        {
-            if (runtimeObject == null)
-                return;
-
-            if (Application.isPlaying)
-                Destroy(runtimeObject);
-            else
-                DestroyImmediate(runtimeObject);
         }
     }
 }

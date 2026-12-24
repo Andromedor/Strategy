@@ -23,6 +23,7 @@ namespace Strategy.Save
         public List<TeamSlotSnapshot> teams = new();
         public List<ResourceSnapshot> resources = new();
         public List<UnitSnapshot> units = new();
+        public List<GroundWeaponSnapshot> weapons = new();
         public List<BuildingSnapshot> buildings = new();
         public List<OutpostSnapshot> outposts = new();
 
@@ -82,10 +83,20 @@ namespace Strategy.Save
     public struct UnitSnapshot
     {
         public string unitId;
+        public bool unarmed;
+        public string weaponId;
         public TeamType team;
         public SerializableVector3 position;
         public SerializableQuaternion rotation;
         public float currentHealth;
+    }
+
+    [Serializable]
+    public struct GroundWeaponSnapshot
+    {
+        public string weaponId;
+        public SerializableVector3 position;
+        public SerializableQuaternion rotation;
     }
 
     [Serializable]

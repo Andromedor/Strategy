@@ -2,11 +2,6 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-using Strategy.Core;
-using Strategy.Buildings;
-using Strategy.Data;
-using Strategy.Units;
-using Strategy.UI;
 namespace Strategy.Units
 {
     /// <summary>
@@ -27,8 +22,6 @@ namespace Strategy.Units
         [SerializeField] private bool _useMuzzleLight = true;
 
         private readonly List<MuzzleEffectSet> _effectSets = new List<MuzzleEffectSet>();
-        private Material _flashMaterial;
-        private Material _smokeMaterial;
         private Coroutine _recoilCoroutine;
         private Vector3 _gunRestLocalPosition;
         private bool _hasGunRestPosition;
@@ -36,12 +29,6 @@ namespace Strategy.Units
         private void Awake()
         {
             EnsureReady();
-        }
-
-        private void OnDestroy()
-        {
-            DestroyRuntimeObject(_flashMaterial);
-            DestroyRuntimeObject(_smokeMaterial);
         }
 
         /// <summary>
@@ -97,8 +84,7 @@ namespace Strategy.Units
         }
 
         /// <summary>
-        /// Ліниво ініціалізує всі об'єкти під час виконання: записує позицію спокою гармати, створює спільні матеріали,
-        /// та будує один MuzzleEffectSet для кожного трансформу дула, коли список не синхронізований.
+        /// Запам'ятовує вихідну позицію гармати та створює набір ефектів для кожного дула.
         /// </summary>
         private void EnsureReady()
         {
@@ -110,12 +96,6 @@ namespace Strategy.Units
 
             if (_muzzles == null || _muzzles.Length == 0 || EffectsMatchMuzzles())
                 return;
-
-            if (_flashMaterial == null)
-                _flashMaterial = CreateParticleMaterial(new Color(1f, 0.68f, 0.14f, 0.95f));
-
-            if (_smokeMaterial == null)
-                _smokeMaterial = CreateParticleMaterial(new Color(0.38f, 0.36f, 0.32f, 0.42f));
 
             _effectSets.Clear();
 
@@ -154,7 +134,6 @@ namespace Strategy.Units
 
         /// <summary>
         /// Будує систему частинок спалаху дула у вузькому конусі як дочірній об'єкт заданого трансформу дула.
-        /// Використовує спільний _flashMaterial та вибухи на основі Emit.
         /// </summary>
         private ParticleSystem CreateMuzzleFlash(Transform muzzle)
         {
@@ -182,7 +161,7 @@ namespace Strategy.Units
 
             ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = _flashMaterial;
+            renderer.sharedMaterial = Resources.Load<Material>("WeaponFX/Flash");
             renderer.sortingFudge = 2f;
 
             return particles;
@@ -190,7 +169,7 @@ namespace Strategy.Units
 
         /// <summary>
         /// Будує систему частинок диму з ширшим конусом та градієнтом затухання кольору як дочірній об'єкт
-        /// заданого трансформу дула, використовуючи спільний _smokeMaterial.
+        /// заданого трансформу дула.
         /// </summary>
         private ParticleSystem CreateSmoke(Transform muzzle)
         {
@@ -235,7 +214,7 @@ namespace Strategy.Units
 
             ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = _smokeMaterial;
+            renderer.sharedMaterial = Resources.Load<Material>("WeaponFX/Smoke");
             renderer.sortingFudge = 1f;
 
             return particles;
@@ -340,53 +319,6 @@ namespace Strategy.Units
             effectSet.Light.intensity = 0f;
             effectSet.Light.enabled = false;
             effectSet.LightCoroutine = null;
-        }
-
-        /// <summary>
-        /// Створює новий матеріал частинок без освітлення, використовуючи найкращий доступний шейдер,
-        /// та встановлює властивості кольору для URP та застарілих конвеєрів Standard.
-        /// </summary>
-        private static Material CreateParticleMaterial(Color color)
-        {
-            Shader shader =
-                Shader.Find("Universal Render Pipeline/Particles/Unlit") ??
-                Shader.Find("Particles/Standard Unlit") ??
-                Shader.Find("Sprites/Default") ??
-                Shader.Find("Unlit/Color");
-
-            Material material = new Material(shader);
-            SetMaterialColor(material, color);
-            return material;
-        }
-
-        /// <summary>
-        /// Встановлює _BaseColor та _Color на матеріалі, коли ці властивості існують, охоплюючи як
-        /// URP, так і назви властивостей застарілого Standard шейдера.
-        /// </summary>
-        private static void SetMaterialColor(Material material, Color color)
-        {
-            if (material == null)
-                return;
-
-            if (material.HasProperty("_BaseColor"))
-                material.SetColor("_BaseColor", color);
-
-            if (material.HasProperty("_Color"))
-                material.SetColor("_Color", color);
-        }
-
-        /// <summary>
-        /// Безпечно знищує об'єкт UnityEngine.Object під час виконання як у режимі гри, так і в режимі редагування.
-        /// </summary>
-        private static void DestroyRuntimeObject(Object runtimeObject)
-        {
-            if (runtimeObject == null)
-                return;
-
-            if (Application.isPlaying)
-                Destroy(runtimeObject);
-            else
-                DestroyImmediate(runtimeObject);
         }
 
         /// <summary>

@@ -637,7 +637,8 @@ public static class RtsHudBuilder
         SetObject(construction, "_placementManager", Object.FindAnyObjectByType<BuildingPlacementManager>());
         SetObject(construction, "_fontAsset", _uiFontAsset);
         SetObject(construction, "_buttonSprite", buttonSprite);
-        SetBuildingList(construction, AssetDatabase.LoadAssetAtPath<BuildingData>(HeavyFactoryDataPath));
+        SetBuildingList(construction, AssetDatabase.LoadAssetAtPath<BuildingData>(HeavyFactoryDataPath),
+            AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/Barracks.asset"));
 
         RectTransform factoryPanel = CreateCommandPanel("FactoryPanel", content);
         ProductionPanelUI production = factoryPanel.gameObject.AddComponent<ProductionPanelUI>();
@@ -887,10 +888,9 @@ public static class RtsHudBuilder
     }
 
     /// <summary>
-    /// Записує масив _buildings у ConstructionPanelUI з одним записом BuildingData
-    /// (або очищає його, якщо building є null).
+    /// Зберігає доступні для будівництва споруди в панелі.
     /// </summary>
-    private static void SetBuildingList(ConstructionPanelUI target, BuildingData building)
+    private static void SetBuildingList(ConstructionPanelUI target, params BuildingData[] entries)
     {
         SerializedObject serialized = new SerializedObject(target);
         SerializedProperty buildings = serialized.FindProperty("_buildings");
@@ -898,10 +898,9 @@ public static class RtsHudBuilder
         if (buildings == null)
             return;
 
-        buildings.arraySize = building != null ? 1 : 0;
-
-        if (building != null)
-            buildings.GetArrayElementAtIndex(0).objectReferenceValue = building;
+        buildings.arraySize = entries.Length;
+        for (int i = 0; i < entries.Length; i++)
+            buildings.GetArrayElementAtIndex(i).objectReferenceValue = entries[i];
 
         serialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(target);

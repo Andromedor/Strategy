@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 206e8dc0e61644efb36a07539a3d2c70, type: 3}
   m_Name: MeadleTankProduction
   m_EditorClassIdentifier: Assembly-CSharp::Data.ProductionItemData
-  ItemName: MeadlTank
-  Icon: {fileID: 0}
-  UnitData: {fileID: 11400000, guid: a750e01c2cf13eb4cbc5196212e50b2c, type: 2}
-  Cost: 120
-  ProductionTime: 4
+  _itemName: MeadlTank
+  _icon: {fileID: 21300000, guid: 3dee2fb50b49dd84a8c07ce25749b3aa, type: 3}
+  _unitData: {fileID: 11400000, guid: a750e01c2cf13eb4cbc5196212e50b2c, type: 2}
+  _cost: 120
+  _productionTime: 4

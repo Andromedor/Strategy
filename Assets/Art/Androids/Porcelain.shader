@@ -1,0 +1,211 @@
+Shader "Strategy/Porcelain"
+{
+    Properties
+    {
+        [MainColor] _BaseColor ("Tint", Color) = (1,1,1,1)
+        _Livery ("Team", Color) = (.1,.9,.5,1)
+        _Damage ("Damage", Range(0,1)) = 0
+        _Blood ("Blood", Range(0,1)) = 0
+    }
+
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        CBUFFER_START(UnityPerMaterial)
+            half4 _BaseColor, _Livery;
+            float _Damage, _Blood;
+        CBUFFER_END
+        struct Vertex
+        {
+            float3 pos : POSITION;
+            float3 normal : NORMAL;
+            half4 paint : COLOR;
+            float4 dent : TEXCOORD0;
+            float2 occlusion : TEXCOORD1;
+            float4 edges : TEXCOORD2;
+        };
+        struct Surface
+        {
+            float4 clip : SV_POSITION;
+            float3 world : TEXCOORD0;
+            half3 normal : TEXCOORD1;
+            half4 paint : COLOR;
+            float4 local : TEXCOORD2;
+            half fog : TEXCOORD3;
+            half shade : TEXCOORD4;
+            float4 edge : TEXCOORD5;
+            half finish : TEXCOORD6;
+        };
+        float3 Bent(Vertex v)
+        {
+            float3 p = v.pos + v.dent.xyz * _Damage;
+            if(v.occlusion.y > 0)
+                p.z += v.occlusion.y * (.23*sin(p.x*3.1-_Time.y*3.8+p.y*.4)+.09*sin(6*p.x-_Time.y*5));
+            return p;
+        }
+        Surface Vert(Vertex v)
+        {
+            Surface o;
+            o.world = TransformObjectToWorld(Bent(v));
+            o.clip = TransformWorldToHClip(o.world);
+            o.normal = TransformObjectToWorldNormal(v.normal);
+            o.paint = v.paint;
+            o.local = float4(v.pos, v.dent.w);
+            o.fog = ComputeFogFactor(o.clip.z);
+            o.shade = v.occlusion.x;
+            o.edge = v.edges;
+            o.finish = v.occlusion.y;
+            return o;
+        }
+        ENDHLSL
+
+        Pass
+        {
+            Tags { "LightMode"="UniversalForwardOnly" }
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_fog
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+
+            float Hash(float2 p)
+            {
+                float3 p3 = frac(p.xyx * .1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return frac((p3.x+p3.y)*p3.z);
+            }
+            float Noise(float2 uv)
+            {
+                float2 f=frac(uv), a=floor(uv);
+                f=f*f*(3-2*f);
+                return lerp(lerp(Hash(a),Hash(a+float2(1,0)),f.x),
+                            lerp(Hash(a+float2(0,1)),Hash(a+1),f.x),f.y);
+            }
+
+            float Sigil(float2 p)
+            {
+                p.x = abs(p.x);
+                float eclipse = abs(length(p)-.42)-.032;
+                float spear = max(p.x+.14*abs(p.y),abs(p.y)*.14)-.119;
+                float wing = 2;
+                for(int k=0;k<3;k++)
+                {
+                    float a=p.x-.45+k*.032;
+                    float b=p.y-.46*p.x+.05+k*.19;
+                    wing=min(wing,max(abs(a)-.42+k*.042,abs(b)-.052+.046*a));
+                }
+                float ink=min(min(eclipse,spear),wing);
+                return (1-smoothstep(-.006,.006,ink))*step(.064,length(p));
+            }
+
+            half4 Frag(Surface i) : SV_Target
+            {
+                half3 n = normalize(i.normal);
+                half3 view = GetWorldSpaceNormalizeViewDir(i.world);
+                Light sun = GetMainLight(TransformWorldToShadowCoord(i.world));
+                half3 l = sun.direction;
+                half d = dot(n,l);
+                half band = .4h + .25h*smoothstep(-.33h,.05h,d) + .35h*smoothstep(.08h,.84h,d);
+                half3 light = (.84h + .16h*n.y) * band * lerp(.58h, 1.h, sun.shadowAttenuation)
+                    * lerp(half3(.78h,.84h,1.h), half3(1.06h,1.02h,.98h), saturate(d+.32h));
+                // Альфа кодує тип покриття, тому модуль потребує лише одного матеріалу.
+                half code = i.paint.a;
+                half team = 1.h-step(.15h,code);
+                half lamp = (1.h-team)*(1.h-step(.5h,code));
+                half metal = step(.5h,code)*(1.h-step(.82h,code));
+                half3 base = i.paint.rgb;
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    base = SRGBToLinear(base);
+                #endif
+                base = lerp(base,_Livery.rgb,team);
+                half rim = pow(1.h-saturate(dot(n,view)), 3.h);
+                half spec = smoothstep(.87h,.94h,dot(n,SafeNormalize(view+l)));
+                half3 col = base * light;
+                col *= max(.23h,1.h-1.16h*i.shade);
+                col += (.009h+.061h*metal)*spec + (.019h+.09h*metal)*rim*half3(.82h,.9h,1.h);
+                col += base*lamp*.66h;
+                if (code > .89h && code < .93h && i.finish < 0)
+                {
+                    // Поздовжні волокна зникають до того, як стануть тоншими за піксель.
+                    float strand = i.edge.x * 8 + i.edge.z * 31 + .35*sin(i.edge.y*9+i.edge.z);
+                    float grain = (Noise(float2(strand,i.edge.y*2))-.5)*(1-saturate(fwidth(strand)*.5));
+                    half root = smoothstep(.02,.54,i.edge.y);
+                    half silk = 1-smoothstep(.0,.29,abs(i.edge.y-.56+.18*dot(n,view)+.05*grain));
+                    half wrap = .61h+.39h*saturate(.74h*d+.41h);
+                    col = base * wrap * (.7h+.3h*root+.36h*grain) * (.94h-.52h*i.shade);
+                    col *= lerp(.66h,1.h,sun.shadowAttenuation)*lerp(half3(.75,.8,.91),half3(1,.98,.95),wrap);
+                    col += base * (.14h*silk+.13h*rim) * root;
+                }
+                if(i.finish>0 && i.local.x>.039 && i.local.y>2.13)
+                {
+                    float2 p=i.local.xy-float2(1.78,3.44);
+                    p.y+=.25*i.finish*i.finish;
+                    float seam=abs(p.y);
+                    col*=.64+.26*sin(i.local.x*3.1-_Time.y*3.8+i.local.y*.4);
+                    col=lerp(col,half3(.012,.014,.016),step(.79,seam));
+                    col=lerp(col,half3(.61,.55,.41),max(Sigil(p),1-step(.018,abs(seam-.9))));
+                }
+                if (i.finish == 0 && lamp < .1)
+                {
+                    float2 uv = i.local.xz + i.local.y*float2(.47,.83);
+                    float oxide = Noise(uv*3.3)*.62 + Noise(uv*15)*.38;
+                    float chips = Noise(uv*52);
+                    float2 border = min(i.edge.xy, i.edge.zw-i.edge.xy);
+                    float edge = 1-smoothstep(.001,.026,min(border.x,border.y));
+                    float exposed = smoothstep(.91,1.25,chips*.55+oxide*.4+edge*.56);
+                    float scratch = smoothstep(.89,.98,Noise(float2(uv.x+uv.y*.36,uv.y)*float2(131,5)));
+                    float grit = Hash(floor(uv*162));
+                    col *= .63 + .49*oxide + .15*grit;
+                    col = lerp(col,half3(.13,.083,.048)*band,saturate((.46-oxide)*1.6+i.shade*.49));
+                    col = lerp(col,half3(.34,.32,.285)*band,(.56*exposed+.24*scratch)*(.4+.6*grit));
+                }
+                if (_Blood > .001)
+                {
+                    float2 cloth = i.local.xy + i.local.z * float2(.51,.27);
+                    float stain = Noise(cloth*16)*.6 + Noise(cloth*73)*.4 + .135*_Blood;
+                    col = lerp(col,half3(.118,.002,.004)*band,smoothstep(.765,.87,stain)*saturate(3*_Blood));
+                }
+                if (_Damage > .001)
+                {
+                    float3 p = i.local.xyz;
+                    float scar = i.local.w + .064*sin(p.z*11+p.y*9+sin(p.x*9)) + .033*sin(p.x*31+p.y*16);
+                    float burn = smoothstep(.29,.59,scar*_Damage);
+                    col = lerp(col,half3(.014,.009,.012),burn);
+                    col += half3(1.6,.25,.025) * (1-smoothstep(.0,.023,abs(scar*_Damage-.64)));
+                }
+                return half4(MixFog(col*_BaseColor.rgb,i.fog),1);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On ColorMask 0
+            HLSLPROGRAM
+            #pragma vertex Cast
+            #pragma fragment Depth
+            float3 _LightDirection;
+            float4 Cast(Vertex v) : SV_POSITION
+            {
+                float3 p = ApplyShadowBias(TransformObjectToWorld(Bent(v)),TransformObjectToWorldNormal(v.normal),_LightDirection);
+                return TransformWorldToHClip(p);
+            }
+            half4 Depth() : SV_Target { return 0; }
+            ENDHLSL
+        }
+        Pass
+        {
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On ColorMask 0
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Depth
+            half4 Depth() : SV_Target { return 0; }
+            ENDHLSL
+        }
+    }
+}

@@ -39,18 +39,16 @@ public static class QuadAutocannonPrefabConfigurator
         try
         {
             UnitData unitData = AssetDatabase.LoadAssetAtPath<UnitData>(UnitDataPath);
-            Transform turret = FindChildRecursive(root.transform, "unit_Quad_B_Gun_Turret_yup");
-            Transform gun = FindChildRecursive(root.transform, "unit_Quad_B_Gun_yup");
-            Transform shootPoint = FindChildRecursive(root.transform, "ShootPoint");
-            Transform frontWheel = FindChildRecursive(root.transform, "unit_Quad_B_Wheel_Front_yup");
-            Transform rearWheel = FindChildRecursive(root.transform, "unit_Quad_B_Wheel_Rear_yup");
-
-            Transform leftMuzzle = GetOrCreateMuzzle(gun, shootPoint, "ShootPoint_Left", -0.18f);
-            Transform rightMuzzle = GetOrCreateMuzzle(gun, shootPoint, "ShootPoint_Right", 0.18f);
+            Transform frame = root.transform.Find("Frame");
+            Transform turret = frame.Find("Mantle");
+            Transform gun = turret.Find("Breech");
+            Transform shootPoint = gun.Find("Muzzle");
+            Transform leftMuzzle = gun.Find("Muzzle-1");
+            Transform rightMuzzle = gun.Find("Muzzle1");
 
             ConfigureCombat(root, unitData, turret, gun, shootPoint, leftMuzzle, rightMuzzle);
             ConfigureEffects(root, gun, leftMuzzle, rightMuzzle);
-            ConfigureMovement(root, frontWheel, rearWheel);
+            ConfigureMovement(root, frame);
             ConfigureBalance(unitData);
             ConfigureProduction();
 
@@ -99,8 +97,8 @@ public static class QuadAutocannonPrefabConfigurator
             ValidateObjectArray(combat, "_muzzlePoints", 2, errors);
             ValidateObject(effects, "_gun", errors);
             ValidateObjectArray(effects, "_muzzles", 2, errors);
-            ValidateObjectArray(wheels, "_driveWheels", 2, errors);
-            ValidateObjectArray(wheels, "_steeringWheels", 1, errors);
+            ValidateObjectArray(wheels, "_driveWheels", 4, errors);
+            ValidateObjectArray(wheels, "_steeringWheels", 2, errors);
 
             if (effects == null)
                 errors.Add("AutocannonVisualEffects is missing.");
@@ -257,7 +255,7 @@ public static class QuadAutocannonPrefabConfigurator
     /// Налаштовує NavMeshAgent, NavMeshVehicleMotor, WheeledVehicleAnimator та UnitSpawnActivator
     /// для руху колісного транспортного засобу. Поворот агента обробляється NavMeshVehicleMotor, а не Unity.
     /// </summary>
-    private static void ConfigureMovement(GameObject root, Transform frontWheel, Transform rearWheel)
+    private static void ConfigureMovement(GameObject root, Transform frame)
     {
         NavMeshAgent agent = root.GetComponent<NavMeshAgent>();
 
@@ -288,7 +286,8 @@ public static class QuadAutocannonPrefabConfigurator
         SetFloat(serializedMotor, "_maxSteerSpeed", 125f);
         SetFloat(serializedMotor, "_bodyTurnSpeed", 150f);
         SetFloat(serializedMotor, "_sharpTurnSlowdownAngle", 95f);
-        SetFloat(serializedMotor, "_minimumForwardSpeed", 0f);
+        SetFloat(serializedMotor, "_minimumForwardSpeed", .74f);
+        SetFloat(serializedMotor, "_reverseSpeedRatio", .57f);
         SetFloat(serializedMotor, "_alignmentStopAngle", 105f);
         SetFloat(serializedMotor, "_alignmentResumeAngle", 68f);
         serializedMotor.ApplyModifiedPropertiesWithoutUndo();
@@ -307,13 +306,15 @@ public static class QuadAutocannonPrefabConfigurator
         SerializedObject serializedWheels = new SerializedObject(wheels);
         SetObject(serializedWheels, "_agent", agent);
         SetObject(serializedWheels, "_vehicleMotor", motor);
-        SetObjectArray(serializedWheels, "_driveWheels", frontWheel, rearWheel);
-        SetObjectArray(serializedWheels, "_steeringWheels", frontWheel);
-        SetFloat(serializedWheels, "_wheelRadius", 0.43f);
+        SetObjectArray(serializedWheels, "_driveWheels", frame.Find("Aft-1"), frame.Find("Aft1"),
+            frame.Find("Fore-1"), frame.Find("Fore1"));
+        SetObjectArray(serializedWheels, "_steeringWheels", frame.Find("Fore-1"), frame.Find("Fore1"));
+        SetFloat(serializedWheels, "_wheelRadius", 0.52f);
         SetFloat(serializedWheels, "_maxSteerAngle", 28f);
         SetFloat(serializedWheels, "_steerResponsiveness", 7f);
         SetFloat(serializedWheels, "_maxSteerSpeed", 125f);
-        SetFloat(serializedWheels, "_spinMultiplier", 1.08f);
+        SetFloat(serializedWheels, "_spinMultiplier", 1f);
+        SetFloat(serializedWheels, "_spinDirection", 1f);
         serializedWheels.ApplyModifiedPropertiesWithoutUndo();
     }
 
@@ -530,32 +531,6 @@ public static class QuadAutocannonPrefabConfigurator
     private static int GetRequiredNavSurfaceMask()
     {
         return LayerMask.GetMask("Ground", "PlayerUnit", "EnemyUnit", "Obstacle");
-    }
-
-    /// <summary>
-    /// Повертає дочірній об'єкт з іменем під <paramref name="gun"/> або створює новий GameObject,
-    /// прив'язаний до <paramref name="gun"/>, зі зміщенням по локальній осі X від <paramref name="center"/>.
-    /// Використовується для налаштування лівої/правої точки дула при стрільбі з двох стволів.
-    /// </summary>
-    private static Transform GetOrCreateMuzzle(
-        Transform gun,
-        Transform center,
-        string objectName,
-        float localX)
-    {
-        Transform existing = FindChildRecursive(gun, objectName);
-
-        if (existing != null)
-            return existing;
-
-        GameObject muzzleObject = new GameObject(objectName);
-        muzzleObject.layer = gun.gameObject.layer;
-        muzzleObject.transform.SetParent(gun, false);
-        muzzleObject.transform.localPosition =
-            (center != null ? center.localPosition : Vector3.forward * 1.55f) + new Vector3(localX, 0f, 0f);
-        muzzleObject.transform.localRotation = center != null ? center.localRotation : Quaternion.identity;
-        muzzleObject.transform.localScale = Vector3.one;
-        return muzzleObject.transform;
     }
 
     /// <summary>

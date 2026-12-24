@@ -40,13 +40,13 @@ public static class TrackedVehiclePrefabConfigurator
         0.35f,
         72f,
         12f,
-        10,
-        6,
-        1.58f,
-        4.45f,
-        0.42f,
-        0.42f,
-        new Vector3(0.24f, 0.075f, 0.34f),
+        15,
+        5,
+        1.22f,
+        4f,
+        0.438f,
+        0.79f,
+        new Vector3(0.68f, 0.085f, 0.239f),
         8f,
         3.3f);
 
@@ -68,13 +68,13 @@ public static class TrackedVehiclePrefabConfigurator
         0.28f,
         70f,
         9f,
-        30,
-        14,
-        2.29f,
-        5.12f,
-        0.48f,
-        0.78f,
-        new Vector3(0.15f, 0.09f, 0.22f),
+        18,
+        5,
+        1.55f,
+        4.76f,
+        0.438f,
+        0.79f,
+        new Vector3(0.68f, 0.085f, 0.239f),
         7f,
         3.4f);
 
@@ -251,9 +251,9 @@ public static class TrackedVehiclePrefabConfigurator
         SetFloat(serializedAnimator, "_trackCenterY", config.TrackCenterY);
         SetFloat(serializedAnimator, "_trackVerticalSpacing", config.TrackVerticalSpacing);
         SetVector3(serializedAnimator, "_segmentScale", config.SegmentScale);
-        SetFloat(serializedAnimator, "_scrollSpeedMultiplier", 1.55f);
+        SetFloat(serializedAnimator, "_scrollSpeedMultiplier", 1f);
         SetFloat(serializedAnimator, "_maxVisualTrackSpeed", config.MaxVisualTrackSpeed);
-        SetFloat(serializedAnimator, "_moveThreshold", 0.08f);
+        SetFloat(serializedAnimator, "_moveThreshold", 0.001f);
         serializedAnimator.ApplyModifiedPropertiesWithoutUndo();
     }
 

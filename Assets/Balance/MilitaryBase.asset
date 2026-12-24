@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MilitaryBase
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.BuildingData
   _buildingName: Military Base
-  _icon: {fileID: 0}
+  _icon: {fileID: 21300000, guid: d4745d0f7ed5bd74fbbc4767efa0007d, type: 3}
   _prefab: {fileID: 166950, guid: d6786c9bcf7304f1f8c2bbc4231bd81e, type: 3}
   _economyCost: 600
   _buildTime: 10

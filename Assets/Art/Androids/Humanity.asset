@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 16a5b8a5f25e1f74b8638e640e4f59ba, type: 3}
+  m_Name: Humanity
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Presentation.FactionPalette
+  _factionName: "\u0410\u043D\u0434\u0440\u043E\u0457\u0434\u0438 \u043B\u044E\u0434\u0441\u0442\u0432\u0430"
+  _colors:
+  - {r: 0.28627452, g: 0.5137255, b: 0.41960785, a: 1}
+  - {r: 0.6431373, g: 0.2509804, b: 0.22352941, a: 1}
+  - {r: 0.47058824, g: 0.47843137, b: 0.47058824, a: 1}
+  - {r: 0.7019608, g: 0.60784316, b: 0.30980393, a: 1}
+  - {r: 0.44705883, g: 0.36078432, b: 0.58431375, a: 1}
+  - {r: 0.23921569, g: 0.5019608, b: 0.63529414, a: 1}
+  - {r: 0.73333335, g: 0.42352942, b: 0.21960784, a: 1}
+  - {r: 0.62352943, g: 0.34901962, b: 0.46666667, a: 1}
+  - {r: 0.28627452, g: 0.34901962, b: 0.5921569, a: 1}

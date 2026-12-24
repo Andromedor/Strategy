@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 206e8dc0e61644efb36a07539a3d2c70, type: 3}
+  m_Name: IrisProduction
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.ProductionItemData
+  _itemName: "\u0421\u0442\u0440\u0456\u043B\u044C\u0447\u0438\u043D\u044F \u0406\u0440\u0438\u0441"
+  _icon: {fileID: 21300000, guid: e30a1bff3c768f748a209d3f7491502e, type: 3}
+  _unitData: {fileID: 11400000, guid: e8a9ed1589d57a84b88b553855183494, type: 2}
+  _cost: 20
+  _productionTime: 2

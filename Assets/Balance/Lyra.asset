@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5e48060335b59034cb6b3718be1e9fc1, type: 3}
+  m_Name: Lyra
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.UnitData
+  _prefab: {fileID: 1279131813795246067, guid: 96d8b80793a1bea46918133bdd93b878, type: 3}
+  _displayName: "\u0421\u043D\u0430\u0439\u043F\u0435\u0440\u043A\u0430 \u041B\u0456\u0440\u0430"
+  _selectionIcon: {fileID: 21300000, guid: da723dcc7e6a0e04fac038e5d3a42c78, type: 3}
+  _selectionFallbackText: LY
+  _maxHealth: 36
+  _damage: 26
+  _speed: 90
+  _attackRange: 31
+  _attackDelay: 2.15
+  _infantry: 1
+  _weapon: 1
+  _weaponName: "\u0421\u043D\u0430\u0439\u043F\u0435\u0440\u0441\u044C\u043A\u0430 \u0433\u0432\u0438\u043D\u0442\u0456\u0432\u043A\u0430"
+  _armourMultiplier: 1
+  _impactDelay: 0
+  _formationSpacing: 1.56
+  _turretRotationSpeed: 480
+  _gunPitchSpeed: 90
+  _minGunPitch: -5
+  _maxGunPitch: 20
+  _aimAngleTolerance: 3
+  _returnTurretDelay: 2
+  _idleTurretRotationSpeed: 90
+  _idleScanDelay: 5
+  _idleScanIntervalMin: 2.5
+  _idleScanIntervalMax: 6
+  _idleScanYawRange: 22
+  _opportunisticTargeting: 1

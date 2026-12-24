@@ -9929,6 +9929,7 @@ MonoBehaviour:
   _defaultProfile: {fileID: 11400000, guid: acaad2bc3c286a9418f941e9f151e318, type: 2}
   _teamProfileOverrides: []
   _factoryData: {fileID: 11400000, guid: 7ced5d753867f1f42b6ba223f50f9631, type: 2}
+  _barracksData: {fileID: 11400000, guid: 1bdda9732a32f6a4b9c8cc97e83ca900, type: 2}
   _gridConfig: {fileID: 11400000, guid: 3353f5fd74ea4e678e0744bf35fa770f, type: 2}
   _buildingBlockMask:
     serializedVersion: 2
@@ -14262,6 +14263,7 @@ MonoBehaviour:
   _placementManager: {fileID: 527143992}
   _buildings:
   - {fileID: 11400000, guid: 7ced5d753867f1f42b6ba223f50f9631, type: 2}
+  - {fileID: 11400000, guid: 1bdda9732a32f6a4b9c8cc97e83ca900, type: 2}
   _team: 0
   _fontAsset: {fileID: 11400000, guid: 38fc5a74a5afa2d4aa89aa1085d4b9ba, type: 2}
   _buttonSprite: {fileID: 21300000, guid: 9a32a6cc2cb803443983d45d4a513506, type: 3}

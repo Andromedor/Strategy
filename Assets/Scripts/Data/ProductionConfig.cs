@@ -5,8 +5,7 @@ using UnityEngine.Serialization;
 namespace Strategy.Data
 {
     /// <summary>
-    /// ScriptableObject, що є головним списком усіх юнітів, які може виробляти завод.
-    /// Асет "Factory Production Config.asset" є єдиним екземпляром, що використовується під час гри компонентом BuildingProduction.
+    /// Окремий перелік доступних замовлень для кожного типу виробничої будівлі.
     /// </summary>
     [CreateAssetMenu(menuName = "RTS/Production Config")]
     public class ProductionConfig : ScriptableObject

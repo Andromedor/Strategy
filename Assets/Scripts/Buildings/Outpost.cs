@@ -32,6 +32,7 @@ namespace Strategy.Buildings
 
         [Header("Visual")]
         [SerializeField] private Renderer _zoneRenderer;
+        [SerializeField] private Strategy.Presentation.FactionPalette _palette;
         [SerializeField] private Color _neutralColor = new Color(0.5f, 0.5f, 0.5f, 0.28f);
         [SerializeField] private Color _playerColor = new Color(0f, 1f, 0f, 0.28f);
         [SerializeField] private Color _enemyColor = new Color(1f, 0f, 0f, 0.28f);
@@ -48,7 +49,8 @@ namespace Strategy.Buildings
 
         private static readonly List<Outpost> AllOutposts = new();
 
-    public static event Action OnStatsChanged;
+        public static event Action OnStatsChanged;
+        public event Action<TeamType> OwnerChanged;
 
         public TeamType? Owner => _owner;
         public TeamType? CapturingTeam => _capturingTeam;
@@ -77,6 +79,13 @@ namespace Strategy.Buildings
     /// <summary>Повертає колір зони, призначений для вказаної команди (гравець = зелений, ворог = червоний).</summary>
     public Color GetColorForTeam(TeamType team)
     {
+        if (_palette != null)
+        {
+            Color color = _palette.For(team);
+            color.a = _neutralColor.a;
+            return color;
+        }
+
         return team switch
         {
             TeamType.Player => _playerColor,
@@ -268,6 +277,7 @@ namespace Strategy.Buildings
                 ResetUpgrade();
 
             _owner = team;
+            OwnerChanged?.Invoke(team);
             _capturingTeam = null;
             _captureProgress = 0f;
             _resourceTimer = 0f;
@@ -336,6 +346,7 @@ namespace Strategy.Buildings
         public void RestoreState(OutpostSaveState state)
         {
             _owner = state.HasOwner ? state.Owner : null;
+            OwnerChanged?.Invoke(_owner ?? TeamType.Neutral);
             _capturingTeam = state.HasCapturingTeam ? state.CapturingTeam : null;
             _captureProgress = Mathf.Max(0f, state.CaptureProgressSeconds);
             _isUpgraded = state.IsUpgraded;

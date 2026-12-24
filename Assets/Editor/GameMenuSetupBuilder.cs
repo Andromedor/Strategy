@@ -145,19 +145,32 @@ public static class GameMenuSetupBuilder
         SetRegistryArray(serialized.FindProperty("_buildings"), new[]
         {
             ("military_base", (Object)AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/MilitaryBase.asset")),
-            ("heavy_factory", (Object)AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/HeavyFactory.asset"))
+            ("heavy_factory", (Object)AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/HeavyFactory.asset")),
+            ("barracks", (Object)AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/Barracks.asset"))
         });
         SetRegistryArray(serialized.FindProperty("_units"), new[]
         {
             ("quad_autocannon", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/LightTank.asset")),
             ("medium_tank", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/MeadleTank.asset")),
-            ("artillery", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/SelfPropelledArtillery.asset"))
+            ("artillery", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/SelfPropelledArtillery.asset")),
+            ("rifle_iris", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/Iris.asset")),
+            ("rifle_orion", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/Orion.asset")),
+            ("rifle_lyra", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/Lyra.asset")),
+            ("rifle_bastion", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/Bastion.asset")),
+            ("rifle_vega", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/Vega.asset")),
+            ("rifle_atlas", (Object)AssetDatabase.LoadAssetAtPath<UnitData>("Assets/Balance/Atlas.asset"))
         });
         SetRegistryArray(serialized.FindProperty("_productionItems"), new[]
         {
             ("quad_autocannon_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/LightTankProduction.asset")),
             ("medium_tank_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/MeadleTankProduction.asset")),
-            ("artillery_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/SelfPropelledArtilleryProduction.asset"))
+            ("artillery_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/SelfPropelledArtilleryProduction.asset")),
+            ("rifle_iris_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/IrisProduction.asset")),
+            ("rifle_orion_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/OrionProduction.asset")),
+            ("rifle_lyra_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/LyraProduction.asset")),
+            ("rifle_bastion_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/BastionProduction.asset")),
+            ("rifle_vega_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/VegaProduction.asset")),
+            ("rifle_atlas_production", (Object)AssetDatabase.LoadAssetAtPath<ProductionItemData>("Assets/Balance/AtlasProduction.asset"))
         });
         serialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(registry);

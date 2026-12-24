@@ -19,6 +19,8 @@ namespace Strategy.Units
         public static readonly System.Collections.Generic.List<UnitCombat> All = new();
 
         public event Action<UnitCombat> HealthChanged;
+        public event Action<float> Damaged;
+        public event Action<UnitData> AttackStarted;
 
         [Header("Data")]
         [SerializeField] protected UnitData _unitData;
@@ -41,6 +43,8 @@ namespace Strategy.Units
         private Transform _cachedColliderTarget;
         private Collider _cachedTargetCollider;
         private UnitHealth _health;
+        private InfantryLoadout _loadout;
+        private UnitPathQuery _attackQuery;
         private LayerMask _targetMask;
         private const float AttackPositionSampleRadius = 4f;
         private bool _hasPlayerMoveCommand;
@@ -51,12 +55,14 @@ namespace Strategy.Units
         private bool _hasIdleScanYaw;
 
         public TeamType Team => _teamComponent != null ? _teamComponent.Team : LocalPlayerContext.LocalTeam;
-        public float AttackRange => _unitData != null ? _unitData.AttackRange : 0f;
+        public UnitData WeaponData => _loadout == null ? _unitData : _loadout.Held != null ? _loadout.Held.Profile : null;
+        public float AttackRange => WeaponData != null ? WeaponData.AttackRange : 0f;
         public UnitData UnitData => _unitData;
         public float MaxHealth => _unitData != null ? _unitData.MaxHealth : 0f;
         public float CurrentHealth => _health != null ? _health.CurrentHealth : MaxHealth;
         public float NormalizedHealth => MaxHealth <= 0f ? 0f : Mathf.Clamp01(CurrentHealth / MaxHealth);
         public bool IsDead => _health != null && _health.IsDead;
+        public bool IsAiming => _aimTarget != null || _currentAttackTarget != null;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -67,6 +73,7 @@ namespace Strategy.Units
         protected virtual void Awake()
         {
             _agent = GetComponent<NavMeshAgent>();
+            _loadout = GetComponent<InfantryLoadout>();
             _teamComponent = GetComponent<TeamComponent>();
 
             if (_unitData != null)
@@ -103,6 +110,7 @@ namespace Strategy.Units
 
             if (_teamComponent != null)
                 _teamComponent.TeamChanged += OnTeamChanged;
+            if (_loadout != null) _loadout.Changed += StopAttack;
 
             EventManager.OnUnitMoveCommand += OnMoveCommand;
             GameTickRunner.Register(this, 0.25f);
@@ -115,6 +123,7 @@ namespace Strategy.Units
 
             if (_teamComponent != null)
                 _teamComponent.TeamChanged -= OnTeamChanged;
+            if (_loadout != null) _loadout.Changed -= StopAttack;
 
             EventManager.OnUnitMoveCommand -= OnMoveCommand;
             GameTickRunner.Unregister(this);
@@ -123,6 +132,8 @@ namespace Strategy.Units
 
         public void Tick(GameTickContext context)
         {
+            if (IsDead) return;
+            if (_loadout != null) _loadout.CheckPickup();
             CheckEnemies();
         }
 
@@ -131,6 +142,7 @@ namespace Strategy.Units
         /// </summary>
         public void SetManualAttackTarget(Transform target)
         {
+            if (_loadout != null) _loadout.CancelPickup();
             _manualAttackTarget = target;
 
             if (IsTargetValid(target))
@@ -153,6 +165,7 @@ namespace Strategy.Units
 
             float previousHealth = _health.CurrentHealth;
             _health.TakeDamage(damage);
+            Damaged?.Invoke(damage);
 
             if (!Mathf.Approximately(previousHealth, _health.CurrentHealth))
                 HealthChanged?.Invoke(this);
@@ -207,8 +220,12 @@ namespace Strategy.Units
         /// </summary>
         private void CheckEnemies()
         {
-            if (_unitData == null)
+            if (WeaponData == null)
+            {
+                StopAttack();
+                _aimTarget = null;
                 return;
+            }
 
             if (_hasPlayerMoveCommand && HasReachedPlayerMoveDestination())
                 _hasPlayerMoveCommand = false;
@@ -224,9 +241,9 @@ namespace Strategy.Units
                 return;
             }
 
-            float distance = Vector3.Distance(transform.position, target.position);
+            float distance = Vector3.Distance(transform.position, ContactPoint(target));
 
-            if (hasManualTarget && distance > _unitData.AttackRange)
+            if (hasManualTarget && distance > AttackRange)
             {
                 MoveToAttackRange(target);
 
@@ -258,20 +275,20 @@ namespace Strategy.Units
 
             if (_hasPlayerMoveCommand)
             {
-                if (distance <= _unitData.AttackRange && AimAtTarget(target))
+                if (distance <= AttackRange && AimAtTarget(target))
                     StartAttackIfNeeded(target);
                 else
                 {
                     StopAttack();
 
-                    if (distance > _unitData.AttackRange)
+                    if (distance > AttackRange)
                         _aimTarget = null;
                 }
 
                 return;
             }
 
-            if (distance > _unitData.AttackRange)
+            if (distance > AttackRange)
             {
                 StopAttack();
                 _aimTarget = null;
@@ -336,7 +353,7 @@ namespace Strategy.Units
         {
             Collider[] hits = Physics.OverlapSphere(
                 transform.position,
-                _unitData.AttackRange,
+                AttackRange,
                 _targetMask,
                 QueryTriggerInteraction.Collide);
 
@@ -350,7 +367,7 @@ namespace Strategy.Units
                 if (!IsTargetValid(target))
                     continue;
 
-                float distanceSqr = (target.position - transform.position).sqrMagnitude;
+                float distanceSqr = (ContactPoint(target) - transform.position).sqrMagnitude;
 
                 if (distanceSqr >= closestDistanceSqr)
                     continue;
@@ -362,6 +379,14 @@ namespace Strategy.Units
             return closestTarget;
         }
 
+        private Vector3 ContactPoint(Transform target)
+        {
+            if (WeaponData == null || !WeaponData.IsMelee) return target.position;
+            // Центр будівлі недосяжний для піхоти. Вимірюємо до ближньої грані її колайдера.
+            GetTargetPoint(target);
+            return _cachedTargetCollider != null ? _cachedTargetCollider.ClosestPoint(transform.position) : target.position;
+        }
+
         /// <summary>
         /// Дає команду NavMeshAgent переміститися до дійсної позиції на NavMesh трохи в межах дистанції атаки від цілі.
         /// </summary>
@@ -370,13 +395,14 @@ namespace Strategy.Units
             if (_agent == null || !_agent.enabled || !_agent.isOnNavMesh)
                 return;
 
-            Vector3 directionFromTarget = (transform.position - target.position).normalized;
+            Vector3 point = ContactPoint(target);
+            Vector3 directionFromTarget = (transform.position - point).normalized;
 
             if (directionFromTarget.sqrMagnitude < 0.01f)
                 directionFromTarget = -transform.forward;
 
             Vector3 attackPosition =
-                target.position + directionFromTarget * (_unitData.AttackRange * 0.85f);
+                point + directionFromTarget * (AttackRange * (WeaponData.IsMelee ? .5f : .85f));
 
             if (!TryResolveAttackDestination(attackPosition, out attackPosition))
                 return;
@@ -395,36 +421,11 @@ namespace Strategy.Units
             if (_agent == null || !_agent.enabled || !_agent.isOnNavMesh)
                 return false;
 
-            if (NavMesh.SamplePosition(
-                    requestedPosition,
-                    out NavMeshHit navHit,
-                    AttackPositionSampleRadius,
-                    _agent.areaMask))
-            {
-                resolvedPosition = navHit.position;
-            }
+            if (UnitPathQuery.Sample(_agent, requestedPosition, AttackPositionSampleRadius, out NavMeshHit hit))
+                resolvedPosition = hit.position;
 
-            NavMeshPath path = new NavMeshPath();
-
-            if (!_agent.CalculatePath(resolvedPosition, path))
-                return false;
-
-            if (path.status == NavMeshPathStatus.PathComplete)
-                return true;
-
-            if (path.status != NavMeshPathStatus.PathPartial ||
-                path.corners == null ||
-                path.corners.Length < 2)
-                return false;
-
-            Vector3 reachablePoint = path.corners[path.corners.Length - 1];
-            float minMoveDistance = Mathf.Max(0.25f, _agent.stoppingDistance + 0.1f);
-
-            if ((reachablePoint - transform.position).sqrMagnitude <= minMoveDistance * minMoveDistance)
-                return false;
-
-            resolvedPosition = reachablePoint;
-            return true;
+            _attackQuery ??= new UnitPathQuery();
+            return _attackQuery.TryResolve(_agent, resolvedPosition, out resolvedPosition);
         }
 
         /// <summary>
@@ -432,10 +433,11 @@ namespace Strategy.Units
         /// </summary>
         private IEnumerator Attack(Transform target)
         {
-            while (IsTargetValid(target))
+            while (IsTargetValid(target) && WeaponData != null)
             {
+                float delay = WeaponData.AttackDelay;
                 yield return FireAtTarget(target);
-                yield return new WaitForSeconds(_unitData.AttackDelay);
+                yield return new WaitForSeconds(delay);
             }
 
             if (_manualAttackTarget == target)
@@ -486,8 +488,19 @@ namespace Strategy.Units
         /// </summary>
         protected virtual IEnumerator FireAtTarget(Transform target)
         {
-            if (_unitData == null || _pointPosition == null || target == null)
+            UnitData weapon = WeaponData;
+            if (weapon == null || _pointPosition == null || target == null)
                 yield break;
+
+            if (weapon.IsMelee)
+            {
+                AttackStarted?.Invoke(weapon);
+                yield return new WaitForSeconds(weapon.ImpactDelay);
+                if (WeaponData == weapon && !IsDead && IsTargetValid(target) &&
+                    (ContactPoint(target) - transform.position).sqrMagnitude <= AttackRange * AttackRange)
+                    target.GetComponentInParent<IDamageable>().TakeDamage(weapon.Damage);
+                yield break;
+            }
 
             if (BulletPool.Instance == null || !BulletPool.Instance.TryGetBullet(out GameObject bullet))
                 yield break;
@@ -503,7 +516,8 @@ namespace Strategy.Units
                 yield break;
             }
 
-            bulletController.Initialize(_unitData.Damage, _unitData.Speed, target, gameObject);
+            bulletController.Initialize(weapon.Damage, weapon.Speed, target, gameObject, weapon.ArmourMultiplier);
+            AttackStarted?.Invoke(weapon);
             _shotEffects?.PlayShotEffect();
         }
 
@@ -517,7 +531,7 @@ namespace Strategy.Units
                 return false;
 
             bool turretReady = RotateTurretToTarget(target);
-            bool gunReady = RotateGunToTarget(target);
+            bool gunReady = WeaponData != null && WeaponData.IsMelee ? MoveGunPitch(0) : RotateGunToTarget(target);
 
             return turretReady && gunReady;
         }
@@ -528,8 +542,10 @@ namespace Strategy.Units
         /// </summary>
         protected virtual bool RotateTurretToTarget(Transform target)
         {
-            Vector3 worldDirection = target.position - _turret.position;
-            Vector3 localDirection = transform.InverseTransformDirection(worldDirection);
+            Vector3 worldDirection = ContactPoint(target) - _turret.position;
+            Vector3 localDirection = _turret.parent != null
+                ? _turret.parent.InverseTransformDirection(worldDirection)
+                : transform.InverseTransformDirection(worldDirection);
             localDirection.y = 0f;
 
             if (localDirection.sqrMagnitude < 0.01f)
@@ -553,7 +569,7 @@ namespace Strategy.Units
         /// </summary>
         protected virtual bool RotateGunToTarget(Transform target)
         {
-            Vector3 worldDirection = target.position - _gun.position;
+            Vector3 worldDirection = (_loadout != null ? GetTargetPoint(target) : target.position) - _gun.position;
             Vector3 localDirection = _turret.InverseTransformDirection(worldDirection);
             float horizontalDistance = new Vector2(localDirection.x, localDirection.z).magnitude;
             float targetPitch = -Mathf.Atan2(localDirection.y, horizontalDistance) * Mathf.Rad2Deg;

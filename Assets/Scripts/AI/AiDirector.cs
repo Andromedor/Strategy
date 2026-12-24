@@ -30,6 +30,7 @@ namespace Strategy.AI
 
         [Header("Build")]
         [SerializeField] private BuildingData _factoryData;
+        [SerializeField] private BuildingData _barracksData;
         [SerializeField] private BuildingPlacementGridConfig _gridConfig;
         [SerializeField] private LayerMask _buildingBlockMask;
         [SerializeField, Min(0)] private int _buildSearchRadiusCells = 8;
@@ -69,7 +70,7 @@ namespace Strategy.AI
                     _factoryData,
                     _gridConfig,
                     _buildingBlockMask,
-                    _buildSearchRadiusCells);
+                    _buildSearchRadiusCells, _barracksData);
                 _controllers.Add(controller);
             }
         }

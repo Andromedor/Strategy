@@ -19,11 +19,25 @@ MonoBehaviour:
     _asset: {fileID: 11400000, guid: a750e01c2cf13eb4cbc5196212e50b2c, type: 2}
   - _id: artillery
     _asset: {fileID: 11400000, guid: 641cc8a7c3ee4a849b57bbf8b1748b45, type: 2}
+  - _id: rifle_iris
+    _asset: {fileID: 11400000, guid: e8a9ed1589d57a84b88b553855183494, type: 2}
+  - _id: rifle_orion
+    _asset: {fileID: 11400000, guid: 97727757937b2ea45b088b4b21252d42, type: 2}
+  - _id: rifle_lyra
+    _asset: {fileID: 11400000, guid: b393ad3027f8dfd44977245e973df8d9, type: 2}
+  - _id: rifle_bastion
+    _asset: {fileID: 11400000, guid: b53591c1d7e464142aeed770cf889909, type: 2}
+  - _id: rifle_vega
+    _asset: {fileID: 11400000, guid: 522e729d76827214fbc8607de88684eb, type: 2}
+  - _id: rifle_atlas
+    _asset: {fileID: 11400000, guid: 9b6aa285372044a419375728fd67e888, type: 2}
   _buildings:
   - _id: military_base
     _asset: {fileID: 11400000, guid: 36a90f53292e440cbc8799450b067764, type: 2}
   - _id: heavy_factory
     _asset: {fileID: 11400000, guid: 7ced5d753867f1f42b6ba223f50f9631, type: 2}
+  - _id: barracks
+    _asset: {fileID: 11400000, guid: 1bdda9732a32f6a4b9c8cc97e83ca900, type: 2}
   _productionItems:
   - _id: quad_autocannon_production
     _asset: {fileID: 11400000, guid: bae9135be8b7f6648b3ad496fa6c9b8a, type: 2}
@@ -31,6 +45,18 @@ MonoBehaviour:
     _asset: {fileID: 11400000, guid: f83509def1fbe4a468b83ca0a4a598af, type: 2}
   - _id: artillery_production
     _asset: {fileID: 11400000, guid: b0311d41d60616b4da60ab2dfaaa6a6d, type: 2}
+  - _id: rifle_iris_production
+    _asset: {fileID: 11400000, guid: fe2c12658ef9bfe40a7b58f723296018, type: 2}
+  - _id: rifle_orion_production
+    _asset: {fileID: 11400000, guid: 6d86a6814719d8c40b77184fec04af52, type: 2}
+  - _id: rifle_lyra_production
+    _asset: {fileID: 11400000, guid: ff528f30919db5542a2db74ffe7016e5, type: 2}
+  - _id: rifle_bastion_production
+    _asset: {fileID: 11400000, guid: 3391883f64a1fe746a9acba084ffe9a2, type: 2}
+  - _id: rifle_vega_production
+    _asset: {fileID: 11400000, guid: 3d5116a75d31a18438d22618ccf1a7c9, type: 2}
+  - _id: rifle_atlas_production
+    _asset: {fileID: 11400000, guid: a99a41abd5a08fc44904787a9bc94a61, type: 2}
   _maps:
   - _id: prototype_map_1
     _asset: {fileID: 11400000, guid: 81b257ac79a02cb46a1988a813117f57, type: 2}

@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5e48060335b59034cb6b3718be1e9fc1, type: 3}
+  m_Name: Vega
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.UnitData
+  _prefab: {fileID: 4993230514700109892, guid: 2c1ce6765f783104cbe746c63e67416e, type: 3}
+  _displayName: "\u0424\u0435\u0445\u0442\u0443\u0432\u0430\u043B\u044C\u043D\u0438\u0446\u044F \u0412\u0435\u0433\u0430"
+  _selectionIcon: {fileID: 21300000, guid: 04eb49d5738257f4a8ca050ee2e2c15e, type: 3}
+  _selectionFallbackText: VE
+  _maxHealth: 74
+  _damage: 21
+  _speed: 0
+  _attackRange: 1.61
+  _attackDelay: 0.51
+  _infantry: 1
+  _weapon: 3
+  _weaponName: "\u0428\u0430\u0431\u043B\u044F"
+  _armourMultiplier: 1
+  _impactDelay: 0.23
+  _formationSpacing: 1.56
+  _turretRotationSpeed: 480
+  _gunPitchSpeed: 90
+  _minGunPitch: -5
+  _maxGunPitch: 20
+  _aimAngleTolerance: 3
+  _returnTurretDelay: 2
+  _idleTurretRotationSpeed: 90
+  _idleScanDelay: 5
+  _idleScanIntervalMin: 2.5
+  _idleScanIntervalMax: 6
+  _idleScanYawRange: 22
+  _opportunisticTargeting: 1

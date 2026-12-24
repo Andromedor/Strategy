@@ -8,6 +8,7 @@ namespace Strategy.Buildings
     public sealed class BuildingConstructionVisual : MonoBehaviour
     {
         [SerializeField] private BuildingConstructionState _construction;
+        [SerializeField] private Strategy.Presentation.CargoFlight _flight;
         [SerializeField] private Transform _visualRoot;
         [SerializeField] private Renderer[] _assemblyRenderers;
         [SerializeField] private GameObject _effectRoot;
@@ -44,19 +45,12 @@ namespace Strategy.Buildings
 
         private void OnDisable()
         {
+            if (_flight != null) _flight.Hide();
             if (_construction != null)
             {
                 _construction.ProgressChanged -= OnProgressChanged;
                 _construction.ConstructionCompleted -= OnConstructionCompleted;
             }
-        }
-
-        private void Update()
-        {
-            if (_construction == null || !_construction.IsUnderConstruction)
-                return;
-
-            ApplyProgress(_construction.Progress);
         }
 
         private void OnProgressChanged(BuildingConstructionState state)
@@ -142,6 +136,13 @@ namespace Strategy.Buildings
                 return;
             }
 
+            // Корабель і вантаж відтворюють ту саму фазу після завантаження гри.
+            if (_flight != null)
+            {
+                _flight.Duration = _construction.Duration;
+                progress = _flight.Evaluate(progress);
+            }
+
             for (int i = 0; i < _parts.Count; i++)
             {
                 PartState part = _parts[i];
@@ -157,8 +158,11 @@ namespace Strategy.Buildings
                 }
 
                 float easedReveal = Mathf.SmoothStep(0f, 1f, reveal);
+                Vector3 offset = _flight != null
+                    ? _flight.ReleaseOffset(part.LocalPosition)
+                    : _partStartLocalOffset;
                 part.Transform.localPosition = Vector3.Lerp(
-                    part.LocalPosition + _partStartLocalOffset,
+                    part.LocalPosition + offset,
                     part.LocalPosition,
                     easedReveal);
                 part.Transform.localScale = Vector3.Lerp(
@@ -170,6 +174,7 @@ namespace Strategy.Buildings
 
         private void RestoreCompletedState()
         {
+            if (_flight != null) _flight.Hide();
             CaptureParts();
             SetEffectsActive(false);
 
@@ -238,6 +243,8 @@ namespace Strategy.Buildings
         private bool IsIgnoredRenderer(Renderer renderer)
         {
             if (renderer is ParticleSystemRenderer)
+                return true;
+            if (_flight != null && renderer.transform.IsChildOf(_flight.transform))
                 return true;
 
             if (renderer.GetComponentInParent<Canvas>() != null)

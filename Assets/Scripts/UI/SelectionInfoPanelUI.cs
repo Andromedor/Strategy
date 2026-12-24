@@ -185,10 +185,17 @@ namespace Strategy.UI
             SetInfoTextVisible(true);
             SetText(
                 ResolveUnitDisplayName(data, unit),
-                (team != null ? team.Team.ToString() : "Player") + " unit",
+                FormatOwner(team, "unit"),
                 FormatUnitStats(combat, data));
             SetCompactRows(null);
             SetUnitCards(null);
+        }
+
+        private static string FormatOwner(TeamComponent team, string role)
+        {
+            string owner = team != null ? team.Team.ToString() : "Player";
+            return team != null && team.TryGetComponent(out Strategy.Presentation.TeamLivery livery)
+                ? $"{owner} · {livery.FactionName}" : $"{owner} {role}";
         }
 
         /// <summary>
@@ -204,9 +211,10 @@ namespace Strategy.UI
                 BuildingHealth health = factory.GetComponent<BuildingHealth>();
                 int itemCount = factory.Items.Count;
                 SetText(
-                    GetDisplayName(factory.name),
-                    (team != null ? team.Team.ToString() : "Player") + " production",
-                    $"{FormatHealth(health)}\nQueue available\nUnits: {itemCount}\nUse the Units tab to train vehicles.");
+                    factory.TryGetComponent(out BuildingGridOccupancy grid) && grid.BuildingData != null &&
+                    !string.IsNullOrWhiteSpace(grid.BuildingData.BuildingName) ? grid.BuildingData.BuildingName : GetDisplayName(factory.name),
+                    FormatOwner(team, "production"),
+                    $"{FormatHealth(health)}\nQueue available\nUnits: {itemCount}\nUse the Units tab to train units.");
                 SetCompactRows(null);
                 SetUnitCards(null);
                 return;
@@ -219,7 +227,7 @@ namespace Strategy.UI
                 BuildingHealth health = center.GetComponent<BuildingHealth>();
                 SetText(
                     GetDisplayName(center.name),
-                    (team != null ? team.Team.ToString() : "Player") + " construction center",
+                    FormatOwner(team, "construction center"),
                     $"{FormatHealth(health)}\nBuild radius {FormatNumber(center.BuildRadius)}\nUse the Build tab to place structures.");
                 SetCompactRows(null);
                 SetUnitCards(null);
@@ -498,8 +506,17 @@ namespace Strategy.UI
             if (combat == null || data == null)
                 return "HP: n/a\nDamage: n/a";
 
+            string hp = $"HP: {FormatNumber(combat.CurrentHealth)} / {FormatNumber(combat.MaxHealth)}";
+            if (data.IsInfantry)
+            {
+                if (combat.TryGetComponent(out InfantryLoadout gear) && gear.Wounded) hp += " · Поранення";
+                data = combat.WeaponData;
+                if (data == null) return hp + "\nБез зброї\nПКМ біля зброї, щоб підібрати";
+                string bonus = data.ArmourMultiplier > 1 ? $" ×{FormatNumber(data.ArmourMultiplier)} проти техніки" : "";
+                return $"{hp}\n{data.WeaponName}\nШкода {FormatNumber(data.Damage)}{bonus}\nДальність {FormatNumber(data.AttackRange)}";
+            }
             return
-                $"HP: {FormatNumber(combat.CurrentHealth)} / {FormatNumber(combat.MaxHealth)}\n" +
+                hp + "\n" +
                 $"Damage: {FormatNumber(data.Damage)}\n" +
                 $"Range: {FormatNumber(data.AttackRange)}\n" +
                 $"Attack delay: {FormatNumber(data.AttackDelay)}s\n" +

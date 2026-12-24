@@ -3,6 +3,8 @@ using UnityEngine.Serialization;
 
 namespace Strategy.Data
 {
+    public enum InfantryArm { Rifle, Marksman, Launcher, Sabre, Glaive }
+
     /// <summary>
     /// ScriptableObject, що зберігає всі бойові, рухові та прицільні характеристики одного типу юніта.
     /// Використовується UnitCombat, виробництвом на заводі та редакторними конфігураторами префабів.
@@ -22,6 +24,20 @@ namespace Strategy.Data
         [SerializeField, FormerlySerializedAs("Speed")] private float _speed = 2f;
         [SerializeField, FormerlySerializedAs("AttackRange")] private float _attackRange = 20f;
         [SerializeField, FormerlySerializedAs("AttackDelay")] private float _attackDelay = 2f;
+
+        [Header("Infantry")]
+        [SerializeField] private bool _infantry;
+        [SerializeField] private InfantryArm _weapon;
+        [SerializeField] private string _weaponName;
+        [SerializeField, Min(0)] private float _armourMultiplier = 1;
+        [SerializeField, Min(0)] private float _impactDelay;
+
+        public bool IsInfantry => _infantry;
+        public InfantryArm Weapon => _weapon;
+        public string WeaponName => _weaponName;
+        public bool IsMelee => _infantry && (_weapon == InfantryArm.Sabre || _weapon == InfantryArm.Glaive);
+        public float ArmourMultiplier => _armourMultiplier;
+        public float ImpactDelay => _impactDelay;
 
         [Header("Movement")]
         [SerializeField, FormerlySerializedAs("FormationSpacing")] private float _formationSpacing = 4f;

@@ -47,9 +47,6 @@ namespace Strategy.Units
             if (_turret != null)
                 _turret.localRotation = Quaternion.identity;
 
-            if (_gun != null)
-                _gun.localRotation = Quaternion.identity;
-
             base.Awake();
         }
 

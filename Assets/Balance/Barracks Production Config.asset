@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0b12c52a08ce4ea18e2da2a713546c54, type: 3}
+  m_Name: Barracks Production Config
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.ProductionConfig
+  _items:
+  - {fileID: 11400000, guid: fe2c12658ef9bfe40a7b58f723296018, type: 2}
+  - {fileID: 11400000, guid: 6d86a6814719d8c40b77184fec04af52, type: 2}
+  - {fileID: 11400000, guid: ff528f30919db5542a2db74ffe7016e5, type: 2}
+  - {fileID: 11400000, guid: 3391883f64a1fe746a9acba084ffe9a2, type: 2}
+  - {fileID: 11400000, guid: 3d5116a75d31a18438d22618ccf1a7c9, type: 2}
+  - {fileID: 11400000, guid: a99a41abd5a08fc44904787a9bc94a61, type: 2}

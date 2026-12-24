@@ -136,7 +136,7 @@ namespace Strategy.Buildings
                 Die();
         }
 
-        private float CurrentHealthLimit => _usesConstructionHealthCap
+        public float CurrentHealthLimit => _usesConstructionHealthCap
             ? Mathf.Clamp(_constructionHealthCap, 1f, _maxHealth)
             : _maxHealth;
 

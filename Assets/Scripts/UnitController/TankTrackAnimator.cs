@@ -12,8 +12,7 @@ namespace Strategy.Units
     /// <summary>
     /// Процедурно анімує секції гусениць танка, прокручуючи їх по замкненому шляху, що складається
     /// з двох прямих ділянок та двох напівкіл. Позиції та кути нахилу секцій перераховуються щокадру
-    /// зі швидкостей лівої/правої гусениць, що надає TrackedVehicleMotor (або швидкість NavMeshAgent
-    /// як запасний варіант). Уся геометрія будується під час виконання — готові ресурси не потрібні.
+    /// зі швидкостей лівої та правої гусениць. Вихід із заводу обробляється за зміною позиції корпуса.
     /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public class TankTrackAnimator : MonoBehaviour
@@ -27,10 +26,15 @@ namespace Strategy.Units
         [SerializeField] private float _trackCenterY = 0.42f;
         [SerializeField] private float _trackVerticalSpacing = 0.42f;
         [SerializeField] private Vector3 _segmentScale = new Vector3(0.24f, 0.075f, 0.34f);
-        [SerializeField] private float _scrollSpeedMultiplier = 1.55f;
+        [SerializeField] private float _scrollSpeedMultiplier = 1f;
         [SerializeField] private float _maxVisualTrackSpeed = 8f;
         [SerializeField] private float _moveThreshold = 0.08f;
         [SerializeField] private Color _trackColor = new Color(0.075f, 0.07f, 0.06f, 1f);
+        [SerializeField] private Transform[] _leftRollers;
+        [SerializeField] private Transform[] _rightRollers;
+        [SerializeField, Min(.01f)] private float _roadWheelRadius = .306f;
+        [SerializeField, Min(.01f)] private float _endWheelRadius = .353f;
+        public float TrackHalfWidth => _trackHalfWidth;
 
         private readonly List<TrackSegment> _segments = new List<TrackSegment>();
         private Transform _trackRoot;
@@ -38,8 +42,10 @@ namespace Strategy.Units
         private Vector3 _lastPosition;
         private float _leftTrackOffset;
         private float _rightTrackOffset;
-        private bool _hasLastPosition;
+        private Vector3 _lastForward;
         private float _loopLength;
+        private VehicleSuspension _suspension;
+        private int _revision;
 
         private static Mesh _segmentMesh;
 
@@ -51,6 +57,7 @@ namespace Strategy.Units
             if (_vehicleMotor == null)
                 _vehicleMotor = GetComponent<TrackedVehicleMotor>();
 
+            _suspension = GetComponent<VehicleSuspension>();
             BuildSegments();
         }
 
@@ -66,10 +73,10 @@ namespace Strategy.Units
         private void OnEnable()
         {
             _lastPosition = transform.position;
-            _hasLastPosition = true;
+            _lastForward = transform.forward;
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             float deltaTime = Time.deltaTime;
 
@@ -80,13 +87,37 @@ namespace Strategy.Units
                 return;
 
             GetTrackSpeeds(deltaTime, out float leftSpeed, out float rightSpeed);
+            _lastPosition = transform.position;
+            _lastForward = transform.forward;
 
             if (Mathf.Abs(leftSpeed) < _moveThreshold && Mathf.Abs(rightSpeed) < _moveThreshold)
+            {
+                if (_suspension != null && _revision != _suspension.Revision) UpdateSegmentPositions();
                 return;
+            }
 
-            _leftTrackOffset = WrapOffset(_leftTrackOffset - leftSpeed * _scrollSpeedMultiplier * deltaTime);
-            _rightTrackOffset = WrapOffset(_rightTrackOffset - rightSpeed * _scrollSpeedMultiplier * deltaTime);
+            Advance(leftSpeed * _scrollSpeedMultiplier * deltaTime, rightSpeed * _scrollSpeedMultiplier * deltaTime);
+        }
+
+        private void Advance(float left, float right)
+        {
+            // Верхня гілка рухається вперед разом із корпусом, нижня компенсує його переміщення.
+            _leftTrackOffset = WrapOffset(_leftTrackOffset + left);
+            _rightTrackOffset = WrapOffset(_rightTrackOffset + right);
+            RotateRollers(_leftRollers, left);
+            RotateRollers(_rightRollers, right);
             UpdateSegmentPositions();
+        }
+
+        private void RotateRollers(Transform[] rollers, float travel)
+        {
+            if (rollers == null || Mathf.Approximately(travel, 0f)) return;
+            for (int i = 0; i < rollers.Length; i++)
+            {
+                if (rollers[i] == null) continue;
+                float radius = i == 0 || i == rollers.Length - 1 ? _endWheelRadius : _roadWheelRadius;
+                rollers[i].Rotate(Vector3.right, travel / radius * Mathf.Rad2Deg, Space.Self);
+            }
         }
 
         /// <summary>
@@ -146,7 +177,9 @@ namespace Strategy.Units
                 GameObject segmentObject = new GameObject("Animated Track Pad");
                 segmentObject.layer = gameObject.layer;
                 segmentObject.transform.SetParent(_trackRoot, false);
-                segmentObject.transform.localScale = _segmentScale;
+                Vector3 scale = _segmentScale;
+                if (_leftRollers != null && _leftRollers.Length > 0) scale.z = spacing;
+                segmentObject.transform.localScale = scale;
 
                 MeshFilter meshFilter = segmentObject.AddComponent<MeshFilter>();
                 meshFilter.sharedMesh = mesh;
@@ -164,51 +197,34 @@ namespace Strategy.Units
         }
 
         /// <summary>
-        /// Повертає швидкість транспортного засобу, надаючи перевагу повідомленій швидкості NavMeshAgent,
-        /// або обчислює її з дельти позиції як запасний варіант для кінематично переміщуваних транспортних засобів.
-        /// </summary>
-        private Vector3 GetVelocity(float deltaTime)
-        {
-            if (_agent != null && _agent.enabled)
-            {
-                _lastPosition = transform.position;
-                _hasLastPosition = true;
-                return _agent.velocity;
-            }
-
-            if (!_hasLastPosition)
-            {
-                _lastPosition = transform.position;
-                _hasLastPosition = true;
-                return Vector3.zero;
-            }
-
-            Vector3 velocity = (transform.position - _lastPosition) / deltaTime;
-            _lastPosition = transform.position;
-            return velocity;
-        }
-
-        /// <summary>
         /// Перераховує локальну позицію та кут нахилу кожної секції на основі оновленого
         /// зміщення по контуру, розміщуючи ліві та праві секції на +/- _trackHalfWidth.
         /// </summary>
         private void UpdateSegmentPositions()
         {
+            bool deform = _suspension != null && _suspension.Revision > 0;
+            if (deform)
+            {
+                _revision = _suspension.Revision;
+                var frame = _suspension.Frame;
+                _trackRoot.SetLocalPositionAndRotation(frame.localPosition, frame.localRotation);
+            }
             for (int i = 0; i < _segments.Count; i++)
             {
                 TrackSegment segment = _segments[i];
                 float offset = segment.Side < 0f ? _leftTrackOffset : _rightTrackOffset;
                 float distance = Mathf.Repeat(segment.BaseDistance + offset, _loopLength);
                 TrackPose pose = EvaluateTrackPose(distance);
-
-                segment.Transform.localPosition = new Vector3(segment.Side * _trackHalfWidth, pose.Y, pose.Z);
-                segment.Transform.localRotation = Quaternion.Euler(pose.Pitch, 0f, 0f);
+                Vector2 shift = deform ? _suspension.Belt(segment.Side, .5f + pose.Z / _trackLength,
+                    pose.Y > _trackCenterY) : Vector2.zero;
+                segment.Transform.SetLocalPositionAndRotation(
+                    new Vector3(segment.Side * _trackHalfWidth, pose.Y + shift.x, pose.Z),
+                    Quaternion.Euler(pose.Pitch + shift.y, 0f, 0f));
             }
         }
 
         /// <summary>
-        /// Зчитує швидкості лівої та правої гусениць із TrackedVehicleMotor, якщо доступний; інакше
-        /// використовує прямолінійну складову швидкості для обох гусениць однаково.
+        /// Під час виїзду з цеху мотор вимкнений, тож зчитуємо шлях безпосередньо зі зміщення корпуса.
         /// </summary>
         private void GetTrackSpeeds(float deltaTime, out float leftSpeed, out float rightSpeed)
         {
@@ -219,11 +235,10 @@ namespace Strategy.Units
                 return;
             }
 
-            Vector3 velocity = GetVelocity(deltaTime);
-            float forwardSpeed = transform.InverseTransformDirection(velocity).z;
-
-            leftSpeed = ClampVisualSpeed(forwardSpeed);
-            rightSpeed = ClampVisualSpeed(forwardSpeed);
+            var travel = TrackedVehicleMotor.MeasureTravel(transform.position - _lastPosition,
+                _lastForward, transform.forward, _trackHalfWidth);
+            leftSpeed = ClampVisualSpeed(travel.x / deltaTime);
+            rightSpeed = ClampVisualSpeed(travel.y / deltaTime);
         }
 
         /// <summary>
@@ -277,7 +292,7 @@ namespace Strategy.Units
                 float radians = Mathf.PI * 0.5f - distance / radius;
                 float y = _trackCenterY + Mathf.Sin(radians) * radius;
                 float z = halfLength + Mathf.Cos(radians) * radius;
-                float pitch = -90f + distance / arcLength * 180f;
+                float pitch = distance / arcLength * 180f;
                 return new TrackPose(y, z, pitch);
             }
 
@@ -294,7 +309,7 @@ namespace Strategy.Units
             float rearRadians = -Mathf.PI * 0.5f - distance / radius;
             float rearY = _trackCenterY + Mathf.Sin(rearRadians) * radius;
             float rearZ = -halfLength + Mathf.Cos(rearRadians) * radius;
-            float rearPitch = 90f + distance / arcLength * 180f;
+            float rearPitch = 180f + distance / arcLength * 180f;
             return new TrackPose(rearY, rearZ, rearPitch);
         }
 
@@ -317,7 +332,7 @@ namespace Strategy.Units
                 Shader.Find("Standard") ??
                 Shader.Find("Unlit/Color");
 
-            Material material = new Material(shader);
+            Material material = new Material(shader) { enableInstancing = true };
 
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", _trackColor);
@@ -348,13 +363,14 @@ namespace Strategy.Units
             List<Vector3> vertices = new List<Vector3>();
             List<int> triangles = new List<int>();
 
-            AddBox(vertices, triangles, Vector3.zero, new Vector3(1f, 0.42f, 0.78f));
-            AddBox(vertices, triangles, new Vector3(0f, 0.28f, -0.24f), new Vector3(0.92f, 0.18f, 0.12f));
-            AddBox(vertices, triangles, new Vector3(0f, 0.28f, 0.24f), new Vector3(0.92f, 0.18f, 0.12f));
-            AddBox(vertices, triangles, new Vector3(-0.52f, 0.02f, 0f), new Vector3(0.12f, 0.36f, 0.62f));
-            AddBox(vertices, triangles, new Vector3(0.52f, 0.02f, 0f), new Vector3(0.12f, 0.36f, 0.62f));
-            AddBox(vertices, triangles, new Vector3(0f, -0.18f, -0.39f), new Vector3(0.84f, 0.16f, 0.08f));
-            AddBox(vertices, triangles, new Vector3(0f, -0.18f, 0.39f), new Vector3(0.84f, 0.16f, 0.08f));
+            AddBox(vertices, triangles, Vector3.zero, new Vector3(1f, .54f, .96f));
+            foreach (int side in new[]{-1, 1})
+            {
+                AddBox(vertices, triangles, new Vector3(.225f * side, .375f, 0), new Vector3(.4f, .25f, .72f));
+                AddBox(vertices, triangles, new Vector3(.516f * side, .02f, 0), new Vector3(.11f, .62f, .66f));
+                AddBox(vertices, triangles, new Vector3(0, -.366f, .305f * side), new Vector3(.89f, .27f, .23f));
+            }
+            AddBox(vertices, triangles, new Vector3(0, -.045f, -.47f), new Vector3(1.12f, .46f, .17f));
 
             _segmentMesh.SetVertices(vertices);
             _segmentMesh.SetTriangles(triangles, 0);

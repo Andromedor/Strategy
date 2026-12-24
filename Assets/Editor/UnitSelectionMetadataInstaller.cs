@@ -13,7 +13,7 @@ public static class UnitSelectionMetadataInstaller
     private const string MediumTankDataPath = "Assets/Balance/MeadleTank.asset";
     private const string ArtilleryDataPath = "Assets/Balance/SelfPropelledArtillery.asset";
     private const string ArtilleryProductionPath = "Assets/Balance/SelfPropelledArtilleryProduction.asset";
-    private const string ArtilleryIconPath = "Assets/Models/SelfPropelledArtillery/SelfPropelledArtilleryPreview0001.png";
+    private const string ArtilleryIconPath = "Assets/Art/Androids/Icons/SelfPropelledArtillery.png";
 
     [MenuItem("Tools/RTS/Install Unit Selection Metadata")]
     public static void Install()

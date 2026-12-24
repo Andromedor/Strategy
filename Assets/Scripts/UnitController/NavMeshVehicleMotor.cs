@@ -1,18 +1,11 @@
 using UnityEngine;
 using UnityEngine.AI;
 
-using Strategy.Core;
-using Strategy.Buildings;
-using Strategy.Data;
-using Strategy.Units;
-using Strategy.UI;
 namespace Strategy.Units
 {
     /// <summary>
-    /// Драйвер колісного транспортного засобу за моделлю велосипеда, що перебирає на себе керування NavMeshAgent.
-    /// Вимикає обертання агента, зчитує його бажану швидкість для визначення напрямку, потім безпосередньо
-    /// обертає та переміщує GameObject. Керує прямою швидкістю, паузами вирівнювання та плавним кутом повороту.
-    /// Успадковується TrackedVehicleMotor для диференціальних швидкостей гусениць.
+    /// NavMeshAgent веде юніта маршрутом, а мотор керує поворотом корпусу,
+    /// швидкістю та зупинкою для вирівнювання перед крутим поворотом.
     /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public class NavMeshVehicleMotor : MonoBehaviour
@@ -30,6 +23,9 @@ namespace Strategy.Units
         [SerializeField] protected float _minimumForwardSpeed = 0f;
         [SerializeField] protected float _alignmentStopAngle = 105f;
         [SerializeField] protected float _alignmentResumeAngle = 68f;
+        [Tooltip("Нуль вимикає автоматичний задній хід. Інші значення задають частку крейсерської швидкості.")]
+        [SerializeField, Range(0, 1)] private float _reverseSpeedRatio;
+        private bool _reversing;
 
         protected Vector3 _lastPosition;
         protected Vector3 _currentVelocity;
@@ -37,8 +33,13 @@ namespace Strategy.Units
         protected float _currentSteerAngle;
         protected bool _waitingForAlignment;
         private UnitTrafficCoordinator _trafficCoordinator;
+        protected VehicleSuspension Suspension { get; private set; }
+        protected bool Reversing => _reversing;
+        private float Traction => Suspension != null ? Suspension.Traction : 1f;
 
         public float CurrentSpeed => _currentSpeed;
+        public float Mobility { get; set; } = 1f;
+        public float ImmobilizedUntil { get; set; }
         public float CurrentSteerAngle => _currentSteerAngle;
         public Vector3 CurrentVelocity => _currentVelocity;
 
@@ -53,6 +54,7 @@ namespace Strategy.Units
                 _agent = GetComponent<NavMeshAgent>();
 
             _trafficCoordinator = UnitTrafficCoordinator.Ensure(gameObject);
+            Suspension = GetComponent<VehicleSuspension>();
             ApplyAgentTuning();
         }
 
@@ -67,6 +69,7 @@ namespace Strategy.Units
             _lastPosition = transform.position;
             _currentVelocity = Vector3.zero;
             _currentSpeed = 0f;
+            _reversing = false;
             _currentSteerAngle = 0f;
             _waitingForAlignment = false;
 
@@ -95,6 +98,7 @@ namespace Strategy.Units
                 return;
 
             UpdateMeasuredVelocity(deltaTime);
+            if (Suspension != null) Suspension.Simulate(_currentVelocity, deltaTime);
 
             if (_agent == null || !_agent.enabled || !_agent.isOnNavMesh)
             {
@@ -103,14 +107,31 @@ namespace Strategy.Units
                 return;
             }
 
+            if (Suspension != null && _applyAgentTuning)
+                _agent.acceleration = Mathf.Min(_acceleration, 9.81f * Suspension.Profile.ReferenceFriction * Traction);
+
+            if (Time.time < ImmobilizedUntil)
+            {
+                _agent.isStopped = true;
+                OnMotorUpdated(Vector3.zero, false, 0f, deltaTime);
+                return;
+            }
             Vector3 headingDirection = GetHeadingDirection();
             bool hasHeading = headingDirection.sqrMagnitude > 0.001f;
+            if (_reverseSpeedRatio > 0f)
+            {
+                // Різні пороги для входу й виходу запобігають тремтінню на поперечному курсі.
+                float dot = Vector3.Dot(transform.forward, headingDirection);
+                _reversing = hasHeading && dot < (_reversing ? .12f : -.12f);
+                if (_reversing) headingDirection = -headingDirection;
+            }
             float signedHeadingAngle = hasHeading
                 ? Vector3.SignedAngle(transform.forward, headingDirection, Vector3.up)
                 : 0f;
             float headingAngle = Mathf.Abs(signedHeadingAngle);
 
             UpdateAgentSpeed(headingAngle, hasHeading);
+            if (_reversing) _agent.speed = Mathf.Min(_agent.speed, _cruiseSpeed * _reverseSpeedRatio);
             UpdateBodyRotation(headingDirection, deltaTime);
             UpdateSteering(hasHeading ? headingDirection : Vector3.zero, deltaTime);
             OnMotorUpdated(
@@ -168,34 +189,27 @@ namespace Strategy.Units
         /// </summary>
         protected virtual Vector3 GetHeadingDirection()
         {
-            if (_agent == null || !_agent.enabled || !_agent.isOnNavMesh)
+            if (_agent == null || !_agent.enabled || !_agent.isOnNavMesh || _agent.pathPending || !_agent.hasPath)
                 return Vector3.zero;
 
-            Vector3 desiredVelocity = _agent.desiredVelocity;
-            desiredVelocity.y = 0f;
-
-            if (desiredVelocity.sqrMagnitude > 0.01f)
-                return desiredVelocity.normalized;
-
-            if (_agent.hasPath && !_agent.pathPending)
+            // Під час розвороту вектор уникнення може вказувати на попередній курс.
+            // Зупинений агент має вирівнюватися за наступним кутом актуального шляху.
+            if (!_agent.isStopped)
             {
-                Vector3 steeringDirection = _agent.steeringTarget - transform.position;
-                steeringDirection.y = 0f;
-
-                if (steeringDirection.sqrMagnitude > 0.01f)
-                    return steeringDirection.normalized;
+                Vector3 desired = _agent.desiredVelocity;
+                desired.y = 0f;
+                if (desired.sqrMagnitude > 0.01f)
+                    return desired.normalized;
             }
 
-            if (_agent.hasPath || _agent.pathPending)
-            {
-                Vector3 destinationDirection = _agent.destination - transform.position;
-                destinationDirection.y = 0f;
+            Vector3 heading = _agent.steeringTarget - transform.position;
+            heading.y = 0f;
+            if (heading.sqrMagnitude > 0.01f)
+                return heading.normalized;
 
-                if (destinationDirection.sqrMagnitude > 0.01f)
-                    return destinationDirection.normalized;
-            }
-
-            return Vector3.zero;
+            heading = _agent.destination - transform.position;
+            heading.y = 0f;
+            return heading.sqrMagnitude > 0.01f ? heading.normalized : Vector3.zero;
         }
 
         /// <summary>
@@ -204,25 +218,26 @@ namespace Strategy.Units
         /// </summary>
         protected virtual void UpdateAgentSpeed(float headingAngle, bool hasHeading)
         {
-            if (!hasHeading || !_agent.hasPath || _agent.pathPending)
+            // Повторний наказ не повинен на кадр знімати блокування під час пошуку шляху.
+            if (_agent.pathPending)
             {
-                _waitingForAlignment = false;
-                _agent.isStopped = false;
-                _agent.speed = _cruiseSpeed;
+                _agent.isStopped = _waitingForAlignment;
                 return;
             }
 
-            if (_agent.remainingDistance <= _agent.stoppingDistance + 0.05f)
+            if (!hasHeading || !_agent.hasPath || _agent.remainingDistance <= _agent.stoppingDistance + 0.05f)
             {
                 _waitingForAlignment = false;
                 _agent.isStopped = false;
-                _agent.speed = _cruiseSpeed;
+                _agent.speed = _cruiseSpeed * Mobility;
                 return;
             }
 
+            float stopAngle = Mathf.Clamp(_alignmentStopAngle, 1f, 90f);
+            float resumeAngle = Mathf.Clamp(_alignmentResumeAngle, 0f, stopAngle - 1f);
             if (_waitingForAlignment)
-                _waitingForAlignment = headingAngle > _alignmentResumeAngle;
-            else if (headingAngle >= _alignmentStopAngle)
+                _waitingForAlignment = headingAngle > resumeAngle;
+            else if (headingAngle >= stopAngle)
                 _waitingForAlignment = true;
 
             if (_waitingForAlignment)
@@ -233,7 +248,7 @@ namespace Strategy.Units
 
             float turnT = Mathf.InverseLerp(0f, Mathf.Max(1f, _sharpTurnSlowdownAngle), headingAngle);
             _agent.isStopped = false;
-            _agent.speed = Mathf.Lerp(_cruiseSpeed, _minimumForwardSpeed, turnT);
+            _agent.speed = Mathf.Lerp(_cruiseSpeed, _minimumForwardSpeed, turnT) * Mobility;
         }
 
         /// <summary>
@@ -248,7 +263,7 @@ namespace Strategy.Units
             transform.rotation = Quaternion.RotateTowards(
                 transform.rotation,
                 targetRotation,
-                Mathf.Max(1f, _bodyTurnSpeed) * deltaTime);
+                Mathf.Max(1f, _bodyTurnSpeed) * Mathf.Sqrt(Traction) * deltaTime);
         }
 
         /// <summary>
@@ -264,6 +279,7 @@ namespace Strategy.Units
                 float signedHeadingAngle =
                     Vector3.SignedAngle(transform.forward, headingDirection.normalized, Vector3.up);
                 targetSteerAngle = Mathf.Clamp(signedHeadingAngle, -_maxSteerAngle, _maxSteerAngle);
+                if (_reversing) targetSteerAngle *= -1f;
             }
 
             float blend = 1f - Mathf.Exp(-_steerResponsiveness * deltaTime);

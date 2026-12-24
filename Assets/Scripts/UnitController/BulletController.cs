@@ -1,5 +1,6 @@
 using Strategy.Buildings;
 using Strategy.Core;
+using Strategy.Presentation;
 using UnityEngine;
 
 namespace Strategy.Units
@@ -15,14 +16,18 @@ namespace Strategy.Units
 
         private float _speed;
         private float _damage;
+        private float _armourMultiplier;
         private Transform _target;
         private GameObject _owner;
         private TrailRenderer[] _trails;
+        private InfantryTracer _tracer;
         private float _spawnTime;
 
         private void Awake()
         {
             _trails = GetComponentsInChildren<TrailRenderer>(true);
+            if (_trails.Length > 0 && TryGetComponent<MeshRenderer>(out var shell))
+                _tracer = new InfantryTracer(shell, _trails[0]);
         }
 
         private void Update()
@@ -41,14 +46,16 @@ namespace Strategy.Units
         /// <summary>
         /// Встановлює шкоду, швидкість, ціль самонаведення та власника перед активацією кулі з пулу.
         /// </summary>
-        public void Initialize(float damage, float speed, Transform target, GameObject owner)
+        public void Initialize(float damage, float speed, Transform target, GameObject owner, float armourMultiplier = 1f)
         {
+            _armourMultiplier = armourMultiplier;
             _damage = damage;
             _speed = speed;
             _target = target;
             _owner = owner;
             _spawnTime = Time.time;
             ClearTrails();
+            _tracer?.Apply(owner != null && owner.TryGetComponent<UnitCombat>(out var unit) ? unit.WeaponData : null);
             SetTrailEmission(true);
         }
 
@@ -107,7 +114,7 @@ namespace Strategy.Units
             if (damageable == null)
                 return;
 
-            damageable.TakeDamage(_damage);
+            ApplyImpact(damageable);
             ReturnToPool();
         }
 
@@ -132,9 +139,16 @@ namespace Strategy.Units
 
             IDamageable damageable = target.GetComponentInParent<IDamageable>();
             if (damageable != null)
-                damageable.TakeDamage(_damage);
+                ApplyImpact(damageable);
 
             ReturnToPool();
+        }
+
+        private void ApplyImpact(IDamageable target)
+        {
+            // Множник визначає фактично уражена ціль, навіть якщо вона перехопила чужий постріл.
+            bool vehicle = target is UnitCombat unit && unit.UnitData != null && !unit.UnitData.IsInfantry;
+            target.TakeDamage(vehicle ? _damage * _armourMultiplier : _damage);
         }
 
         /// <summary>

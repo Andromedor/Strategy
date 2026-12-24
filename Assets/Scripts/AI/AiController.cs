@@ -19,6 +19,7 @@ namespace Strategy.AI
 
         [Header("Build")]
         [SerializeField] private BuildingData _factoryData;
+        private BuildingData _barracksData;
         [SerializeField] private BuildingPlacementGridConfig _gridConfig;
         [SerializeField] private LayerMask _buildingBlockMask;
         [SerializeField, Min(0)] private int _buildSearchRadiusCells = 8;
@@ -60,7 +61,7 @@ namespace Strategy.AI
             BuildingData factoryData,
             BuildingPlacementGridConfig gridConfig,
             LayerMask buildingBlockMask,
-            int buildSearchRadiusCells)
+            int buildSearchRadiusCells, BuildingData barracksData = null)
         {
             if (_registered)
                 GameTickRunner.Unregister(this);
@@ -69,6 +70,7 @@ namespace Strategy.AI
             _playerId = Mathf.Max(0, playerId);
             _profile = profile;
             _factoryData = factoryData;
+            _barracksData = barracksData;
             _gridConfig = gridConfig;
             _buildingBlockMask = buildingBlockMask;
             _buildSearchRadiusCells = Mathf.Max(0, buildSearchRadiusCells);
@@ -228,8 +230,14 @@ namespace Strategy.AI
         {
             AiDifficultyProfile profile = ResolveProfile();
 
-            if (_factoryData == null || _factoryData.Prefab == null ||
-                _ownFactories.Count >= profile.DesiredFactoryCount ||
+            int barracks = 0;
+            foreach (var factory in _ownFactories)
+                if (_barracksData != null && factory.TryGetComponent(out BuildingGridOccupancy grid) &&
+                    grid.BuildingData == _barracksData) barracks++;
+            int vehicles = _ownFactories.Count - barracks;
+            BuildingData next = vehicles > 0 && barracks == 0 && _barracksData != null
+                ? _barracksData : vehicles < profile.DesiredFactoryCount ? _factoryData : null;
+            if (next == null || next.Prefab == null ||
                 _ownConstructionCenters.Count == 0 ||
                 simulationTime < _nextBuildTime)
             {
@@ -237,14 +245,15 @@ namespace Strategy.AI
             }
 
             if (ResourceManager.Instance != null &&
-                ResourceManager.Instance.GetResource(_team) < _factoryData.EconomyCost + profile.ResourceReserve)
+                ResourceManager.Instance.GetResource(_team) < next.EconomyCost + profile.ResourceReserve)
             {
                 return;
             }
 
             ConstructionCenter center = _ownConstructionCenters[0];
-            Vector3 targetPosition = center.Position + center.transform.forward * Mathf.Min(12f, center.BuildRadius * 0.5f);
-            PlayerCommand command = PlayerCommand.BuildStructure(_team, _playerId, _factoryData, targetPosition);
+            Vector3 direction = next == _barracksData ? center.transform.right : center.transform.forward;
+            Vector3 targetPosition = center.Position + direction * Mathf.Min(12f, center.BuildRadius * 0.5f);
+            PlayerCommand command = PlayerCommand.BuildStructure(_team, _playerId, next, targetPosition);
 
             if (CommandDispatcher.Dispatch(command, ExecuteBuild))
                 _nextBuildTime = simulationTime + profile.BuildCooldown;

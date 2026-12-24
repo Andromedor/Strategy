@@ -211,10 +211,24 @@ namespace Strategy.Save
                 snapshot.units.Add(new UnitSnapshot
                 {
                     unitId = unitId,
+                    unarmed = unit.WeaponData == null,
+                    weaponId = unit.WeaponData != null && unit.WeaponData != unit.UnitData &&
+                               _registry.TryGetId(unit.WeaponData, out string id) ? id : null,
                     team = unit.Team,
                     position = new SerializableVector3(unit.transform.position),
                     rotation = new SerializableQuaternion(unit.transform.rotation),
                     currentHealth = unit.CurrentHealth
+                });
+            }
+
+            foreach (var weapon in InfantryWeapon.Dropped)
+            {
+                if (!_registry.TryGetId(weapon.Profile, out string id)) continue;
+                snapshot.weapons.Add(new GroundWeaponSnapshot
+                {
+                    weaponId = id,
+                    position = new SerializableVector3(weapon.LandingPoint),
+                    rotation = new SerializableQuaternion(weapon.RestRotation)
                 });
             }
         }
@@ -317,6 +331,8 @@ namespace Strategy.Save
 
         private void ClearRuntimeObjects()
         {
+            for (int i = InfantryWeapon.Dropped.Count - 1; i >= 0; i--)
+                Destroy(InfantryWeapon.Dropped[i].gameObject);
             for (int i = UnitCombat.All.Count - 1; i >= 0; i--)
             {
                 if (UnitCombat.All[i] != null)
@@ -426,6 +442,20 @@ namespace Strategy.Save
                 UnitCombat combat = unit.GetComponent<UnitCombat>();
                 if (combat != null)
                     combat.SetCurrentHealthForLoad(saved.currentHealth);
+
+                if (unit.TryGetComponent(out InfantryLoadout loadout))
+                {
+                    if (saved.unarmed) loadout.Restore(null);
+                    else if (!string.IsNullOrEmpty(saved.weaponId))
+                        loadout.Restore(_registry.GetUnit(saved.weaponId) ?? data);
+                }
+            }
+
+            if (snapshot.weapons == null) return;
+            foreach (var saved in snapshot.weapons)
+            {
+                var weapon = InfantryLoadout.CreateWeapon(_registry.GetUnit(saved.weaponId));
+                if (weapon != null) weapon.Place(saved.position.ToVector3(), saved.rotation.ToQuaternion(), false);
             }
         }
 
