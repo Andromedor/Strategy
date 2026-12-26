@@ -727,7 +727,7 @@ namespace Strategy.Menu
                     resources));
             }
 
-            SkirmishTeamMode teamMode = ResolveTeamModeForConfig(map, teams.Count);
+            SkirmishTeamMode teamMode = ResolveTeamModeForConfig(teams.Count);
             return new MatchLaunchConfig(mode, teamMode, map, TeamType.Player, 0, teams);
         }
 
@@ -992,12 +992,12 @@ namespace Strategy.Menu
                 row.gameObject.SetActive(active);
         }
 
-        private static SkirmishTeamMode ResolveTeamModeForConfig(MapDefinition map, int activeTeamCount)
+        private static SkirmishTeamMode ResolveTeamModeForConfig(int activeTeamCount)
         {
-            if (activeTeamCount >= 4 && map != null && map.SupportsMode(SkirmishTeamMode.TwoVsTwo))
+            if (activeTeamCount >= 4)
                 return SkirmishTeamMode.TwoVsTwo;
 
-            if (activeTeamCount >= 3 && map != null && map.SupportsMode(SkirmishTeamMode.ThreePlayer))
+            if (activeTeamCount >= 3)
                 return SkirmishTeamMode.ThreePlayer;
 
             return SkirmishTeamMode.OneVsOne;

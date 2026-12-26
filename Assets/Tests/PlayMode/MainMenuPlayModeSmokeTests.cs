@@ -162,6 +162,70 @@ namespace Strategy.Tests
         }
 
         [UnityTest]
+        public IEnumerator ConfiguredMatchesUseChosenSlotsWithOpenSeats()
+        {
+            yield return LaunchWithOccupiedSlots("main_scene", new[] { 0, 2, 3 });
+            yield return LaunchWithOccupiedSlots("prototype_map_2", new[] { 0, 2 });
+        }
+
+        private static IEnumerator LaunchWithOccupiedSlots(string mapId, int[] occupied)
+        {
+            yield return LoadMainMenu();
+            Component controller = FindMenuController();
+            Click(GetButton(controller, "_skirmishButton"));
+            Click(GetButton(controller, "_offlineBotsButton"));
+            yield return null;
+
+            IList maps = GetField<IList>(controller, "_visibleMaps");
+            int index = -1;
+            for (int i = 0; i < maps.Count; i++)
+                if ((string)maps[i].GetType().GetProperty("MapId").GetValue(maps[i]) == mapId)
+                    index = i;
+            Assert.GreaterOrEqual(index, 0, mapId);
+            var map = maps[index];
+            string scenePath = (string)map.GetType().GetProperty("ScenePath").GetValue(map);
+            int maxPlayers = (int)map.GetType().GetProperty("MaxPlayers").GetValue(map);
+            Click((Button)GetField<IList>(controller, "_mapButtons")[index]);
+            IList rows = GetField<IList>(controller, "_slotControllerDropdowns");
+            for (int i = 1; i < maxPlayers; i++)
+                rows[i].GetType().GetProperty("value").SetValue(rows[i], Array.IndexOf(occupied, i) >= 0 ? 1 : 2);
+            yield return null;
+            Click(GetButton(controller, "_startOfflineButton"));
+
+            float deadline = Time.realtimeSinceStartup + 25f;
+            while (SceneManager.GetActiveScene().path != scenePath && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.AreEqual(scenePath, SceneManager.GetActiveScene().path);
+            for (int i = 0; i < 10; i++) yield return null;
+
+            Type spawnerType = RequireType("Strategy.Core.MatchStartSpawner, Assembly-CSharp");
+            Component spawner = GameObject.Find("Match Systems").GetComponent(spawnerType);
+            Assert.NotNull(spawner);
+            IList bases = (IList)spawnerType.GetProperty("SpawnedBases").GetValue(spawner);
+            Assert.AreEqual(occupied.Length, bases.Count);
+            Type startType = RequireType("Strategy.Core.PlayerStartPoint, Assembly-CSharp");
+            IList points = (IList)startType.GetField("All").GetValue(null);
+            int[] actual = new int[bases.Count];
+            for (int i = 0; i < bases.Count; i++)
+            {
+                float best = float.PositiveInfinity;
+                foreach (Behaviour point in points)
+                {
+                    if (point == null || !point.isActiveAndEnabled) continue;
+                    float distance = (((GameObject)bases[i]).transform.position - point.transform.position).sqrMagnitude;
+                    if (distance >= best) continue;
+                    best = distance;
+                    actual[i] = (int)startType.GetProperty("SlotIndex").GetValue(point);
+                }
+                Assert.Less(best, 300f);
+            }
+            CollectionAssert.AreEquivalent(occupied, actual);
+            object config = RequireType(MatchLaunchContextTypeName).GetProperty("CurrentConfig").GetValue(null);
+            Assert.AreEqual(occupied.Length == 3 ? "ThreePlayer" : "OneVsOne",
+                config.GetType().GetProperty("TeamMode").GetValue(config).ToString());
+        }
+
+        [UnityTest]
         public IEnumerator OfflineBotSkirmishLaunchesFromMenuAndSpawnsMatch()
         {
             yield return LoadMainMenu();

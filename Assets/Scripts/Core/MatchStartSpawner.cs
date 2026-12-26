@@ -32,11 +32,13 @@ namespace Strategy.Core
         [SerializeField, Min(0.5f)] private float _startingUnitSpacing = 5f;
 
         private readonly List<PlayerStartPoint> _activeStartPoints = new();
+        private readonly Dictionary<TeamType, PlayerStartPoint> _configuredStartPoints = new();
         private readonly List<Vector2Int> _occupiedCells = new();
         private readonly List<GameObject> _spawnedBases = new();
         private bool _hasSpawned;
 
         public IReadOnlyList<GameObject> SpawnedBases => _spawnedBases;
+        public bool HasSpawned => _hasSpawned;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -82,18 +84,39 @@ namespace Strategy.Core
                 return false;
             }
 
-            BuildActiveStartPoints(teams.Count);
-
-            if (_activeStartPoints.Count < teams.Count)
+            MatchLaunchConfig launchConfig = MatchLaunchContext.CurrentConfig;
+            if (launchConfig != null)
             {
-                Debug.LogError($"MatchStartSpawner needs {teams.Count} start points, but only {_activeStartPoints.Count} are active (check _enabledForPlayerCounts on PlayerStartPoint).");
-                return false;
+                if (!TryResolveConfiguredPoints(launchConfig, out string error))
+                {
+                    Debug.LogError(error);
+                    return false;
+                }
+
+                foreach (TeamSlot team in teams)
+                {
+                    if (team.Team == TeamType.Neutral || _configuredStartPoints.ContainsKey(team.Team))
+                        continue;
+                    Debug.LogError($"MatchStartSpawner: no configured start point for {team.Team}.");
+                    return false;
+                }
+            }
+            else
+            {
+                BuildActiveStartPoints(teams.Count, true);
+                // Старі сцени можуть мати точки лише для 2/4 гравців: якщо фільтр не підходить,
+                // використовуємо достатню кількість реально активних точок без створення нових.
+                if (_activeStartPoints.Count < teams.Count)
+                    BuildActiveStartPoints(teams.Count, false);
+                if (_activeStartPoints.Count < teams.Count)
+                {
+                    Debug.LogError($"MatchStartSpawner needs {teams.Count} start points, but only {_activeStartPoints.Count} are active.");
+                    return false;
+                }
             }
 
             _hasSpawned = true;
             _spawnedBases.Clear();
-
-            MatchLaunchConfig launchConfig = MatchLaunchContext.CurrentConfig;
 
             for (int i = 0; i < teams.Count; i++)
             {
@@ -103,7 +126,7 @@ namespace Strategy.Core
                     continue;
 
                 PlayerStartPoint startPoint = launchConfig != null
-                    ? ResolveStartPointForTeam(launchConfig, slot.Team, i)
+                    ? _configuredStartPoints[slot.Team]
                     : _activeStartPoints[i];
 
                 if (startPoint == null)
@@ -206,7 +229,7 @@ namespace Strategy.Core
             }
         }
 
-        private void BuildActiveStartPoints(int playerCount)
+        private void BuildActiveStartPoints(int playerCount, bool filterPlayerCount)
         {
             _activeStartPoints.Clear();
 
@@ -221,32 +244,60 @@ namespace Strategy.Core
             for (int i = 0; i < source.Count; i++)
             {
                 PlayerStartPoint startPoint = source[i];
-                if (startPoint != null && startPoint.isActiveAndEnabled && startPoint.IsEnabledForPlayerCount(playerCount))
+                if (startPoint != null && startPoint.isActiveAndEnabled &&
+                    (!filterPlayerCount || startPoint.IsEnabledForPlayerCount(playerCount)))
                     _activeStartPoints.Add(startPoint);
             }
 
             _activeStartPoints.Sort((first, second) => first.SlotIndex.CompareTo(second.SlotIndex));
         }
 
-        private PlayerStartPoint ResolveStartPointForTeam(
-            MatchLaunchConfig launchConfig,
-            TeamType team,
-            int fallbackIndex)
+        public bool CanSpawnConfiguredMatch(MatchLaunchConfig config, out string error)
         {
-            TeamLaunchSlot slot = launchConfig.FindTeam(team);
-            if (slot != null)
+            if (_hasSpawned)
             {
-                for (int i = 0; i < _activeStartPoints.Count; i++)
-                {
-                    PlayerStartPoint startPoint = _activeStartPoints[i];
-                    if (startPoint != null && startPoint.SlotIndex == slot.SpawnSlotIndex)
-                        return startPoint;
-                }
+                error = "Match already spawned.";
+                return false;
+            }
+            return TryResolveConfiguredPoints(config, out error);
+        }
+
+        private bool TryResolveConfiguredPoints(MatchLaunchConfig config, out string error)
+        {
+            _configuredStartPoints.Clear();
+            error = null;
+            if (config == null)
+            {
+                error = "MatchStartSpawner: no launch config.";
+                return false;
             }
 
-            return fallbackIndex >= 0 && fallbackIndex < _activeStartPoints.Count
-                ? _activeStartPoints[fallbackIndex]
-                : null;
+            // У налаштованому матчі джерело істини — вибрані слоти, а не кількість зайнятих місць.
+            BuildActiveStartPoints(config.Teams.Count, false);
+            foreach (TeamLaunchSlot slot in config.Teams)
+            {
+                if (slot == null || slot.Team == TeamType.Neutral)
+                    continue;
+
+                PlayerStartPoint point = _activeStartPoints.Find(p => p.SlotIndex == slot.SpawnSlotIndex);
+                if (point == null)
+                {
+                    error = $"MatchStartSpawner: spawn slot {slot.SpawnSlotIndex + 1} is unavailable for {slot.Team}.";
+                    return false;
+                }
+                if (_configuredStartPoints.ContainsKey(slot.Team) || _configuredStartPoints.ContainsValue(point))
+                {
+                    error = $"MatchStartSpawner: duplicate team or spawn slot {slot.SpawnSlotIndex + 1}.";
+                    return false;
+                }
+                _configuredStartPoints.Add(slot.Team, point);
+            }
+            if (_configuredStartPoints.Count < 2)
+            {
+                error = "MatchStartSpawner: at least two valid starting slots are required.";
+                return false;
+            }
+            return true;
         }
 
         private bool TryFindFreeCell(

@@ -5,6 +5,7 @@ using Strategy.Units;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace Strategy.UI
@@ -67,12 +68,31 @@ namespace Strategy.UI
                 return;
             }
 
-            MapDefinition map = _mapCatalog != null && _mapCatalog.Maps.Count > 0 ? _mapCatalog.Maps[0] : null;
+            if (spawner.HasSpawned)
+            {
+                SetStatus("Match already spawned.");
+                return;
+            }
+
+            MapDefinition map = null;
+            string scenePath = SceneManager.GetActiveScene().path;
+            if (_mapCatalog != null)
+                foreach (MapDefinition entry in _mapCatalog.Maps)
+                    if (entry != null && entry.ScenePath == scenePath)
+                    {
+                        map = entry;
+                        break;
+                    }
             MatchLaunchConfig config = MatchLaunchConfig.CreateDefault(
                 map,
                 SelectedTeamMode,
                 SelectedDifficulty,
                 SelectedStartingResources);
+            if (!spawner.CanSpawnConfiguredMatch(config, out string reason))
+            {
+                SetStatus(reason);
+                return;
+            }
             MatchLaunchContext.SetConfig(config);
 
             if (MatchTeamSettings.Active != null)
@@ -94,7 +114,7 @@ namespace Strategy.UI
             }
 
             bool spawned = spawner.SpawnAll();
-            FindAnyObjectByType<AiDirector>()?.SpawnControllersForMatch();
+            if (spawned) FindAnyObjectByType<AiDirector>()?.SpawnControllersForMatch();
             SetStatus(spawned ? "Match spawned." : "Match already spawned or invalid.");
         }
 
