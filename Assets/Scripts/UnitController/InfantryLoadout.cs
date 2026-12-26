@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Strategy.Core;
 using Strategy.Data;
 using UnityEngine;
@@ -15,11 +16,17 @@ namespace Strategy.Units
         [SerializeField, Range(0,1)] private float _woundThreshold = .45f;
         [SerializeField, Range(0,1)] private float _staggerThreshold = .35f;
         [SerializeField, Min(.1f)] private float _reach = 1.8f;
-        private InfantryWeapon _requested;
-        private float _recoverAt;
+        private readonly List<InfantryWeapon> _ownedDrops = new();
+        private InfantryWeapon _secondary, _requested;
+        private float _recoverAt, _switchReadyAt;
         public InfantryWeapon Held => _held;
+        public InfantryWeapon Secondary => _secondary;
+        internal UnitCombat OwnerCombat => _combat;
         public bool Wounded => _combat.NormalizedHealth <= _woundThreshold;
         public bool Staggered => Time.time < _recoverAt;
+        internal bool Switching => Time.time < _switchReadyAt;
+        internal float MaximumRange => Mathf.Max(_held != null ? _held.Profile.AttackRange : 0f,
+            _secondary != null ? _secondary.Profile.AttackRange : 0f);
         public float RecoveryRemaining => Mathf.Max(0f, _recoverAt - Time.time);
         public float ImmobilizationRemaining => Mathf.Max(0f, _motor.ImmobilizedUntil - Time.time);
         public event Action Changed;
@@ -40,6 +47,7 @@ namespace Strategy.Units
             EventManager.OnUnitMoveCommand -= OnMove;
         }
 
+        private void OnDestroy() => ClearOwnedDrops();
         private void RefreshMobility(UnitCombat unit) => _motor.Mobility = Wounded ? .62f : 1;
 
         private void OnHit(float amount)
@@ -47,7 +55,11 @@ namespace Strategy.Units
             float fraction = amount / _combat.MaxHealth;
             bool fell = fraction >= _staggerThreshold;
             bool newWound = Wounded && _combat.NormalizedHealth + fraction > _woundThreshold;
-            if (fell || newWound || _combat.IsDead)
+            if (_combat.IsDead)
+            {
+                DisposeCarried();
+            }
+            else if (fell || newWound)
             {
                 _recoverAt = Time.time + (fell ? 1.35f : .65f);
                 if (fell) _motor.ImmobilizedUntil = _recoverAt;
@@ -56,24 +68,72 @@ namespace Strategy.Units
             Hit?.Invoke(fell);
         }
 
+        internal void Shockwave(Vector3 displacement)
+        {
+            if (_combat.IsDead) return;
+            _recoverAt = Mathf.Max(_recoverAt, Time.time + .9f);
+            _motor.ImmobilizedUntil = Mathf.Max(_motor.ImmobilizedUntil, _recoverAt);
+            _motor.ApplyDisplacement(displacement);
+            Hit?.Invoke(true);
+        }
+
         public void Drop()
         {
             _requested = null;
             if (_held == null) return;
             var previous = _held;
             _held = null;
+            previous.SetDropOwner(this);
             previous.Place(transform.position + transform.right * .84f,
                 transform.rotation * Quaternion.Euler(0, 38, 90), true);
+            var reserve = _secondary;
+            _secondary = null;
+            Equip(reserve);
+        }
+
+        internal void TrackDrop(InfantryWeapon item) => _ownedDrops.Add(item);
+        internal void ForgetDrop(InfantryWeapon item) => _ownedDrops.Remove(item);
+        private void ClearOwnedDrops()
+        {
+            while (_ownedDrops.Count > 0)
+            {
+                var item = _ownedDrops[^1];
+                _ownedDrops.RemoveAt(_ownedDrops.Count - 1);
+                if (item != null) item.DestroyDropped();
+            }
+        }
+
+        internal void DisposeCarried()
+        {
+            if (_held == null && _secondary == null && _ownedDrops.Count == 0) return;
+            ClearOwnedDrops();
+            DestroyWeapon(_held);
+            DestroyWeapon(_secondary);
+            _held = _secondary = _requested = null;
             Changed?.Invoke();
         }
 
+        private static void DestroyWeapon(InfantryWeapon item)
+        {
+            if (item == null) return;
+            item.gameObject.SetActive(false);
+            Destroy(item.gameObject);
+        }
+
+        public bool ContainsArm(InfantryArm arm) =>
+            (_held != null && _held.Profile.Weapon == arm) ||
+            (_secondary != null && _secondary.Profile.Weapon == arm);
+
+        internal bool CanScavenge(UnitData profile) =>
+            profile != null && profile.IsInfantry && _secondary == null && !ContainsArm(profile.Weapon) &&
+            (_combat.Role == null || _combat.Role.Skill(profile.Weapon) > 0f);
+
         private void OnMove(GameObject unit, Vector3 destination)
         {
-            if (unit == gameObject) _requested = InfantryWeapon.Nearest(destination, 1.25f);
+            if (unit == gameObject) _requested = InfantryWeapon.NearestEligible(destination, 1.25f, this);
         }
 
         internal void RequestPickup(InfantryWeapon item) => _requested = item;
-
         public void CancelPickup() => _requested = null;
 
         public void RestoreRecovery(float recoverySeconds, float immobilizationSeconds)
@@ -84,50 +144,94 @@ namespace Strategy.Units
 
         internal void CheckPickup()
         {
-            if (_combat.IsDead || Staggered) return;
-            if (_requested != null && !_requested.IsDropped) _requested = null;
+            if (_combat.IsDead || Staggered || _secondary != null) return;
+            if (_requested != null && (!_requested.IsDropped || !CanScavenge(_requested.Profile))) _requested = null;
             var item = _requested;
-            if (item == null && _held == null) item = InfantryWeapon.Nearest(transform.position, _reach);
+            if (item == null) item = InfantryWeapon.NearestEligible(transform.position, _reach, this);
             TryPickup(item);
         }
 
         public bool TryPickup(InfantryWeapon item)
         {
-            if (_combat.IsDead || Staggered || item == null || !item.IsDropped ||
-                (_combat.Squad != null && !_combat.Squad.Equipment.Compatible(_combat, item.Profile)) ||
+            if (_combat.IsDead || Staggered || item == null || !item.IsDropped || !CanScavenge(item.Profile) ||
                 (item.LandingPoint - transform.position).sqrMagnitude > _reach * _reach) return false;
-            // Спершу вилучаємо предмет із доступних. Заміна не створює другу копію зброї.
+            // Підбір атомарно прибирає предмет із землі. Друга зброя лишається в запасі.
             item.MountOn(_pivot);
-            Drop();
-            Equip(item);
+            _requested = null;
+            if (_held == null) Equip(item);
+            else
+            {
+                _secondary = item;
+                _secondary.PauseMagazine();
+                _secondary.gameObject.SetActive(false);
+                Changed?.Invoke();
+            }
             return true;
+        }
+
+        internal void SelectForTarget(Transform target)
+        {
+            if (_held == null || _secondary == null || target == null || Switching) return;
+            float active = _combat.WeaponScore(_held.Profile, target);
+            float reserve = _combat.WeaponScore(_secondary.Profile, target);
+            if (reserve <= active * 1.08f) return;
+            var next = _secondary;
+            _secondary = _held;
+            _secondary.PauseMagazine();
+            _secondary.gameObject.SetActive(false);
+            _switchReadyAt = Time.time + .3f;
+            Equip(next);
         }
 
         private void Equip(InfantryWeapon weapon)
         {
             _held = weapon;
-            if (_held != null) _muzzle.localPosition = _held.Muzzle;
+            if (_held != null)
+            {
+                _held.gameObject.SetActive(true);
+                _held.ResumeMagazine();
+                _muzzle.localPosition = _held.Muzzle;
+            }
             Changed?.Invoke();
         }
 
         public static InfantryWeapon CreateWeapon(UnitData profile)
         {
             if (profile == null || profile.Prefab == null ||
-                !profile.Prefab.TryGetComponent(out InfantryLoadout source)) return null;
+                !profile.Prefab.TryGetComponent(out InfantryLoadout source) || source.Held == null) return null;
             return Instantiate(source.Held);
         }
 
         public void Restore(UnitData profile)
         {
             if (_held != null && _held.Profile == profile) return;
-            if (_held != null)
+            if (_secondary != null && profile != null && _secondary.Profile.Weapon == profile.Weapon)
             {
-                _held.gameObject.SetActive(false);
-                Destroy(_held.gameObject);
+                DestroyWeapon(_secondary);
+                _secondary = null;
             }
+            DestroyWeapon(_held);
             var replacement = CreateWeapon(profile);
             if (replacement != null) replacement.MountOn(_pivot);
             Equip(replacement);
+        }
+
+        public void RestoreSecondary(UnitData profile)
+        {
+            DestroyWeapon(_secondary);
+            _secondary = null;
+            if (profile == null || ContainsArm(profile.Weapon)) return;
+            var replacement = CreateWeapon(profile);
+            if (replacement == null) return;
+            replacement.MountOn(_pivot);
+            if (_held == null) Equip(replacement);
+            else
+            {
+                _secondary = replacement;
+                _secondary.PauseMagazine();
+                _secondary.gameObject.SetActive(false);
+                Changed?.Invoke();
+            }
         }
     }
 }

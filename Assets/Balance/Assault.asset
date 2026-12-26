@@ -31,5 +31,5 @@ MonoBehaviour:
   SpecialSlots: 2
   Spacing: 1.65
   Cohesion: 9
-  AgainstInfantry: 1.12
-  AgainstArmour: 0.36
+  AgainstInfantry: 1.15
+  AgainstArmour: 0.28

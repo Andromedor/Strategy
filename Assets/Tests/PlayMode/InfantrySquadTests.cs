@@ -423,19 +423,17 @@ namespace Strategy.Tests
         }
 
         [Test]
-        public void CompatiblePickupTransfersOnlyOnceAndRespectsTraining()
+        public void BattlefieldPickupTransfersOnlyOnceAndPreservesPrimary()
         {
             var squad = Form();
             var member = All[0];
             var weapon = Script("Units.InfantryLoadout").GetMethod("CreateWeapon").Invoke(null,new object[]{Data("Bastion")});
             Call(weapon,"Place",member.transform.position,Quaternion.identity,false);
             var loadout = member.GetComponent(Script("Units.InfantryLoadout"));
-            Assert.IsFalse((bool)Call(loadout,"TryPickup",weapon));
-            var research = Spawn("ResearchCenter",Vector3.forward*30);
-            Assert.IsTrue(Order("Research",new[] {research},5));
-            AdvanceResearch(20);
+            var primary=Get(loadout,"Held");
             Assert.IsTrue((bool)Call(loadout,"TryPickup",weapon));
-            Assert.AreSame(weapon,Get(loadout,"Held"));
+            Assert.AreSame(primary,Get(loadout,"Held"));
+            Assert.AreSame(weapon,Get(loadout,"Secondary"));
             Assert.IsFalse((bool)Call(loadout,"TryPickup",weapon));
             Assert.AreEqual(1,Get(Get(squad,"Equipment"),"Used"));
         }

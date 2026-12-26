@@ -64,6 +64,12 @@ namespace Strategy.Presentation
             Emit(_smoke, point, (forward + Vector3.up) * scale, 1.2f * scale, .38f, new Color(.57f, .54f, .49f, .43f));
         }
 
+        public void Ricochet(Vector3 point, Vector3 direction)
+        {
+            Emit(_flash, point, Vector3.zero, .3f, .05f, Color.white);
+            Sparks(point, direction, .45f, true);
+        }
+
         public void SmallImpact(Vector3 point, Vector3 normal, ShotStyle style)
         {
             float scale = style.impactScale;

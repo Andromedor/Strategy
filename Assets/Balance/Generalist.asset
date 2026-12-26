@@ -32,4 +32,4 @@ MonoBehaviour:
   Spacing: 1.65
   Cohesion: 9
   AgainstInfantry: 1
-  AgainstArmour: 0.8
+  AgainstArmour: 0.65

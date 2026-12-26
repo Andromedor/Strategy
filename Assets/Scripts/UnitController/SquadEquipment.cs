@@ -19,17 +19,21 @@ namespace Strategy.Units
             {
                 int count = 0;
                 foreach (var unit in _squad.Members)
-                    if (unit && Special(unit, unit.WeaponData)) count++;
+                    if (unit && HasSpecialWeapon(unit)) count++;
                 return count;
             }
         }
+
+        private static bool HasSpecialWeapon(UnitCombat unit) =>
+            Special(unit, unit.WeaponData) || (unit.Loadout != null && unit.Loadout.Secondary != null &&
+                Special(unit, unit.Loadout.Secondary.Profile));
 
         public bool Compatible(UnitCombat unit, UnitData profile)
         {
             if (!unit || !profile || !profile.IsInfantry || unit.Role.Skill(profile.Weapon) <= 0) return false;
             if (!Special(unit, profile)) return true;
             return _squad.Research?.Has(Technology.CrossTraining) == true &&
-                (Special(unit, unit.WeaponData) || Used < _squad.Data.SpecialSlots);
+                (HasSpecialWeapon(unit) || Used < _squad.Data.SpecialSlots);
         }
 
         public bool Rearm(int option)
@@ -43,7 +47,7 @@ namespace Strategy.Units
             var member = _squad.Members[index];
             var profile = rules.Arsenal[option % rules.Arsenal.Length];
             if (!member || member.IsDead || !member.Loadout || member.Loadout.Staggered ||
-                member.WeaponData == profile || !Compatible(member, profile) || !profile.Prefab ||
+                !profile || member.Loadout.ContainsArm(profile.Weapon) || !Compatible(member, profile) || !profile.Prefab ||
                 !profile.Prefab.TryGetComponent(out InfantryLoadout source) || !source.Held ||
                 !ResourceManager.Instance.Spend(_squad.Team, rules.RearmCost)) return false;
             member.Loadout.CancelPickup();

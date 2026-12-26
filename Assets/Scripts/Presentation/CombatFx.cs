@@ -97,6 +97,14 @@ namespace Strategy.Presentation
             Wake();
         }
 
+        internal void Ricochet(Vector3 point, Vector3 direction)
+        {
+#if UNITY_EDITOR
+            if (SkipBurstsForProfiling) return;
+#endif
+            _particles.Ricochet(point, direction);
+        }
+
         internal void StyleShell(MeshRenderer shell)
         {
             shell.sharedMaterial = _profile.shell;

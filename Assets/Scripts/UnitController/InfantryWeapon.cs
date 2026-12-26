@@ -18,6 +18,7 @@ namespace Strategy.Units
         private long _dropOrder;
         private int _groundIndex;
         private InfantryWeapon _previous, _next;
+        internal InfantryLoadout DropOwner { get; private set; }
         public static IReadOnlyList<InfantryWeapon> Dropped => Ground;
         public UnitData Profile => _profile;
         public Transform LeftGrip => _leftGrip;
@@ -29,6 +30,66 @@ namespace Strategy.Units
         private Vector3 _start;
         private Quaternion _rotation;
         private float _fall;
+        private int _rounds = -1;
+        private float _reloadEndsAt, _pausedReload;
+        private bool _magazinePaused;
+        public int RoundsRemaining { get { RefreshMagazine(); return Mathf.Max(0, _rounds); } }
+        public float ReloadRemaining
+        {
+            get
+            {
+                RefreshMagazine();
+                return _magazinePaused ? _pausedReload : Mathf.Max(0f, _reloadEndsAt - Time.time);
+            }
+        }
+        public bool IsReloading => ReloadRemaining > 0f;
+        internal bool CanFire => Profile.MagazineCapacity == 0 || (!_magazinePaused && RoundsRemaining > 0);
+
+        private void RefreshMagazine()
+        {
+            int capacity = Profile != null ? Profile.MagazineCapacity : 0;
+            if (_rounds < 0) _rounds = capacity;
+            if (capacity > 0 && _rounds == 0 && !_magazinePaused && _reloadEndsAt > 0f && Time.time >= _reloadEndsAt)
+            {
+                _rounds = capacity;
+                _reloadEndsAt = 0f;
+            }
+        }
+
+        internal bool TrySpendRound()
+        {
+            if (Profile.MagazineCapacity == 0) return true;
+            if (!CanFire) return false;
+            if (--_rounds == 0) _reloadEndsAt = Time.time + Profile.ReloadDuration;
+            return true;
+        }
+
+        internal void PauseMagazine()
+        {
+            if (_magazinePaused) return;
+            _pausedReload = ReloadRemaining;
+            _reloadEndsAt = 0f;
+            _magazinePaused = true;
+        }
+
+        internal void ResumeMagazine()
+        {
+            if (!_magazinePaused) return;
+            _magazinePaused = false;
+            if (Profile.MagazineCapacity > 0 && RoundsRemaining == 0)
+                _reloadEndsAt = Time.time + Mathf.Max(.01f, _pausedReload);
+            _pausedReload = 0f;
+        }
+
+        // Нульове закодоване значення означає старе збереження без стану магазина.
+        internal void RestoreMagazine(int roundsPlusOne, float reloadRemaining)
+        {
+            if (roundsPlusOne <= 0 || Profile.MagazineCapacity == 0) return;
+            _rounds = Mathf.Clamp(roundsPlusOne - 1, 0, Profile.MagazineCapacity);
+            float remaining = _rounds == 0 ? (reloadRemaining > 0f ? reloadRemaining : Profile.ReloadDuration) : 0f;
+            _pausedReload = _magazinePaused ? remaining : 0f;
+            _reloadEndsAt = !_magazinePaused && remaining > 0f ? Time.time + remaining : 0f;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Clear()
@@ -41,7 +102,12 @@ namespace Strategy.Units
         private static Vector2Int Cell(Vector3 point) =>
             new(Mathf.FloorToInt(point.x / CellSize), Mathf.FloorToInt(point.z / CellSize));
 
-        public static InfantryWeapon Nearest(Vector3 point, float radius)
+        public static InfantryWeapon Nearest(Vector3 point, float radius) => FindNearest(point, radius, null);
+
+        internal static InfantryWeapon NearestEligible(Vector3 point, float radius, InfantryLoadout receiver) =>
+            FindNearest(point, radius, receiver);
+
+        private static InfantryWeapon FindNearest(Vector3 point, float radius, InfantryLoadout receiver)
         {
             if (Ground.Count == 0) return null;
             InfantryWeapon best = null;
@@ -65,11 +131,28 @@ namespace Strategy.Units
 
             void Consider(InfantryWeapon item)
             {
+                if (receiver != null && !receiver.CanScavenge(item.Profile)) return;
                 float sqr = (item.LandingPoint - point).sqrMagnitude;
                 if (sqr > distance || (sqr == distance && best != null && item._dropOrder < best._dropOrder)) return;
                 best = item;
                 distance = sqr;
             }
+        }
+
+        internal void SetDropOwner(InfantryLoadout owner)
+        {
+            if (DropOwner == owner) return;
+            if (DropOwner != null) DropOwner.ForgetDrop(this);
+            DropOwner = owner;
+            if (owner != null) owner.TrackDrop(this);
+        }
+
+        internal void DestroyDropped()
+        {
+            UnregisterDrop();
+            SetDropOwner(null);
+            gameObject.SetActive(false);
+            Destroy(gameObject);
         }
 
         private void RegisterDrop()
@@ -88,6 +171,7 @@ namespace Strategy.Units
         {
             if (!IsDropped) return;
             IsDropped = false;
+            SetDropOwner(null);
             if (_previous != null) _previous._next = _next;
             else if (_next != null) CellHeads[Cell(LandingPoint)] = _next;
             else CellHeads.Remove(Cell(LandingPoint));
@@ -105,15 +189,14 @@ namespace Strategy.Units
             while (Ground.Count > 0)
             {
                 var item = Ground[^1];
-                item.UnregisterDrop();
-                item.gameObject.SetActive(false);
-                Destroy(item.gameObject);
+                item.DestroyDropped();
             }
         }
 
         public void Place(Vector3 point, Quaternion rotation, bool falling)
         {
             if (IsDropped) return;
+            PauseMagazine();
             transform.SetParent(null, true);
             _rotation = rotation;
             _start = transform.position;
@@ -160,6 +243,10 @@ namespace Strategy.Units
             gameObject.layer = pivot.gameObject.layer;
         }
 
-        private void OnDestroy() => UnregisterDrop();
+        private void OnDestroy()
+        {
+            UnregisterDrop();
+            SetDropOwner(null);
+        }
     }
 }

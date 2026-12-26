@@ -16,9 +16,11 @@ namespace Strategy.Presentation
         private MaterialPropertyBlock _block;
         private float _time, _burst;
         private Transform _severed;
-        private Vector3 _origin, _start;
+        private Vector3 _origin, _start, _impactDisplacement;
         private Quaternion _rotation, _joint;
         private bool _dead;
+
+        internal void SetImpactDisplacement(Vector3 displacement) => _impactDisplacement = displacement;
 
         private void OnEnable()
         {
@@ -79,9 +81,10 @@ namespace Strategy.Presentation
             _time += Time.deltaTime;
             float fall = _motions.collapse.Evaluate(Mathf.Min(1, _time / .83f));
             float sink = Mathf.Clamp01(_time + 1 - _lifetime);
-            transform.SetPositionAndRotation(_origin + Vector3.up * (.16f * fall - sink),
+            Vector3 displaced = _origin + _impactDisplacement * (1f - Mathf.Pow(1f - Mathf.Clamp01(_time / .28f), 2f));
+            transform.SetPositionAndRotation(displaced + Vector3.up * (.16f * fall - sink),
                 _rotation * Quaternion.Euler(-90 * fall, 0, 7 * Mathf.Sin(fall*Mathf.PI)));
-            _pool.SetPositionAndRotation(_origin + _rotation * new Vector3(0,.018f-sink,-1.09f), _rotation);
+            _pool.SetPositionAndRotation(displaced + _rotation * new Vector3(0,.018f-sink,-1.09f), _rotation);
             _pool.localScale = Vector3.one * Mathf.Min(1, _time * .6f);
             if (_severed != null)
             {

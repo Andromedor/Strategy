@@ -18,9 +18,10 @@ MonoBehaviour:
   _selectionFallbackText: MT
   _maxHealth: 200
   _damage: 20
-  _speed: 10
+  _speed: 36
   _attackRange: 30
   _attackDelay: 3
+  _vehicleArmour: 1
   _formationSpacing: 4
   _turretRotationSpeed: 720
   _gunPitchSpeed: 90

@@ -124,8 +124,7 @@ namespace Strategy.Units
             if (damageable == null)
                 return;
 
-            ShowHit(other);
-            ApplyImpact(damageable);
+            ApplyImpact(damageable, other);
             ReturnToPool();
         }
 
@@ -151,14 +150,13 @@ namespace Strategy.Units
             IDamageable damageable = target.GetComponentInParent<IDamageable>();
             if (damageable != null)
             {
-                ShowHit(target.GetComponentInChildren<Collider>());
-                ApplyImpact(damageable);
+                ApplyImpact(damageable, target.GetComponentInChildren<Collider>() ?? target.GetComponentInParent<Collider>());
             }
 
             ReturnToPool();
         }
 
-        private void ShowHit(Collider surface)
+        private void ShowHit(Collider surface, bool ricochet)
         {
             // Швидкий снаряд може вже опинитись усередині моделі. Відновлюємо точку входу
             // тільки на підтвердженій цілі, не змінюючи вибір цілі фізикою.
@@ -171,14 +169,41 @@ namespace Strategy.Units
                 point = hit.point;
                 normal = hit.normal;
             }
-            CombatFx.InScene().Impact(point, normal, _shot);
+            if (ricochet)
+                CombatFx.InScene().Ricochet(point, Vector3.Reflect(path.normalized, normal));
+            else
+                CombatFx.InScene().Impact(point, normal, _shot);
         }
 
-        private void ApplyImpact(IDamageable target)
+        internal static float ResolveSmallArmsDamage(float damage, Strategy.Data.UnitData armour, float roll, out bool ricochet)
+        {
+            ricochet = roll < armour.SmallArmsRicochetChance;
+            return ricochet ? 0f : damage * armour.SmallArmsDamageScale;
+        }
+
+        private void ApplyImpact(IDamageable target, Collider surface)
         {
             // Множник визначає фактично уражена ціль, навіть якщо вона перехопила чужий постріл.
             bool vehicle = target is UnitCombat unit && unit.UnitData != null && !unit.UnitData.IsInfantry;
-            target.TakeDamage(vehicle ? _damage * _armourMultiplier : _damage);
+            if (vehicle && _shot == ShotKind.Rifle)
+            {
+                var armour = ((UnitCombat)target).UnitData;
+                float damage = ResolveSmallArmsDamage(_damage, armour, Random.value, out bool ricochet);
+                ShowHit(surface, ricochet);
+                if (damage > 0f) target.TakeDamage(damage);
+                return;
+            }
+
+            ShowHit(surface, false);
+            if (_shot == ShotKind.Tank && target is UnitCombat infantry && infantry.UnitData != null &&
+                infantry.UnitData.IsInfantry)
+            {
+                infantry.TakeTankImpact(_damage, transform.position - _launch);
+                return;
+            }
+            float impactDamage = vehicle ? _damage * _armourMultiplier : _damage;
+            if (target is UnitCombat victim) victim.TakeRangedDamage(impactDamage);
+            else target.TakeDamage(impactDamage);
         }
 
         /// <summary>

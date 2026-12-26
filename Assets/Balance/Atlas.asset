@@ -16,13 +16,14 @@ MonoBehaviour:
   _displayName: "\u0413\u0432\u0430\u0440\u0434\u0456\u0454\u0446\u044C \u0410\u0442\u043B\u0430\u0441"
   _selectionIcon: {fileID: 21300000, guid: 6ed760f788c0c714ab26b7b35d09e9f1, type: 3}
   _selectionFallbackText: AT
-  _maxHealth: 95
-  _damage: 32
+  _maxHealth: 110
+  _damage: 26
   _speed: 0
   _attackRange: 2.12
   _attackDelay: 0.88
   _infantry: 1
   _weapon: 4
+  _personalArmour: 0.4
   _weaponName: "\u0413\u043B\u0435\u0444\u0430"
   _armourMultiplier: 1
   _impactDelay: 0.32

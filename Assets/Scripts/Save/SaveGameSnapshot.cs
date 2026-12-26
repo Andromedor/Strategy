@@ -106,6 +106,14 @@ namespace Strategy.Save
     }
 
     [Serializable]
+    public struct MagazineSnapshot
+    {
+        // 0 означає старе збереження без боєприпасів; 1 — порожній магазин.
+        public int roundsPlusOne;
+        public float reloadRemaining;
+    }
+
+    [Serializable]
     public struct UnitSnapshot
     {
         public string squadId;
@@ -113,6 +121,9 @@ namespace Strategy.Save
         public string unitId;
         public bool unarmed;
         public string weaponId;
+        public string secondaryWeaponId;
+        public MagazineSnapshot activeMagazine, secondaryMagazine;
+        public float machineGunHeat, machineGunCoolingRemaining;
         public float recoveryRemaining;
         public float immobilizationRemaining;
         public TeamType team;
@@ -125,6 +136,8 @@ namespace Strategy.Save
     public struct GroundWeaponSnapshot
     {
         public string weaponId;
+        public int ownerUnitIndexPlusOne;
+        public MagazineSnapshot magazine;
         public SerializableVector3 position;
         public SerializableQuaternion rotation;
     }

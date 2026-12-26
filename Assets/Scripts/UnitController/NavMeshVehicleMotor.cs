@@ -26,6 +26,8 @@ namespace Strategy.Units
         [Tooltip("Нуль вимикає автоматичний задній хід. Інші значення задають частку крейсерської швидкості.")]
         [SerializeField, Range(0, 1)] private float _reverseSpeedRatio;
         private bool _reversing;
+        private Vector3 _displacementVelocity;
+        private float _displacementUntil;
 
         protected Vector3 _lastPosition;
         protected Vector3 _currentVelocity;
@@ -41,6 +43,13 @@ namespace Strategy.Units
         public float Mobility { get; set; } = 1f;
         public float ImmobilizedUntil { get; set; }
         public float CurrentSteerAngle => _currentSteerAngle;
+
+        internal void ApplyDisplacement(Vector3 displacement)
+        {
+            const float duration = .28f;
+            _displacementVelocity = displacement / duration;
+            _displacementUntil = Time.time + duration;
+        }
         public Vector3 CurrentVelocity => _currentVelocity;
 
         protected NavMeshAgent Agent => _agent;
@@ -70,6 +79,7 @@ namespace Strategy.Units
             _currentVelocity = Vector3.zero;
             _currentSpeed = 0f;
             _reversing = false;
+            _displacementUntil = 0f;
             _currentSteerAngle = 0f;
             _waitingForAlignment = false;
 
@@ -109,6 +119,16 @@ namespace Strategy.Units
 
             if (Suspension != null && _applyAgentTuning)
                 _agent.acceleration = Mathf.Min(_acceleration, 9.81f * Suspension.Profile.ReferenceFriction * Traction);
+
+            if (Time.time - deltaTime < _displacementUntil && _displacementVelocity.sqrMagnitude > .001f)
+            {
+                float step = Mathf.Clamp(_displacementUntil - (Time.time - deltaTime), 0f, deltaTime);
+                _agent.isStopped = true;
+                _agent.Move(_displacementVelocity * step);
+                if (Time.time >= _displacementUntil) _displacementVelocity = Vector3.zero;
+                OnMotorUpdated(Vector3.zero, false, 0f, deltaTime);
+                return;
+            }
 
             if (Time.time < ImmobilizedUntil)
             {

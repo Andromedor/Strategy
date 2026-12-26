@@ -4,6 +4,7 @@ using UnityEngine.Serialization;
 namespace Strategy.Data
 {
     public enum InfantryArm { Rifle, Marksman, Launcher, Sabre, Glaive }
+    public enum VehicleArmour { Light, Heavy }
 
     /// <summary>
     /// ScriptableObject, що зберігає всі бойові, рухові та прицільні характеристики одного типу юніта.
@@ -31,6 +32,10 @@ namespace Strategy.Data
         [SerializeField] private string _weaponName;
         [SerializeField, Min(0)] private float _armourMultiplier = 1;
         [SerializeField, Min(0)] private float _impactDelay;
+        [SerializeField] private VehicleArmour _vehicleArmour;
+        [SerializeField, Range(0f, .8f)] private float _personalArmour;
+        [SerializeField, Min(0)] private int _magazineCapacity;
+        [SerializeField, Min(.1f)] private float _reloadDuration = 2f;
 
         public bool IsInfantry => _infantry;
         public InfantryArm Weapon => _weapon;
@@ -38,6 +43,13 @@ namespace Strategy.Data
         public bool IsMelee => _infantry && (_weapon == InfantryArm.Sabre || _weapon == InfantryArm.Glaive);
         public float ArmourMultiplier => _armourMultiplier;
         public float ImpactDelay => _impactDelay;
+        public bool HeavyArmour => !_infantry && _vehicleArmour == VehicleArmour.Heavy;
+        public float SmallArmsDamageScale => HeavyArmour ? .12f : .4f;
+        public float SmallArmsRicochetChance => HeavyArmour ? .7f : .25f;
+        public float MeleeArmourScale => HeavyArmour ? .08f : .2f;
+        public float PersonalArmour => _infantry ? Mathf.Clamp(_personalArmour, 0f, .8f) : 0f;
+        public int MagazineCapacity => _infantry && !IsMelee ? Mathf.Max(0, _magazineCapacity) : 0;
+        public float ReloadDuration => Mathf.Max(.1f, _reloadDuration);
 
         [Header("Movement")]
         [SerializeField, FormerlySerializedAs("FormationSpacing")] private float _formationSpacing = 4f;

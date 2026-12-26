@@ -146,7 +146,8 @@ namespace Strategy.Units
                 if (directDamageable != null && CanDamage(_directTarget))
                 {
                     float directMultiplier = Random.Range(_directDamageMinMultiplier, _directDamageMaxMultiplier);
-                    directDamageable.TakeDamage(_damage * directMultiplier);
+                    if (directDamageable is UnitCombat unit) unit.TakeRangedDamage(_damage * directMultiplier);
+                    else directDamageable.TakeDamage(_damage * directMultiplier);
                     damaged.Add(directDamageable);
                 }
             }
@@ -173,7 +174,8 @@ namespace Strategy.Units
                 }
 
                 float splashMultiplier = Random.Range(_splashDamageMinMultiplier, _splashDamageMaxMultiplier);
-                damageable.TakeDamage(_damage * splashMultiplier);
+                if (damageable is UnitCombat unit) unit.TakeRangedDamage(_damage * splashMultiplier);
+                else damageable.TakeDamage(_damage * splashMultiplier);
                 damaged.Add(damageable);
             }
         }

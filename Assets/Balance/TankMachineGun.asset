@@ -12,11 +12,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e95a8c6e43976cf4c8842ec9fa9c3b78, type: 3}
   m_Name: TankMachineGun
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.MachineGunProfile
-  Range: 18
+  Range: 20
   Damage: 3
   BurstSize: 5
   ShotInterval: 0.11
   BurstPause: 1.05
+  HeatLimit: 20
+  CoolingDuration: 2.4
+  IdleCoolingRate: 0.8
   TraverseSpeed: 220
   ElevationSpeed: 105
   Depression: 42

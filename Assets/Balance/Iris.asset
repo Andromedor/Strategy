@@ -23,6 +23,9 @@ MonoBehaviour:
   _attackDelay: 0.46
   _infantry: 1
   _weapon: 0
+  _personalArmour: 0.15
+  _magazineCapacity: 40
+  _reloadDuration: 2.2
   _weaponName: "\u041A\u0430\u0440\u0430\u0431\u0456\u043D"
   _armourMultiplier: 1
   _impactDelay: 0

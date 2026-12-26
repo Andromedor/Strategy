@@ -17,14 +17,17 @@ MonoBehaviour:
   _selectionIcon: {fileID: 21300000, guid: 7808b7cae2c16ea4d82998b708134c10, type: 3}
   _selectionFallbackText: BA
   _maxHealth: 55
-  _damage: 12
+  _damage: 9
   _speed: 31
   _attackRange: 24
   _attackDelay: 3.2
   _infantry: 1
   _weapon: 2
+  _personalArmour: 0.2
+  _magazineCapacity: 1
+  _reloadDuration: 4.2
   _weaponName: "\u041F\u0440\u043E\u0442\u0438\u0442\u0430\u043D\u043A\u043E\u0432\u0430 \u043F\u0443\u0441\u043A\u043E\u0432\u0430"
-  _armourMultiplier: 4
+  _armourMultiplier: 5
   _impactDelay: 0
   _formationSpacing: 1.56
   _turretRotationSpeed: 480

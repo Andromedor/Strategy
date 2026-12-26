@@ -199,6 +199,10 @@ namespace Strategy.Save
             };
         }
 
+        private static MagazineSnapshot CaptureMagazine(InfantryWeapon weapon) => weapon != null
+            ? new MagazineSnapshot { roundsPlusOne = weapon.RoundsRemaining + 1, reloadRemaining = weapon.ReloadRemaining }
+            : default;
+
         private void CaptureUnits(SaveGameSnapshot snapshot)
         {
             _unitIndices.Clear();
@@ -212,6 +216,7 @@ namespace Strategy.Save
                     continue;
 
                 unit.TryGetComponent(out InfantryLoadout loadout);
+                unit.TryGetComponent(out TankMachineGun machineGun);
                 _unitIndices[unit] = snapshot.units.Count;
                 snapshot.units.Add(new UnitSnapshot
                 {
@@ -223,6 +228,12 @@ namespace Strategy.Save
                     unarmed = unit.WeaponData == null,
                     weaponId = unit.WeaponData != null && unit.WeaponData != unit.UnitData &&
                                _registry.TryGetId(unit.WeaponData, out string id) ? id : null,
+                    secondaryWeaponId = loadout != null && loadout.Secondary != null &&
+                        _registry.TryGetId(loadout.Secondary.Profile, out string secondaryId) ? secondaryId : null,
+                    activeMagazine = CaptureMagazine(loadout != null ? loadout.Held : null),
+                    secondaryMagazine = CaptureMagazine(loadout != null ? loadout.Secondary : null),
+                    machineGunHeat = machineGun != null ? machineGun.Heat : 0f,
+                    machineGunCoolingRemaining = machineGun != null ? machineGun.CoolingRemaining : 0f,
                     team = unit.Team,
                     position = new SerializableVector3(unit.transform.position),
                     rotation = new SerializableQuaternion(unit.transform.rotation),
@@ -237,6 +248,8 @@ namespace Strategy.Save
                 snapshot.weapons.Add(new GroundWeaponSnapshot
                 {
                     weaponId = id,
+                    ownerUnitIndexPlusOne = weapon.DropOwner != null && _unitIndices.TryGetValue(weapon.DropOwner.OwnerCombat, out int ownerIndex) ? ownerIndex + 1 : 0,
+                    magazine = CaptureMagazine(weapon),
                     position = new SerializableVector3(weapon.LandingPoint),
                     rotation = new SerializableQuaternion(weapon.RestRotation)
                 });
@@ -473,7 +486,13 @@ namespace Strategy.Save
                     if (saved.unarmed) loadout.Restore(null);
                     else if (!string.IsNullOrEmpty(saved.weaponId))
                         loadout.Restore(_registry.GetUnit(saved.weaponId) ?? data);
+                    if (!string.IsNullOrEmpty(saved.secondaryWeaponId))
+                        loadout.RestoreSecondary(_registry.GetUnit(saved.secondaryWeaponId));
+                    loadout.Held?.RestoreMagazine(saved.activeMagazine.roundsPlusOne, saved.activeMagazine.reloadRemaining);
+                    loadout.Secondary?.RestoreMagazine(saved.secondaryMagazine.roundsPlusOne, saved.secondaryMagazine.reloadRemaining);
                 }
+                if (unit.TryGetComponent(out TankMachineGun machineGun))
+                    machineGun.RestoreThermalState(saved.machineGunHeat, saved.machineGunCoolingRemaining);
             }
 
             RestoreSquads(snapshot, restored);
@@ -481,7 +500,12 @@ namespace Strategy.Save
             foreach (var saved in snapshot.weapons)
             {
                 var weapon = InfantryLoadout.CreateWeapon(_registry.GetUnit(saved.weaponId));
-                if (weapon != null) weapon.Place(saved.position.ToVector3(), saved.rotation.ToQuaternion(), false);
+                if (weapon == null) continue;
+                int ownerIndex = saved.ownerUnitIndexPlusOne - 1;
+                if (ownerIndex >= 0 && ownerIndex < restored.Length && restored[ownerIndex] != null)
+                    weapon.SetDropOwner(restored[ownerIndex].Loadout);
+                weapon.Place(saved.position.ToVector3(), saved.rotation.ToQuaternion(), false);
+                weapon.RestoreMagazine(saved.magazine.roundsPlusOne, saved.magazine.reloadRemaining);
             }
         }
 

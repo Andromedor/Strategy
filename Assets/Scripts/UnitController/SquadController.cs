@@ -145,7 +145,7 @@ namespace Strategy.Units
             {
                 foreach (var member in Members)
                 {
-                    if (!member || member.Loadout.Staggered || !Equipment.Compatible(member, item.Profile)) continue;
+                    if (!member || member.Loadout.Staggered || !member.Loadout.CanScavenge(item.Profile)) continue;
                     if (!receiver || !member.WeaponData) receiver = member;
                     if (!member.WeaponData) break;
                 }
@@ -178,7 +178,11 @@ namespace Strategy.Units
             if (collider) point = collider.ClosestPoint(Leader.transform.position);
             float range = float.MaxValue;
             foreach (var m in Members)
-                if (m && m.WeaponData) range = Mathf.Min(range, m.AttackRange);
+                if (m && m.WeaponData)
+                {
+                    m.Loadout?.SelectForTarget(Target);
+                    range = Mathf.Min(range, m.AttackRange);
+                }
             if (range == float.MaxValue) range = 1;
             Vector3 direction = Leader.transform.position - point;
             direction.y = 0;

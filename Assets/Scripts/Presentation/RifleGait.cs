@@ -94,7 +94,7 @@ namespace Strategy.Presentation
             _attack = Mathf.Min(1, _attack + dt / Mathf.Max(.01f, _duration));
             _time += dt;
             _focus = Mathf.Max(0,_focus-dt);
-            bool engaged = _combat.IsAiming || _focus>0;
+            bool engaged = (_combat.IsAiming || _focus>0) && !(_gear.Held != null && _gear.Held.IsReloading);
             _ready = Mathf.MoveTowards(_ready, engaged?1:0, dt*(engaged?6:2));
             float torsoYaw = Mathf.DeltaAngle(0,_torso.localEulerAngles.y);
             float follow = Mathf.MoveTowards(torsoYaw,0,Mathf.Lerp(12,34,_stride));
@@ -226,6 +226,14 @@ namespace Strategy.Presentation
                     pos.z += swing * .027f;
                     pos.y -= carry*(tube?.025f:.095f);
                     pos.z += carry*.05f;
+                    if (weapon.IsReloading)
+                    {
+                        float progress = 1f - Mathf.Clamp01(weapon.ReloadRemaining / weapon.Profile.ReloadDuration);
+                        float gesture = Mathf.Sin(progress * Mathf.PI);
+                        pitch += 18f * gesture;
+                        yaw -= 12f * gesture;
+                        pos.y -= .07f * gesture;
+                    }
                     break;
             }
             weapon.transform.SetLocalPositionAndRotation(pos,Quaternion.Euler(pitch,yaw,0));

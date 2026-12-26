@@ -65,8 +65,50 @@ namespace Strategy.Units
             float modifier = victim && victim.UnitData
                 ? victim.UnitData.IsInfantry ? Squad.Data.AgainstInfantry : Squad.Data.AgainstArmour
                 : 1;
-            return weapon.Damage * modifier * Role.Skill(weapon.Weapon) * Squad.Equipment.Multiplier(weapon);
+            return weapon.Damage * modifier * (Role != null ? Role.Skill(weapon.Weapon) : 1f) * Squad.Equipment.Multiplier(weapon);
         }
+        internal Transform AimTarget => _aimTarget;
+
+        internal float WeaponScore(UnitData weapon, Transform target)
+        {
+            if (weapon == null || target == null) return 0f;
+            float damage = DamageTo(weapon, target);
+            var victim = target.GetComponentInParent<UnitCombat>();
+            if (victim != null && victim.UnitData != null && !victim.UnitData.IsInfantry)
+            {
+                UnitData armour = victim.UnitData;
+                damage *= weapon.IsMelee ? armour.MeleeArmourScale :
+                    weapon.Weapon == InfantryArm.Launcher ? weapon.ArmourMultiplier :
+                    armour.SmallArmsDamageScale * (1f - armour.SmallArmsRicochetChance);
+            }
+            else if (victim != null && victim.UnitData != null && !weapon.IsMelee)
+                damage *= 1f - victim.UnitData.PersonalArmour;
+            var collider = target.GetComponentInParent<Collider>();
+            float distance = Vector3.Distance(transform.position, collider != null
+                ? collider.ClosestPoint(transform.position) : target.position);
+            float outOfRange = Mathf.Max(0f, distance - weapon.AttackRange);
+            float interval = Mathf.Max(.1f, weapon.AttackDelay);
+            if (weapon.MagazineCapacity > 0)
+                interval += Mathf.Max(0f, weapon.ReloadDuration - interval) / weapon.MagazineCapacity;
+            return damage / interval / (1f + 3f * outOfRange);
+        }
+
+        internal void TakeRangedDamage(float damage) => TakeDamage(RangedDamageAfterArmour(damage));
+
+        private float RangedDamageAfterArmour(float damage) =>
+            damage * (1f - (_unitData != null ? _unitData.PersonalArmour : 0f));
+
+        internal void TakeTankImpact(float damage, Vector3 direction)
+        {
+            damage = RangedDamageAfterArmour(damage);
+            if (_loadout == null || IsDead) { TakeDamage(damage); return; }
+            Vector3 displacement = Vector3.ProjectOnPlane(direction, Vector3.up).normalized * 1.8f;
+            if (damage >= CurrentHealth)
+                GetComponentInChildren<Strategy.Presentation.InfantryCasualty>()?.SetImpactDisplacement(displacement);
+            TakeDamage(damage);
+            if (!IsDead) _loadout.Shockwave(displacement);
+        }
+
         private UnitPathQuery _attackQuery;
         private LayerMask _targetMask;
         private const float AttackPositionSampleRadius = 4f;
@@ -159,7 +201,7 @@ namespace Strategy.Units
             if (IsDead) return;
             if (Squad?.Leader == this) Squad.Tick(context.SimulationTime);
             if (_loadout != null) _loadout.CheckPickup();
-            if (Squad != null && !Squad.CanFire(this))
+            if ((_loadout != null && _loadout.Staggered) || (Squad != null && !Squad.CanFire(this)))
             {
                 StopAttack();
                 _aimTarget = null;
@@ -230,6 +272,7 @@ namespace Strategy.Units
         /// </summary>
         private void Die()
         {
+            _loadout?.DisposeCarried();
             Squad?.Remove(this);
             EventManager.RaiseUnitDestroyed(gameObject);
             EventManager.RaiseUnitDeselected(gameObject);
@@ -280,6 +323,14 @@ namespace Strategy.Units
                 return;
             }
 
+            _loadout?.SelectForTarget(target);
+            if (_loadout != null && _loadout.Switching)
+            {
+                _aimTarget = target;
+                _lastTargetTime = Time.time;
+                StopAttack();
+                return;
+            }
             float distance = Vector3.Distance(transform.position, ContactPoint(target));
 
             if (hasManualTarget && distance > AttackRange)
@@ -295,7 +346,8 @@ namespace Strategy.Units
                     _aimTarget = opportunisticTarget;
                     _lastTargetTime = Time.time;
 
-                    if (AimAtTarget(opportunisticTarget))
+                    _loadout?.SelectForTarget(opportunisticTarget);
+                    if ((_loadout == null || !_loadout.Switching) && AimAtTarget(opportunisticTarget))
                         StartAttackIfNeeded(opportunisticTarget);
                     else
                         StopAttack();
@@ -392,6 +444,7 @@ namespace Strategy.Units
         private Transform FindAutoTarget()
         {
             int count;
+            float scanRange = _loadout != null ? _loadout.MaximumRange : AttackRange;
             // Спільний буфер використовується послідовно в основному потоці. При переповненні
             // повторюємо запит, щоб порядок колайдерів не приховав пріоритетну ціль.
             while (true)
@@ -399,7 +452,7 @@ namespace Strategy.Units
 #if UNITY_EDITOR
                 TargetQueries++;
 #endif
-                count = Physics.OverlapSphereNonAlloc(transform.position, AttackRange, _scan, _targetMask,
+                count = Physics.OverlapSphereNonAlloc(transform.position, scanRange, _scan, _targetMask,
                     QueryTriggerInteraction.Collide);
                 if (count < _scan.Length) break;
                 Array.Resize(ref _scan, _scan.Length * 2);
@@ -419,7 +472,7 @@ namespace Strategy.Units
 
                 float distanceSqr = (ContactPoint(target) - transform.position).sqrMagnitude;
 
-                if (Role && distanceSqr > AttackRange * AttackRange) continue;
+                if (Role && distanceSqr > scanRange * scanRange) continue;
                 if (Role && target.GetComponentInParent<UnitCombat>() is { } candidate && candidate.UnitData)
                     distanceSqr /= Mathf.Max(.1f, candidate.UnitData.IsInfantry ? Role.InfantryPriority : Role.ArmourPriority);
                 if (distanceSqr >= closestDistanceSqr)
@@ -488,6 +541,12 @@ namespace Strategy.Units
         {
             while (IsTargetValid(target) && WeaponData != null)
             {
+                var held = _loadout != null ? _loadout.Held : null;
+                if (held != null && held.IsReloading)
+                {
+                    yield return new WaitForSeconds(held.ReloadRemaining);
+                    continue;
+                }
                 float delay = WeaponData.AttackDelay;
                 yield return FireAtTarget(target);
                 yield return new WaitForSeconds(delay);
@@ -551,10 +610,18 @@ namespace Strategy.Units
                 yield return new WaitForSeconds(weapon.ImpactDelay);
                 if (WeaponData == weapon && !IsDead && IsTargetValid(target) &&
                     (ContactPoint(target) - transform.position).sqrMagnitude <= AttackRange * AttackRange)
-                    target.GetComponentInParent<IDamageable>().TakeDamage(DamageTo(weapon, target));
+                {
+                    float damage = DamageTo(weapon, target);
+                    var victim = target.GetComponentInParent<UnitCombat>();
+                    if (victim != null && victim.UnitData != null && !victim.UnitData.IsInfantry)
+                        damage *= victim.UnitData.MeleeArmourScale;
+                    target.GetComponentInParent<IDamageable>().TakeDamage(damage);
+                }
                 yield break;
             }
 
+            var firearm = _loadout != null ? _loadout.Held : null;
+            if (firearm != null && !firearm.CanFire) yield break;
             if (BulletPool.Instance == null || !BulletPool.Instance.TryGetBullet(out GameObject bullet))
                 yield break;
 
@@ -569,6 +636,11 @@ namespace Strategy.Units
                 yield break;
             }
 
+            if (firearm != null && !firearm.TrySpendRound())
+            {
+                BulletPool.Instance.ReturnBullet(bullet);
+                yield break;
+            }
             bulletController.Initialize(DamageTo(weapon, target), weapon.Speed, target, gameObject, weapon.ArmourMultiplier);
             AttackStarted?.Invoke(weapon);
             _shotEffects?.PlayShotEffect();

@@ -17,6 +17,10 @@ namespace Strategy.Units
         private float _scanAt;
         private float _fireAt;
         private int _burst;
+        private float _heat, _coolUntil, _lastShotAt;
+        public float Heat => _heat;
+        public float CoolingRemaining => Mathf.Max(0f, _coolUntil - Time.time);
+        public bool IsOverheated => CoolingRemaining > 0f;
         private Vector3 _bearing;
 
         public event Action<Vector3> Fired;
@@ -28,6 +32,47 @@ namespace Strategy.Units
             _scanAt = Time.time;
             _fireAt = Time.time;
             _burst = 0;
+            _heat = _coolUntil = 0f;
+            _lastShotAt = Time.time;
+        }
+
+        internal void RestoreThermalState(float heat, float coolingRemaining)
+        {
+            _heat = Mathf.Clamp(heat, 0f, _profile.HeatLimit);
+            _coolUntil = coolingRemaining > 0f ? Time.time + coolingRemaining : 0f;
+            _fireAt = Mathf.Max(Time.time, _coolUntil);
+            _lastShotAt = Time.time;
+        }
+
+        private void UpdateHeat(float deltaTime)
+        {
+            if (_coolUntil > 0f)
+            {
+                if (IsOverheated) return;
+                _coolUntil = 0f;
+                _heat = 0f;
+            }
+            if (Time.time - _lastShotAt > .3f)
+                _heat = Mathf.Max(0f, _heat - _profile.IdleCoolingRate * deltaTime);
+        }
+
+        private void RegisterShot()
+        {
+            _lastShotAt = Time.time;
+            _heat = Mathf.Min(_profile.HeatLimit, _heat + 1f);
+            if (_heat >= _profile.HeatLimit)
+            {
+                _coolUntil = Time.time + _profile.CoolingDuration;
+                _fireAt = _coolUntil;
+                _burst = 0;
+                return;
+            }
+            if (++_burst >= _profile.BurstSize)
+            {
+                _burst = 0;
+                _fireAt = Time.time + _profile.BurstPause;
+            }
+            else _fireAt = Time.time + _profile.ShotInterval;
         }
 
         private void OnDisable() => Target = null;
@@ -41,10 +86,14 @@ namespace Strategy.Units
                 return;
             }
 
+            UpdateHeat(Time.deltaTime);
             if (Time.time >= _scanAt)
             {
                 _scanAt = Time.time + .2f;
-                if (!Eligible(Target) || !Visible(Target)) Target = Acquire();
+                UnitCombat primary = _owner.AimTarget != null
+                    ? _owner.AimTarget.GetComponentInParent<UnitCombat>() : null;
+                if (Eligible(primary) && Visible(primary)) Target = primary;
+                else if (!Eligible(Target) || !Visible(Target)) Target = Acquire();
             }
             if (!Eligible(Target))
             {
@@ -53,20 +102,15 @@ namespace Strategy.Units
                 return;
             }
             Vector3 point = AimPoint(Target);
-            if (!Track(point) || Time.time < _fireAt) return;
+            if (!Track(point) || IsOverheated || Time.time < _fireAt) return;
             if (!Visible(Target))
             {
                 Target = null;
                 return;
             }
             Fired?.Invoke(point);
-            Target.TakeDamage(_profile.Damage);
-            if (++_burst >= _profile.BurstSize)
-            {
-                _burst = 0;
-                _fireAt = Time.time + _profile.BurstPause;
-            }
-            else _fireAt = Time.time + _profile.ShotInterval;
+            Target.TakeRangedDamage(_profile.Damage);
+            RegisterShot();
         }
 
         private bool Eligible(UnitCombat other) => other != null && other.isActiveAndEnabled &&
@@ -116,7 +160,7 @@ namespace Strategy.Units
             float pitch = Mathf.Clamp(Vector3.Angle(up, delta) - 90f, -_profile.Elevation, _profile.Depression);
             _barrel.localRotation = Quaternion.RotateTowards(_barrel.localRotation,
                 Quaternion.Euler(pitch, 0, 0), _profile.ElevationSpeed * Time.deltaTime);
-            return Vector3.Angle(_muzzle.forward, delta) <= 1.25f;
+            return Vector3.Angle(_muzzle.forward, delta) <= 2.5f;
         }
 
         private void Park()

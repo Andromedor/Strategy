@@ -17,12 +17,15 @@ MonoBehaviour:
   _selectionIcon: {fileID: 21300000, guid: da723dcc7e6a0e04fac038e5d3a42c78, type: 3}
   _selectionFallbackText: LY
   _maxHealth: 36
-  _damage: 26
+  _damage: 22
   _speed: 90
   _attackRange: 31
   _attackDelay: 2.15
   _infantry: 1
   _weapon: 1
+  _personalArmour: 0.1
+  _magazineCapacity: 8
+  _reloadDuration: 2.6
   _weaponName: "\u0421\u043D\u0430\u0439\u043F\u0435\u0440\u0441\u044C\u043A\u0430 \u0433\u0432\u0438\u043D\u0442\u0456\u0432\u043A\u0430"
   _armourMultiplier: 1
   _impactDelay: 0
