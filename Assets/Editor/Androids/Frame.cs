@@ -11,10 +11,14 @@ namespace Strategy.Art.Editor
         private readonly string _prefix;
         private readonly Material _surface;
         public bool Infantry { get; set; }
+        public bool FansOnly { get; set; }
 
         public Frame(Transform parent, string prefix, Material surface, string name = "Frame")
+            : this(prefix, surface, Child(parent, name, Vector3.zero)) { }
+
+        public Frame(string prefix, Material surface, Transform root)
         {
-            Root = Child(parent,name,Vector3.zero);
+            Root = root;
             _prefix = prefix;
             _surface = surface;
         }
@@ -30,6 +34,8 @@ namespace Strategy.Art.Editor
 
         public Transform Part(string name, Vector3 position, PanelMesh panels, Transform parent=null)
         {
+            Transform part=Child(parent!=null?parent:Root,name,position);
+            if (FansOnly && !panels.HasFans) return part;
             string key=_prefix+"_"+name;
             string path=Art+"/Meshes/"+key+".asset";
             Mesh mesh=panels.Finish(key, Infantry);
@@ -41,7 +47,6 @@ namespace Strategy.Art.Editor
                 Object.DestroyImmediate(mesh);
                 mesh=existing;
             }
-            Transform part=Child(parent!=null?parent:Root,name,position);
             part.gameObject.AddComponent<MeshFilter>().sharedMesh=mesh;
             part.gameObject.AddComponent<MeshRenderer>().sharedMaterial=_surface;
             return part;
@@ -65,18 +70,36 @@ namespace Strategy.Art.Editor
                     V(width*.88f,.05f,length*.58f/fins),.012f,pitch:15);
         }
 
-        public static void Turbine(PanelMesh p,Vector3 center,float radius)
+        public static void Turbine(PanelMesh p,Vector3 center,float radius,float rpm=0)
         {
+            int housing = p.VertexCount;
             p.Beam(Black,center-Vector3.up*.08f,center,radius,sides:24);
             p.Arc(Steel,center,radius,radius*.13f,.12f);
             p.Arc(Gold,center+V(0,.064f,0),radius*.99f,radius*.025f,.012f);
+            int rotor = p.VertexCount;
+            if (rpm > 0)
+            {
+                p.Beam(Steel,center+V(0,.003f,0),center+V(0,.063f,0),radius*.295f,radius*.265f,24);
+                p.Beam(Bronze,center+V(0,.061f,0),center+V(0,.074f,0),radius*.232f,radius*.225f,24);
+                for (int i=0; i<3; i++)
+                {
+                    var bolt = center + Quaternion.Euler(0,120*i,0)*V(0,0,radius*.107f);
+                    p.Beam(Ink,bolt+V(0,.099f,0),bolt+V(0,.113f,0),radius*.024f,sides:6);
+                }
+            }
             for(int i=0;i<12;i++)
             {
                 float angle=i*30;
-                p.Plate(Slate,center+Quaternion.Euler(0,angle,0)*V(0,.024f,radius*.5f),
+                var blade = center + Quaternion.Euler(0,angle,0)*V(0,.024f,radius*.5f);
+                p.Plate(Slate,blade,
                     V(.16f,.05f,.58f)*radius,.04f,yaw:angle+21,roll:12);
+                // Асиметрична мітка показує напрям руху навіть при низькій частоті кадрів.
+                if (i == 0 && rpm > 0)
+                    p.Plate(Gold,blade+Quaternion.Euler(0,21,12)*V(0,.03f,.204f)*radius,
+                        V(.146f,.013f,.079f)*radius,.011f,yaw:21,roll:12);
             }
             p.Beam(Gold,center,center+V(0,.1f,0),radius*.24f,radius*.17f);
+            if (rpm > 0) p.MarkFan(housing,rotor,center,rpm);
         }
     }
 }

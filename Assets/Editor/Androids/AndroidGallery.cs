@@ -34,7 +34,7 @@ namespace Strategy.Art.Editor
             Render();
         }
 
-        public static void Render()
+        private static void PrepareScene()
         {
             if(!Application.isBatchMode) throw new System.InvalidOperationException();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
@@ -62,6 +62,11 @@ namespace Strategy.Art.Editor
             plane.GetComponent<Renderer>().sharedMaterial=mat;
             palette=Load<FactionPalette>(PalettePath);
             Directory.CreateDirectory("Logs/Gallery");
+        }
+
+        public static void Render()
+        {
+            PrepareScene();
             if(!AssetDatabase.IsValidFolder(Frame.Art+"/Icons")) AssetDatabase.CreateFolder(Frame.Art,"Icons");
             const int size=512;
             var atlas=new Texture2D(size*3,size*3,TextureFormat.RGB24,false);
@@ -147,6 +152,67 @@ namespace Strategy.Art.Editor
             AssetDatabase.SaveAssets();
             if(ShaderUtil.ShaderHasError(Load<Shader>(Frame.Art+"/Porcelain.shader")))
                 throw new System.Exception("Porcelain shader error");
+        }
+
+        public static void Ventilation()
+        {
+            PrepareScene();
+            var enamel = Load<Material>(Frame.Art + "/Enamel.mat");
+            void Bake(string id, System.Action<Frame> build)
+            {
+                var root = new GameObject(id);
+                try
+                {
+                    var frame = new Frame(id, enamel, root.transform) { FansOnly = true };
+                    build(frame);
+                    foreach (var part in root.GetComponentsInChildren<MeshFilter>())
+                        AssetDatabase.SaveAssetIfDirty(part.sharedMesh);
+                }
+                finally { Object.DestroyImmediate(root); }
+            }
+            Bake("Barracks", Quarters.Build);
+            Bake("Citadel", Installations.Citadel);
+            Bake("Forge", Installations.Factory);
+            Bake("Relay", Installations.Relay);
+            Bake("MedicalCenter", SupportFacilities.Wards);
+        }
+
+        public static void Facilities()
+        {
+            PrepareScene();
+            SupportFacilities.RebuildFacilityArt();
+            foreach(string id in new[]{"MedicalCenter","ResearchCenter"})
+            {
+                var prefab=Load<GameObject>("Assets/Prefabs/"+id+".prefab");
+                var model=Object.Instantiate(prefab.transform.Find("Frame").gameObject);
+                camera.transform.rotation=Quaternion.LookRotation(V(-1.21f,-.94f,-1));
+                Focus(model);
+                Tint(model,TeamType.Player,0);
+                var image=Capture(800,800);
+                File.WriteAllBytes("Logs/Gallery/"+id+".png",image.EncodeToPNG());
+                Object.DestroyImmediate(image);
+                Tint(model,TeamType.Neutral,0);
+                string path="Assets/Picture/"+id+".png";
+                var icon=Capture(256,256);
+                File.WriteAllBytes(path,icon.EncodeToPNG());
+                Object.DestroyImmediate(icon);
+                AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
+                Object.DestroyImmediate(model);
+            }
+            int slot=0;
+            foreach(string id in new[]{"ResearchCenter","MedicalCenter","Barracks"})
+            {
+                var prefab=Load<GameObject>("Assets/Prefabs/"+id+".prefab");
+                var model=Object.Instantiate(prefab.transform.Find("Frame").gameObject);
+                model.transform.position=V((slot++-1)*11.7f,0,0);
+                Tint(model,TeamType.Player,0);
+            }
+            camera.transform.rotation=Quaternion.LookRotation(V(.06f,-1.17f,-1));
+            camera.transform.position=V(0,3.62f,0)-camera.transform.forward*40;
+            camera.orthographicSize=8.95f;
+            var view=Capture(1920,864);
+            File.WriteAllBytes("Logs/Gallery/Facilities.png",view.EncodeToPNG());
+            Object.DestroyImmediate(view);
         }
 
         private static void Icon(int index,Texture2D tex)

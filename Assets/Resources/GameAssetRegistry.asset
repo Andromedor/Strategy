@@ -38,6 +38,10 @@ MonoBehaviour:
     _asset: {fileID: 11400000, guid: 7ced5d753867f1f42b6ba223f50f9631, type: 2}
   - _id: barracks
     _asset: {fileID: 11400000, guid: 1bdda9732a32f6a4b9c8cc97e83ca900, type: 2}
+  - _id: ResearchCenter
+    _asset: {fileID: 11400000, guid: 5dd2b2f44fb897a48b14177e3b94e084, type: 2}
+  - _id: MedicalCenter
+    _asset: {fileID: 11400000, guid: d0f7cbcf5ab5d72468df56a8943d461c, type: 2}
   _productionItems:
   - _id: quad_autocannon_production
     _asset: {fileID: 11400000, guid: bae9135be8b7f6648b3ad496fa6c9b8a, type: 2}

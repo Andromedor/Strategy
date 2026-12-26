@@ -28,7 +28,7 @@ Shader "Strategy/Porcelain"
             float3 normal : NORMAL;
             half4 paint : COLOR;
             float4 dent : TEXCOORD0;
-            float2 occlusion : TEXCOORD1;
+            float4 occlusion : TEXCOORD1;
             float4 edges : TEXCOORD2;
         };
         struct Surface
@@ -44,9 +44,25 @@ Shader "Strategy/Porcelain"
             float4 edge : TEXCOORD5;
             half finish : TEXCOORD6;
         };
-        float3 Bent(Vertex v)
+        float3 Bent(inout Vertex v)
         {
-            float3 p = v.pos + v.dent.xyz * UNITY_ACCESS_INSTANCED_PROP(Appearance, _Damage);
+            float damage = UNITY_ACCESS_INSTANCED_PROP(Appearance, _Damage);
+            float3 p = v.pos;
+            if (v.occlusion.y < -1)
+            {
+                // Вісь у локальних координатах панелі. На уламках лопаті зупиняються.
+                if (damage < 1)
+                {
+                    float s, c;
+                    sincos(_Time.y * (-1 - v.occlusion.y), s, c);
+                    float2x2 spin = float2x2(c, s, -s, c);
+                    float2 pivot = v.occlusion.zw;
+                    p.xz = pivot + mul(spin, p.xz - pivot);
+                    v.normal.xz = mul(spin, v.normal.xz);
+                }
+                v.occlusion.y = 0;
+            }
+            p += v.dent.xyz * damage;
             if(v.occlusion.y > 0)
                 p.z += v.occlusion.y * (.23*sin(p.x*3.1-_Time.y*3.8+p.y*.4)+.09*sin(6*p.x-_Time.y*5));
             return p;
@@ -204,7 +220,8 @@ Shader "Strategy/Porcelain"
             float4 Cast(Vertex v) : SV_POSITION
             {
                 UNITY_SETUP_INSTANCE_ID(v);
-                float3 p = ApplyShadowBias(TransformObjectToWorld(Bent(v)),TransformObjectToWorldNormal(v.normal),_LightDirection);
+                float3 world = TransformObjectToWorld(Bent(v));
+                float3 p = ApplyShadowBias(world,TransformObjectToWorldNormal(v.normal),_LightDirection);
                 return TransformWorldToHClip(p);
             }
             half4 Depth() : SV_Target { return 0; }

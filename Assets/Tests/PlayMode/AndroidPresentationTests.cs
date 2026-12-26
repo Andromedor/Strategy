@@ -427,14 +427,17 @@ namespace Strategy.Tests
         [TestCase("HeavyFactory")]
         [TestCase("Barracks")]
         [TestCase("MilitaryBase")]
+        [TestCase("MedicalCenter")]
+        [TestCase("ResearchCenter")]
         public void DeliveryFollowsRestoredConstruction(string name)
         {
             var building = Spawn(name);
             var state = building.GetComponent(Script("Buildings.BuildingConstructionState"));
             var carrier = building.transform.Find("Carrier").gameObject;
             Assert.IsFalse(carrier.activeSelf);
-            state.GetType().GetMethod("RestoreForLoad").Invoke(state, new object[]{Data(name),true,5f,10f,
-                name=="HeavyFactory" ? 1000.5f : name=="Barracks" ? 600.5f : 2500.5f});
+            var health = building.GetComponent(Script("Buildings.BuildingHealth"));
+            float halfBuilt = Mathf.Lerp(1f, (float)Read(health,"MaxHealth"), .5f);
+            Call(state, "RestoreForLoad", Data(name), true, 5f, 10f, halfBuilt);
             Assert.IsTrue(carrier.activeSelf);
             Assert.Greater(carrier.transform.localPosition.y, 10f);
             Assert.AreEqual(0, Panel(building).GetFloat("_Damage"));
@@ -444,6 +447,71 @@ namespace Strategy.Tests
             Assert.IsFalse(carrier.activeSelf);
             Assert.IsTrue(parts.All(p=>p.enabled));
             Assert.IsNotNull(building.transform.Find("Frame/Standard"));
+        }
+
+        [TestCase("Barracks", 2)]
+        [TestCase("MedicalCenter", 2)]
+        [TestCase("HeavyFactory", 2)]
+        [TestCase("MilitaryBase", 4)]
+        [TestCase("Outpost", 2)]
+        public void RoofFansHaveIndependentPivotsAndFixedHousings(string name, int count)
+        {
+            var frame = Spawn(name).transform.Find("Frame");
+            int fans = 0;
+            var surface = new List<Vector4>();
+            foreach (var part in frame.GetComponentsInChildren<MeshFilter>(true))
+            {
+                Mesh mesh = part.sharedMesh;
+                mesh.GetUVs(1, surface);
+                var rotors = Enumerable.Range(0, surface.Count).Where(i => surface[i].y < -1)
+                    .GroupBy(i => new Vector2(surface[i].z, surface[i].w)).ToArray();
+                if (rotors.Length == 0) continue;
+                Vector3[] positions = mesh.vertices;
+                var dents = new List<Vector4>();
+                mesh.GetUVs(0, dents);
+                foreach (var rotor in rotors)
+                {
+                    fans++;
+                    float Radius(int i) => Vector2.Distance(rotor.Key, new Vector2(positions[i].x, positions[i].z));
+                    float outer = rotor.Max(Radius);
+                    Vector3 dent = dents[rotor.First()];
+                    Assert.That(outer, Is.InRange(.7f, 1.1f), part.name);
+                    Assert.IsTrue(rotor.Any(i => Radius(i) < .3f), part.name);
+                    Assert.AreEqual(1, rotor.Select(i => surface[i].y).Distinct().Count(), part.name);
+                    Assert.IsTrue(rotor.All(i => (Vector3)dents[i] == dent), part.name);
+                    Assert.IsTrue(Enumerable.Range(0, surface.Count).Any(i => surface[i].y == 0 &&
+                        (Vector3)dents[i] == dent && Radius(i) > outer), part.name);
+                }
+            }
+            Assert.AreEqual(count, fans);
+        }
+
+        [TestCase("MedicalCenter", "MedicalPad")]
+        [TestCase("ResearchCenter", "Observatory")]
+        public void SupportCenterModulesKeepTeamAndDamageTogether(string name, string landmark)
+        {
+            var building = Spawn(name);
+            var frame = building.transform.Find("Frame");
+            Assert.IsNotNull(frame.Find(landmark));
+            Assert.IsNotNull(Field(Data(name), "_icon"));
+            var parts = frame.GetComponentsInChildren<MeshRenderer>(true);
+            var enamel = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Androids/Enamel.mat");
+            var health = building.GetComponent(Script("Buildings.BuildingHealth"));
+            Team(building, 0);
+            var first = Panel(building).GetColor("_Livery");
+            Call(health, "TakeDamage", (float)Read(health,"MaxHealth") * .5f);
+            Team(building, 1);
+            var second = Panel(building).GetColor("_Livery");
+            Assert.AreNotEqual(first, second);
+            var block = new MaterialPropertyBlock();
+            foreach (var part in parts)
+            {
+                Assert.AreEqual(enamel, part.sharedMaterial, part.name);
+                Assert.IsNotNull(part.GetComponent<MeshFilter>().sharedMesh, part.name);
+                part.GetPropertyBlock(block);
+                Assert.AreEqual(second, block.GetColor("_Livery"), part.name);
+                Assert.AreEqual(.5f, block.GetFloat("_Damage"), .01f, part.name);
+            }
         }
 
         [Test]

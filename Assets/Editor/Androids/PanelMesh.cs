@@ -21,6 +21,13 @@ namespace Strategy.Art.Editor
         private readonly List<Color32> colors = new();
         private readonly List<int> triangles = new();
         private readonly List<Vector4> edges = new();
+        private readonly List<(int housing, int rotor, int end, Vector3 center, float speed)> fans = new();
+
+        public int VertexCount => points.Count;
+        public bool HasFans => fans.Count > 0;
+
+        public void MarkFan(int housing, int rotor, Vector3 center, float rpm) =>
+            fans.Add((housing, rotor, points.Count, center, rpm * PI / 30f));
 
         private void Face(Color32 color, Vector3 a, Vector3 b, Vector3 c, Vector3? d = null)
         {
@@ -141,17 +148,36 @@ namespace Strategy.Art.Editor
             Bounds bounds=mesh.bounds;
             var dents=new List<Vector4>(points.Count);
             // Поле зминання однакове на стиках граней. Масштаб ушкоджень залежить від розмірів панелі.
-            foreach(Vector3 p in points)
+            Vector4 Dent(Vector3 p)
             {
                 var v=p-bounds.center;
                 var e=bounds.extents;
                 float x=v.x/Max(.01f,e.x), y=v.y/Max(.01f,e.y), z=v.z/Max(.01f,e.z);
                 float scar=Clamp01(.46f+.35f*Sin(2*x-3*z)+.25f*Cos(4*z+3*y)+.18f*Sin(6*y-x));
                 float k=scar*scar;
-                dents.Add(new Vector4(-v.x*k*.26f,-e.y*k*(y+1)*.27f,-v.z*k*.19f,scar));
+                return new Vector4(-v.x*k*.26f,-e.y*k*(y+1)*.27f,-v.z*k*.19f,scar);
+            }
+            foreach(var point in points) dents.Add(Dent(point));
+            BakeOcclusion(mesh,person,name.EndsWith("_Standard"));
+            if (HasFans)
+            {
+                var surface = new List<Vector4>(points.Count);
+                mesh.GetUVs(1, surface);
+                foreach (var fan in fans)
+                {
+                    // Під час пошкодження кільце й ротор зміщуються разом, і вісь не з'їжджає.
+                    Vector4 delta = Dent(fan.center);
+                    for (int i = fan.housing; i < fan.end; i++)
+                    {
+                        dents[i] = new Vector4(delta.x, delta.y, delta.z, dents[i].w);
+                        // UV1.y: -1 для піхоти, 0 для металу, >0 для тканини, нижче -1 для ротора.
+                        if (i >= fan.rotor)
+                            surface[i] = new Vector4(surface[i].x, -1f - fan.speed, fan.center.x, fan.center.z);
+                    }
+                }
+                mesh.SetUVs(1, surface);
             }
             mesh.SetUVs(0,dents);
-            BakeOcclusion(mesh,person,name.EndsWith("_Standard"));
             return mesh;
         }
 

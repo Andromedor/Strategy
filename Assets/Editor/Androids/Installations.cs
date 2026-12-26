@@ -85,7 +85,7 @@ namespace Strategy.Art.Editor
             roof.Plate(Slate,V(0,.84f,0),V(4.89f,.13f,9.78f),.57f);
             foreach(int s in Sides)
             {
-                Turbine(roof,V(1.21f*s,.94f,-3.42f),1.07f);
+                Turbine(roof,V(1.21f*s,.94f,-3.42f),1.07f,41+s*2);
                 Catwalk(roof,V(2.48f*s,.75f,-4.4f),8.81f);
                 roof.Plate(Team,V(1.95f*s,.94f,1.3f),V(.65f,.1f,6.18f),.12f);
                 for(int j=0;j<5;j++)
@@ -135,7 +135,7 @@ namespace Strategy.Art.Editor
                 wing.Plate(Ivory,V(0,.32f,0),V(3.52f,2.37f,3.83f),.81f,.89f);
                 wing.Plate(Team,V(0,.55f,0),V(3.51f,.51f,3.79f),.78f,.96f);
                 wing.Plate(Slate,V(0,1.77f,0),V(3.18f,.39f,3.41f),.74f);
-                Turbine(wing,V(0,2.02f,0),1.27f);
+                Turbine(wing,V(0,2.02f,0),1.27f,32+s*2+end);
                 Catwalk(wing,V(s*1.37f,1.98f,-.84f),1.68f);
                 for(int k=0;k<7;k++)
                     wing.Plate(Slate,V(0,-1.17f+k*.155f,end*1.87f),V(1.66f,.086f,.234f),.04f,pitch:17);
@@ -195,7 +195,7 @@ namespace Strategy.Art.Editor
                     float a=j*60;
                     silo.Plate(Ivory,Quaternion.Euler(0,a,0)*V(0,1.22f,1.78f),V(.29f,2.49f,.21f),.052f,pitch:-7,yaw:a);
                 }
-                if(i>0) Turbine(silo,V(0,2.51f,0),1.22f);
+                if(i>0) Turbine(silo,V(0,2.51f,0),1.22f,31+i*3);
                 frame.Part("Relay"+i,V(0,.87f,-7.96f-i*4),silo);
             }
             var mast=new PanelMesh();

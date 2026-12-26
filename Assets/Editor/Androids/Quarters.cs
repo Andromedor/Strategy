@@ -57,7 +57,7 @@ namespace Strategy.Art.Editor
                 deckTop.Plate(Team,V(0,.22f,2.69f),V(2.85f,.077f,1.37f),.084f);
                 Crest(deckTop,V(0,.287f,2.69f),1.36f);
                 Vent(deckTop,V(0,.266f,-.09f),2.09f,2.26f,11);
-                Turbine(deckTop,V(0,.271f,-2.71f),1);
+                Turbine(deckTop,V(0,.271f,-2.71f),1,38+s*2);
                 frame.Part("Roof"+s,V(3.1f*s,5.32f,-.17f),deckTop);
                 var walkway=new PanelMesh();
                 walkway.Plate(Steel,Vector3.zero,V(.904f,.106f,6.22f),.046f);
