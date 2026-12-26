@@ -11,7 +11,13 @@ namespace Strategy.Units
         [SerializeField] private Vector3 _mount;
         [SerializeField] private MeshRenderer _model;
         [SerializeField] private Transform _marker;
+        private const float CellSize = 4f;
         private static readonly List<InfantryWeapon> Ground = new();
+        private static readonly Dictionary<Vector2Int, InfantryWeapon> CellHeads = new();
+        private static long _lastDrop;
+        private long _dropOrder;
+        private int _groundIndex;
+        private InfantryWeapon _previous, _next;
         public static IReadOnlyList<InfantryWeapon> Dropped => Ground;
         public UnitData Profile => _profile;
         public Transform LeftGrip => _leftGrip;
@@ -25,27 +31,89 @@ namespace Strategy.Units
         private float _fall;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void Clear() => Ground.Clear();
+        private static void Clear()
+        {
+            Ground.Clear();
+            CellHeads.Clear();
+            _lastDrop = 0;
+        }
+
+        private static Vector2Int Cell(Vector3 point) =>
+            new(Mathf.FloorToInt(point.x / CellSize), Mathf.FloorToInt(point.z / CellSize));
 
         public static InfantryWeapon Nearest(Vector3 point, float radius)
         {
+            if (Ground.Count == 0) return null;
             InfantryWeapon best = null;
             float distance = radius * radius;
-            foreach (var item in Ground)
+            Vector3 extent = Vector3.one * Mathf.Abs(radius);
+            var min = Cell(point - extent);
+            var max = Cell(point + extent);
+            // Для малої кількості предметів або великого радіуса дешевше перевірити самі предмети.
+            if ((max.x - min.x + 1L) * (max.y - min.y + 1L) >= Ground.Count)
+            {
+                foreach (var item in Ground) Consider(item);
+                return best;
+            }
+            for (int x = min.x; x <= max.x; x++)
+            for (int z = min.y; z <= max.y; z++)
+            {
+                if (!CellHeads.TryGetValue(new Vector2Int(x, z), out var item)) continue;
+                for (; item != null; item = item._next) Consider(item);
+            }
+            return best;
+
+            void Consider(InfantryWeapon item)
             {
                 float sqr = (item.LandingPoint - point).sqrMagnitude;
-                if (sqr > distance) continue;
+                if (sqr > distance || (sqr == distance && best != null && item._dropOrder < best._dropOrder)) return;
                 best = item;
                 distance = sqr;
             }
-            return best;
+        }
+
+        private void RegisterDrop()
+        {
+            IsDropped = true;
+            _dropOrder = ++_lastDrop;
+            _groundIndex = Ground.Count;
+            Ground.Add(this);
+            // Посилання в самих предметах дозволяють прибрати порожню клітинку без окремих списків.
+            var cell = Cell(LandingPoint);
+            if (CellHeads.TryGetValue(cell, out _next)) _next._previous = this;
+            CellHeads[cell] = this;
+        }
+
+        private void UnregisterDrop()
+        {
+            if (!IsDropped) return;
+            IsDropped = false;
+            if (_previous != null) _previous._next = _next;
+            else if (_next != null) CellHeads[Cell(LandingPoint)] = _next;
+            else CellHeads.Remove(Cell(LandingPoint));
+            if (_next != null) _next._previous = _previous;
+            _previous = _next = null;
+
+            var last = Ground[^1];
+            Ground[_groundIndex] = last;
+            last._groundIndex = _groundIndex;
+            Ground.RemoveAt(Ground.Count - 1);
+        }
+
+        internal static void ClearDroppedForLoad()
+        {
+            while (Ground.Count > 0)
+            {
+                var item = Ground[^1];
+                item.UnregisterDrop();
+                item.gameObject.SetActive(false);
+                Destroy(item.gameObject);
+            }
         }
 
         public void Place(Vector3 point, Quaternion rotation, bool falling)
         {
             if (IsDropped) return;
-            IsDropped = true;
-            Ground.Add(this);
             transform.SetParent(null, true);
             _rotation = rotation;
             _start = transform.position;
@@ -54,6 +122,7 @@ namespace Strategy.Units
             if (falling && UnityEngine.AI.NavMesh.SamplePosition(point, out var ground, .95f,
                     UnityEngine.AI.NavMesh.AllAreas))
                 LandingPoint = ground.position;
+            RegisterDrop();
             _fall = falling ? 0 : 1;
             enabled = falling;
             if (!falling) Settle();
@@ -83,8 +152,7 @@ namespace Strategy.Units
 
         internal void MountOn(Transform pivot)
         {
-            if (IsDropped) Ground.Remove(this);
-            IsDropped = false;
+            UnregisterDrop();
             _marker.gameObject.SetActive(false);
             enabled = false;
             transform.SetParent(pivot, false);
@@ -92,9 +160,6 @@ namespace Strategy.Units
             gameObject.layer = pivot.gameObject.layer;
         }
 
-        private void OnDestroy()
-        {
-            if (IsDropped) Ground.Remove(this);
-        }
+        private void OnDestroy() => UnregisterDrop();
     }
 }

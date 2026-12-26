@@ -10,7 +10,7 @@ namespace Strategy.Save
     [Serializable]
     public sealed class SaveGameSnapshot
     {
-        public const string CurrentVersion = "2";
+        public const string CurrentVersion = "3";
 
         public string version = CurrentVersion;
         public string savedAtUtc;
@@ -22,7 +22,10 @@ namespace Strategy.Save
         public CameraSnapshot camera;
         public List<TeamSlotSnapshot> teams = new();
         public List<ResourceSnapshot> resources = new();
+        public float baseIncomeElapsed;
         public List<UnitSnapshot> units = new();
+        public List<SquadSnapshot> squads = new();
+        public List<ResearchSnapshot> research = new();
         public List<GroundWeaponSnapshot> weapons = new();
         public List<BuildingSnapshot> buildings = new();
         public List<OutpostSnapshot> outposts = new();
@@ -80,11 +83,38 @@ namespace Strategy.Save
     }
 
     [Serializable]
+    public struct ResearchSnapshot
+    {
+        public TeamType team;
+        public int completed, pending;
+        public float remaining;
+    }
+
+    [Serializable]
+    public sealed class SquadSnapshot
+    {
+        public string id, type;
+        public TeamType team;
+        public SquadOrder order;
+        public SquadStance stance;
+        public SerializableVector3 goal, outpost;
+        public int leader, carrier;
+        public int targetUnit = -1, targetBuilding = -1;
+        public int[] paid;
+        public bool[] populatedSlots;
+        public float remaining;
+    }
+
+    [Serializable]
     public struct UnitSnapshot
     {
+        public string squadId;
+        public int slot;
         public string unitId;
         public bool unarmed;
         public string weaponId;
+        public float recoveryRemaining;
+        public float immobilizationRemaining;
         public TeamType team;
         public SerializableVector3 position;
         public SerializableQuaternion rotation;

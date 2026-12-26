@@ -16,6 +16,8 @@ namespace Strategy.Data
 
         [Header("Production")]
         [SerializeField, FormerlySerializedAs("UnitData")] private UnitData _unitData;
+        [SerializeField] private SquadData _squad;
+        public SquadData Squad => _squad;
         [SerializeField, FormerlySerializedAs("Cost")] private int _cost;
         [SerializeField, FormerlySerializedAs("BuildTime")]
         [FormerlySerializedAs("ProductionTime")]
@@ -23,7 +25,7 @@ namespace Strategy.Data
 
         public string ItemName => _itemName;
         public Sprite Icon => _icon;
-        public UnitData UnitData => _unitData;
+        public UnitData UnitData => _squad != null && _squad.Valid ? _squad.Slots[0].Model : _unitData;
         public int Cost => _cost;
         public float ProductionTime => _productionTime;
 

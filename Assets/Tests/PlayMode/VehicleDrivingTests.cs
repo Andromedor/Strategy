@@ -105,6 +105,51 @@ namespace Strategy.Tests
             }
         }
 
+        [Test]
+        public void FlatGroundCachesSmallMotionAndRefreshesBothSidesOnFrictionChange()
+        {
+            var agent = CreateRoadAndVehicle("LightTank", true);
+            var floor = new GameObject("Surface");
+            var ice = new PhysicsMaterial { dynamicFriction = .03f };
+            try
+            {
+                var start = agent.transform.position;
+                var slab = Ground(floor.transform, start - Vector3.up * .5f, new Vector3(12, 1, 12));
+                Physics.SyncTransforms();
+                var type = Type.GetType("Strategy.Units.VehicleSuspension, Assembly-CSharp", true);
+                var suspension = _unit.GetComponent(type);
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                                                             System.Reflection.BindingFlags.NonPublic;
+                var simulate = type.GetMethod("Simulate", flags);
+                var group = type.GetField("_nextGroup", flags);
+                var grip = type.GetProperty("Grip");
+                void Step(float z)
+                {
+                    _unit.transform.position = start + Vector3.forward * z;
+                    simulate.Invoke(suspension, new object[] { Vector3.zero, 1f / 60 });
+                }
+
+                Step(0);
+                Step(.025f);
+                Assert.AreEqual(0, group.GetValue(suspension));
+                Step(.07f);
+                Assert.AreEqual(1, group.GetValue(suspension));
+                slab.sharedMaterial = ice;
+                Step(.14f);
+                var slippery = (Vector2)grip.GetValue(suspension);
+                Assert.Less(slippery.x, .1f);
+                Assert.Less(slippery.y, .1f);
+                slab.sharedMaterial = null;
+                Step(1f);
+                Assert.Greater(((Vector2)grip.GetValue(suspension)).x, .99f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(ice);
+            }
+        }
+
         [UnityTest]
         public IEnumerator BumpMovesRollerAndBeltBeforeDampedHullSettles()
         {

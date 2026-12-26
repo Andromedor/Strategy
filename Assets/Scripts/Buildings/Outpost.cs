@@ -25,7 +25,7 @@ namespace Strategy.Buildings
         [Header("Resources")]
         [SerializeField, Min(0.01f)] private float _resourceTicksPerMinute = 12f;
         [SerializeField] private int _baseResourcePerTick = 10;
-        [SerializeField] private int _upgradedResourcePerTick = 25;
+        [SerializeField] private int _upgradedResourcePerTick = 15;
 
         [Header("Upgrade")]
         [SerializeField] private int _upgradeCost = 100;
@@ -204,6 +204,13 @@ namespace Strategy.Buildings
                 return;
             }
 
+            AdvanceCapture(team, deltaTime);
+        }
+
+        internal void CancelCapture() => ResetCaptureProgress();
+
+        internal void AdvanceCapture(TeamType team, float deltaTime)
+        {
             if (_capturingTeam != team)
             {
                 _capturingTeam = team;

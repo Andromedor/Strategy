@@ -63,6 +63,8 @@ namespace Strategy.Buildings
         public int QueuedCount => _queue.Count;
         public bool IsProducing => _isProducing;
         public int PendingWorkCount => _queue.Count + (_currentProductionItem != null ? 1 : 0);
+        internal bool CanAcceptOrders => isActiveAndEnabled && _unitSpawnPoint != null &&
+                                         !BuildingConstructionState.IsConstructing(this);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -105,8 +107,8 @@ namespace Strategy.Buildings
             if (BuildingConstructionState.IsConstructing(this))
                 return false;
 
-            if (item == null || item.UnitData == null || item.UnitData.Prefab == null)
-                return false;
+            if (!IsValidProductionItem(item)) return false;
+            if (_productionConfig && !TryResolveProductionItem(item, out item)) return false;
 
             if (_unitSpawnPoint == null)
                 return false;
@@ -266,15 +268,16 @@ namespace Strategy.Buildings
             if (!IsValidProductionItem(first) || !IsValidProductionItem(second))
                 return false;
 
+            if (first.Squad || second.Squad) return first.Squad == second.Squad;
             if (first == second || first.UnitData == second.UnitData)
                 return true;
 
             return first.UnitData.Prefab == second.UnitData.Prefab;
         }
 
-        private static bool IsValidProductionItem(ProductionItemData item)
+        internal static bool IsValidProductionItem(ProductionItemData item)
         {
-            return item != null && item.UnitData != null && item.UnitData.Prefab != null;
+            return item != null && (item.Squad ? item.Squad.Valid : item.UnitData && item.UnitData.Prefab);
         }
 
         private static bool IsEquivalentProductionItem(
@@ -348,6 +351,16 @@ namespace Strategy.Buildings
         /// </summary>
         private IEnumerator SpawnAndReleaseUnit(ProductionItemData item)
         {
+            if (item.Squad)
+            {
+                if (_gate) yield return _gate.Open();
+                while (!TryReleaseSquad(item.Squad)) yield return new WaitForSeconds(.5f);
+                // Усі слоти з'являються атомарно. Збереження під час закриття воріт не повторить видачу.
+                ClearCurrentProductionState();
+                if (_gate) yield return _gate.Close();
+                yield break;
+            }
+
             UnitData unitData = item.UnitData;
             Transform unitsContainer = RuntimeObjectContainer.Get("Units");
 
@@ -358,6 +371,12 @@ namespace Strategy.Buildings
                 unitsContainer);
 
             SetupUnitTeam(spawnedUnit);
+            // Оплачені до v3 одиночні заявки видають лише одного бійця, як і старі сейви.
+            if (unitData.IsInfantry && spawnedUnit.TryGetComponent(out UnitCombat recruit))
+            {
+                var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+                if (registry) SquadController.FromLegacy(recruit, registry);
+            }
             UnitTrafficCoordinator.Ensure(spawnedUnit);
             DisableUnitBeforeExit(spawnedUnit);
 
@@ -384,6 +403,33 @@ namespace Strategy.Buildings
         }
 
         /// <summary>Копіює команду заводу на TeamComponent щойно створеного юніта та призначає правильну маску шару.</summary>
+        private bool TryReleaseSquad(SquadData data)
+        {
+            Transform exit = _unitExitPoint ? _unitExitPoint : _unitSpawnPoint;
+            var points = new Vector3[data.Initial];
+            for (int i = 0; i < points.Length; i++)
+            {
+                var agent = data.Slots[i].Model.Prefab.GetComponent<NavMeshAgent>();
+                Vector3 offset = exit.right * ((i % 3 - 1) * data.Spacing) + exit.forward * (i / 3 * data.Spacing);
+                if (!agent || !UnitPathQuery.Sample(agent, exit.position + offset, 6, out var hit)) return false;
+                points[i] = hit.position;
+            }
+
+            var members = new UnitCombat[data.Initial];
+            var container = RuntimeObjectContainer.Get("Units");
+            for (int i = 0; i < members.Length; i++)
+            {
+                var unit = Instantiate(data.Slots[i].Model.Prefab, points[i], exit.rotation, container);
+                SetupUnitTeam(unit);
+                members[i] = unit.GetComponent<UnitCombat>();
+            }
+            var squad = SquadController.Form(data, members);
+            var rally = ResolveRallyDestination(squad.Leader.gameObject);
+            squad.Move(rally, false);
+            ReleaseRallyDestination(rally);
+            return true;
+        }
+
         private void SetupUnitTeam(GameObject spawnedUnit)
         {
             if (spawnedUnit == null || _teamComponent == null)

@@ -20,6 +20,8 @@ namespace Strategy.Buildings
 
         [Header("References")]
         [SerializeField] private Outpost _outpost;
+        [SerializeField] private Renderer _flag;
+        private MaterialPropertyBlock _flagColor;
         [SerializeField] private Renderer _captureZoneRenderer;
 
         [Header("Progress Circle")]
@@ -49,6 +51,7 @@ namespace Strategy.Buildings
 
         private void Awake()
         {
+            _flagColor = new MaterialPropertyBlock();
             ResolveReferences();
             CreateCircle();
             HideCircle();
@@ -65,6 +68,19 @@ namespace Strategy.Buildings
         {
             if (_outpost == null)
                 return;
+
+            if (_flag)
+            {
+                float rise = _outpost.IsBeingCaptured ? _outpost.CaptureProgress : _outpost.Owner.HasValue ? 1 : 0;
+                var p = _flag.transform.localPosition;
+                p.y = 1.4f + 3.6f * rise;
+                _flag.transform.localPosition = p;
+                Color color = _outpost.CapturingTeam.HasValue
+                    ? _outpost.GetColorForTeam(_outpost.CapturingTeam.Value) : _outpost.CurrentZoneColor;
+                color.a = 1;
+                _flagColor.SetColor(BaseColorProperty, color);
+                _flag.SetPropertyBlock(_flagColor);
+            }
 
             if (!_outpost.IsBeingCaptured || _outpost.CapturingTeam == null)
             {

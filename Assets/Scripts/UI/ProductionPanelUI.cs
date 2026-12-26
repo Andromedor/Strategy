@@ -226,28 +226,16 @@ namespace Strategy.UI
         /// </summary>
         private void ApplyLayout()
         {
-            GridLayoutGroup grid = _contentRoot != null
-                ? _contentRoot.GetComponent<GridLayoutGroup>()
-                : null;
-
-            if (grid != null)
-            {
-                grid.cellSize = new Vector2(116f, 108f);
-                grid.spacing = new Vector2(8f, 8f);
-                grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-                grid.constraintCount = 3;
-                grid.childAlignment = TextAnchor.UpperLeft;
-            }
-
-            ContentSizeFitter fitter = _contentRoot != null
-                ? _contentRoot.GetComponent<ContentSizeFitter>()
-                : null;
-
-            if (fitter != null)
-                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            RtsHudResponsiveLayout.ConfigureCommandGrid(_contentRoot);
         }
 
         /// <summary>Примусово виконує негайний перерахунок макету для RectTransform кореневого контейнера.</summary>
+        private void OnRectTransformDimensionsChange()
+        {
+            if (isActiveAndEnabled)
+                RtsHudResponsiveLayout.RefreshCommandGridColumns(_contentRoot);
+        }
+
         private void RebuildLayout()
         {
             if (_contentRoot is RectTransform rect)
@@ -359,18 +347,12 @@ namespace Strategy.UI
             ProductionItemData item,
             ProductionItemData candidate)
         {
-            if (!IsValidProductionItem(item) || !IsValidProductionItem(candidate))
-                return false;
-
-            if (item.UnitData == candidate.UnitData)
-                return true;
-
-            return item.UnitData.Prefab == candidate.UnitData.Prefab;
+            return BuildingProduction.AreEquivalentProductionItems(item, candidate);
         }
 
         private static bool IsValidProductionItem(ProductionItemData item)
         {
-            return item != null && item.UnitData != null && item.UnitData.Prefab != null;
+            return BuildingProduction.IsValidProductionItem(item);
         }
 
         /// <summary>

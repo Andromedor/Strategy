@@ -143,6 +143,8 @@ namespace Strategy.Units
                 if (!_groups[i].Remove(unit))
                     continue;
 
+                var successor = SquadController.Root(unit);
+                if (successor && successor != unit && !_groups[i].Contains(successor)) _groups[i].Add(successor);
                 PublishGroup(i + 1);
             }
         }

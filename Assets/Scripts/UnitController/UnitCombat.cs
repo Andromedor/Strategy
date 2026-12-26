@@ -44,6 +44,29 @@ namespace Strategy.Units
         private Collider _cachedTargetCollider;
         private UnitHealth _health;
         private InfantryLoadout _loadout;
+        public SquadController Squad { get; internal set; }
+        public InfantryRole Role { get; internal set; }
+        internal NavMeshAgent Navigation => _agent;
+        internal Vector3 SlotDestination { get; set; }
+        internal InfantryLoadout Loadout => _loadout;
+
+        internal void ClearSquadTarget()
+        {
+            _manualAttackTarget = _aimTarget = null;
+            _hasPlayerMoveCommand = false;
+            _loadout?.CancelPickup();
+            StopAttack();
+        }
+
+        private float DamageTo(UnitData weapon, Transform target)
+        {
+            if (Squad == null) return weapon.Damage;
+            UnitCombat victim = target.GetComponentInParent<UnitCombat>();
+            float modifier = victim && victim.UnitData
+                ? victim.UnitData.IsInfantry ? Squad.Data.AgainstInfantry : Squad.Data.AgainstArmour
+                : 1;
+            return weapon.Damage * modifier * Role.Skill(weapon.Weapon) * Squad.Equipment.Multiplier(weapon);
+        }
         private UnitPathQuery _attackQuery;
         private LayerMask _targetMask;
         private const float AttackPositionSampleRadius = 4f;
@@ -68,6 +91,7 @@ namespace Strategy.Units
         private static void ResetStaticState()
         {
             All.Clear();
+            _scan = new Collider[64];
         }
 
         protected virtual void Awake()
@@ -113,7 +137,7 @@ namespace Strategy.Units
             if (_loadout != null) _loadout.Changed += StopAttack;
 
             EventManager.OnUnitMoveCommand += OnMoveCommand;
-            GameTickRunner.Register(this, 0.25f);
+            GameTickRunner.Register(this, 0.25f, _loadout ? All.Count % 3 * .08f : 0);
             SetupTargetMask();
         }
 
@@ -133,7 +157,14 @@ namespace Strategy.Units
         public void Tick(GameTickContext context)
         {
             if (IsDead) return;
+            if (Squad?.Leader == this) Squad.Tick(context.SimulationTime);
             if (_loadout != null) _loadout.CheckPickup();
+            if (Squad != null && !Squad.CanFire(this))
+            {
+                StopAttack();
+                _aimTarget = null;
+                return;
+            }
             CheckEnemies();
         }
 
@@ -174,6 +205,13 @@ namespace Strategy.Units
                 Die();
         }
 
+        internal void Heal(float hp)
+        {
+            if (IsDead || hp <= 0 || CurrentHealth >= MaxHealth) return;
+            _health.SetCurrentHealth(CurrentHealth + hp, MaxHealth);
+            HealthChanged?.Invoke(this);
+        }
+
         public void SetCurrentHealthForLoad(float currentHealth)
         {
             if (_unitData == null)
@@ -192,6 +230,7 @@ namespace Strategy.Units
         /// </summary>
         private void Die()
         {
+            Squad?.Remove(this);
             EventManager.RaiseUnitDestroyed(gameObject);
             EventManager.RaiseUnitDeselected(gameObject);
             Destroy(gameObject);
@@ -245,9 +284,9 @@ namespace Strategy.Units
 
             if (hasManualTarget && distance > AttackRange)
             {
-                MoveToAttackRange(target);
+                if (Squad == null) MoveToAttackRange(target);
 
-                Transform opportunisticTarget = _unitData.OpportunisticTargeting
+                Transform opportunisticTarget = Squad?.Stance != SquadStance.HoldFire && _unitData.OpportunisticTargeting
                     ? FindAutoTarget()
                     : null;
 
@@ -296,7 +335,7 @@ namespace Strategy.Units
                 return;
             }
 
-            if (_agent != null && _agent.enabled)
+            if (Squad == null && _agent != null && _agent.enabled && _agent.isOnNavMesh)
                 _agent.ResetPath();
 
             if (!AimAtTarget(target))
@@ -346,22 +385,33 @@ namespace Strategy.Units
                    _agent.remainingDistance <= _agent.stoppingDistance + 0.2f;
         }
 
-        /// <summary>
-        /// Використовує Physics.OverlapSphere для пошуку найближчого ворога в межах AttackRange за правильною маскою шару.
-        /// </summary>
+        private static Collider[] _scan = new Collider[64];
+#if UNITY_EDITOR
+        internal static long TargetQueries;
+#endif
         private Transform FindAutoTarget()
         {
-            Collider[] hits = Physics.OverlapSphere(
-                transform.position,
-                AttackRange,
-                _targetMask,
-                QueryTriggerInteraction.Collide);
+            int count;
+            // Спільний буфер використовується послідовно в основному потоці. При переповненні
+            // повторюємо запит, щоб порядок колайдерів не приховав пріоритетну ціль.
+            while (true)
+            {
+#if UNITY_EDITOR
+                TargetQueries++;
+#endif
+                count = Physics.OverlapSphereNonAlloc(transform.position, AttackRange, _scan, _targetMask,
+                    QueryTriggerInteraction.Collide);
+                if (count < _scan.Length) break;
+                Array.Resize(ref _scan, _scan.Length * 2);
+            }
 
             Transform closestTarget = null;
             float closestDistanceSqr = float.MaxValue;
 
-            foreach (Collider hit in hits)
+            for (int i = 0; i < count; i++)
             {
+                Collider hit = _scan[i];
+                _scan[i] = null;
                 Transform target = hit.transform;
 
                 if (!IsTargetValid(target))
@@ -369,6 +419,9 @@ namespace Strategy.Units
 
                 float distanceSqr = (ContactPoint(target) - transform.position).sqrMagnitude;
 
+                if (Role && distanceSqr > AttackRange * AttackRange) continue;
+                if (Role && target.GetComponentInParent<UnitCombat>() is { } candidate && candidate.UnitData)
+                    distanceSqr /= Mathf.Max(.1f, candidate.UnitData.IsInfantry ? Role.InfantryPriority : Role.ArmourPriority);
                 if (distanceSqr >= closestDistanceSqr)
                     continue;
 
@@ -498,7 +551,7 @@ namespace Strategy.Units
                 yield return new WaitForSeconds(weapon.ImpactDelay);
                 if (WeaponData == weapon && !IsDead && IsTargetValid(target) &&
                     (ContactPoint(target) - transform.position).sqrMagnitude <= AttackRange * AttackRange)
-                    target.GetComponentInParent<IDamageable>().TakeDamage(weapon.Damage);
+                    target.GetComponentInParent<IDamageable>().TakeDamage(DamageTo(weapon, target));
                 yield break;
             }
 
@@ -516,7 +569,7 @@ namespace Strategy.Units
                 yield break;
             }
 
-            bulletController.Initialize(weapon.Damage, weapon.Speed, target, gameObject, weapon.ArmourMultiplier);
+            bulletController.Initialize(DamageTo(weapon, target), weapon.Speed, target, gameObject, weapon.ArmourMultiplier);
             AttackStarted?.Invoke(weapon);
             _shotEffects?.PlayShotEffect();
         }

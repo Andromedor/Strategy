@@ -13,9 +13,7 @@ MonoBehaviour:
   m_Name: Barracks Production Config
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.ProductionConfig
   _items:
-  - {fileID: 11400000, guid: fe2c12658ef9bfe40a7b58f723296018, type: 2}
-  - {fileID: 11400000, guid: 6d86a6814719d8c40b77184fec04af52, type: 2}
-  - {fileID: 11400000, guid: ff528f30919db5542a2db74ffe7016e5, type: 2}
-  - {fileID: 11400000, guid: 3391883f64a1fe746a9acba084ffe9a2, type: 2}
-  - {fileID: 11400000, guid: 3d5116a75d31a18438d22618ccf1a7c9, type: 2}
-  - {fileID: 11400000, guid: a99a41abd5a08fc44904787a9bc94a61, type: 2}
+  - {fileID: 11400000, guid: db02ea59de126d944bd904dc1f9c7862, type: 2}
+  - {fileID: 11400000, guid: fa5af065abb2aee42a693f761dc30d9f, type: 2}
+  - {fileID: 11400000, guid: 2e740af580145c74f91fe4cac90fc18d, type: 2}
+  - {fileID: 11400000, guid: d1f44a92cc2af5746a11dd3ba2f4ae3f, type: 2}

@@ -34,8 +34,24 @@ namespace Strategy.UI
         private float _nextRefreshTime;
         private bool _unitsChanged;
 
+        private SquadPanelUI _orders;
+
+        private void Awake()
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+            if (canvas && registry && registry.SquadPanel)
+                _orders = Instantiate(registry.SquadPanel, canvas.rootCanvas.transform, false);
+        }
+
+        private void OnDestroy()
+        {
+            if (_orders) Destroy(_orders.gameObject);
+        }
+
         private void OnEnable()
         {
+            EventManager.OnSelectionChanged += OnSupportSelected;
             EventManager.OnUnitSelected += OnUnitSelected;
             EventManager.OnUnitDeselected += OnUnitDeselected;
             EventManager.OnFactorySelected += OnFactorySelected;
@@ -48,6 +64,7 @@ namespace Strategy.UI
 
         private void OnDisable()
         {
+            EventManager.OnSelectionChanged -= OnSupportSelected;
             EventManager.OnUnitSelected -= OnUnitSelected;
             EventManager.OnUnitDeselected -= OnUnitDeselected;
             EventManager.OnFactorySelected -= OnFactorySelected;
@@ -95,6 +112,14 @@ namespace Strategy.UI
         }
 
         /// <summary>Перемикає відображення на інформацію про завод, очищуючи будь-який вибір юнітів.</summary>
+        private void OnSupportSelected(IReadOnlyList<GameObject> selection)
+        {
+            if (selection.Count != 1 || !selection[0] || !selection[0].TryGetComponent(out SupportCenter center)) return;
+            ClearUnits();
+            _selectedObject = center;
+            RefreshObject();
+        }
+
         private void OnFactorySelected(BuildingProduction factory)
         {
             ClearUnits();
@@ -183,6 +208,24 @@ namespace Strategy.UI
             TeamComponent team = unit.GetComponent<TeamComponent>();
 
             SetInfoTextVisible(true);
+            if (combat && combat.Squad != null)
+            {
+                var squad = combat.Squad;
+                float health = 0, max = 0;
+                var arms = new int[5];
+                foreach (var m in squad.Members)
+                {
+                    if (!m) continue;
+                    health += m.CurrentHealth;
+                    max += m.MaxHealth;
+                    if (m.WeaponData) arms[(int)m.WeaponData.Weapon]++;
+                }
+                SetText(squad.Data.Title, $"{squad.Count}/{squad.Capacity}   HP {health:0}/{max:0}",
+                    $"Вакансії {squad.Capacity - squad.Count}    Карабіни {arms[0]}    Снайперські {arms[1]}\nПТ {arms[2]}    Ближній бій {arms[3]+arms[4]}    Без зброї {squad.Count-arms[0]-arms[1]-arms[2]-arms[3]-arms[4]}");
+                SetCompactRows(null);
+                SetUnitCards(null);
+                return;
+            }
             SetText(
                 ResolveUnitDisplayName(data, unit),
                 FormatOwner(team, "unit"),
@@ -204,6 +247,18 @@ namespace Strategy.UI
         /// </summary>
         private void RefreshObject()
         {
+            if (_selectedObject is SupportCenter support && support)
+            {
+                SetInfoTextVisible(true);
+                string description = support.Medical ? "Лікує живих бійців на базі. Поповнення замовляйте в загоні." :
+                    "Дослідження діють на всі загони команди.";
+                SetText(support.GetComponent<BuildingGridOccupancy>().BuildingData.BuildingName,
+                    FormatOwner(support.GetComponent<TeamComponent>(), "центр"),
+                    $"{FormatHealth(support.GetComponent<BuildingHealth>())}\n{description}");
+                SetCompactRows(null);
+                SetUnitCards(null);
+                return;
+            }
             if (_selectedObject is BuildingProduction factory)
             {
                 SetInfoTextVisible(true);
@@ -341,6 +396,12 @@ namespace Strategy.UI
                 UnitCombat combat = unit.GetComponent<UnitCombat>();
                 UnitData data = combat != null ? combat.UnitData : null;
                 string fallbackName = data == null ? GetDisplayName(unit.name) : null;
+                var icon = data ? data.SelectionIcon : null;
+                if (combat && combat.Squad != null)
+                {
+                    fallbackName = combat.Squad.Data.Title;
+                    data = null;
+                }
                 int groupIndex = FindGroupIndex(data, fallbackName);
 
                 if (groupIndex >= 0)
@@ -353,7 +414,7 @@ namespace Strategy.UI
                 _unitGroups.Add(new SelectionUnitGroup(
                     data,
                     displayName,
-                    data != null ? data.SelectionIcon : null,
+                    icon,
                     ResolveFallbackText(data, displayName),
                     1));
             }

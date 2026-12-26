@@ -117,14 +117,18 @@ namespace Strategy.Menu
         private bool _hasManualMapSelection;
         private MatchLaunchConfig _pendingOnlineHostConfig;
         private string _createdLobbyCode;
+        private GameObject _customResourcesLabel;
 
         private void Awake()
         {
             EnsureEditableOptions();
+            if (_customResourcesInput != null)
+                _customResourcesLabel = _customResourcesInput.transform.parent?.Find("CustomResourcesInputLabel")?.gameObject;
             BindButtons();
             PopulateModeOptions();
             PopulateDifficultyOptions();
             PopulateResourceOptions();
+            OnResourcePresetChanged(_resourcesDropdown != null ? _resourcesDropdown.value : -1);
             PopulateSlotOptions();
             PopulateResolutions();
             ShowPanel(_mainPanel);
@@ -178,6 +182,8 @@ namespace Strategy.Menu
                 _localSpawnDropdown.onValueChanged.AddListener(_ => RefreshSlotSummary());
             if (_difficultyDropdown != null)
                 _difficultyDropdown.onValueChanged.AddListener(_ => RefreshSlotRows());
+            if (_resourcesDropdown != null)
+                _resourcesDropdown.onValueChanged.AddListener(OnResourcePresetChanged);
 
             for (int i = 0; i < _mapButtons.Count; i++)
             {
@@ -214,6 +220,8 @@ namespace Strategy.Menu
             Remove(_backFromLoadButton);
             Remove(_applyResolutionButton);
             Remove(_backFromSettingsButton);
+            if (_resourcesDropdown != null)
+                _resourcesDropdown.onValueChanged.RemoveListener(OnResourcePresetChanged);
 
             for (int i = 0; i < _mapButtons.Count; i++)
                 Remove(_mapButtons[i]);
@@ -279,8 +287,18 @@ namespace Strategy.Menu
             for (int i = 0; i < _startingResourcePresets.Count; i++)
                 options.Add(Mathf.Max(0, _startingResourcePresets[i]).ToString());
             if (_allowCustomStartingResources)
-                options.Add("Custom");
+                options.Add("Власна сума");
             _resourcesDropdown.AddOptions(options);
+        }
+
+        private bool IsCustomResourceOption(int index) =>
+            _allowCustomStartingResources && index == _startingResourcePresets.Count;
+
+        private void OnResourcePresetChanged(int index)
+        {
+            bool showCustom = IsCustomResourceOption(index);
+            SetActive(_customResourcesLabel, showCustom);
+            SetActive(_customResourcesInput != null ? _customResourcesInput.gameObject : null, showCustom);
         }
 
         private void PopulateSlotOptions()
@@ -808,7 +826,7 @@ namespace Strategy.Menu
                 if (_startingResourcePresets != null && index >= 0 && index < _startingResourcePresets.Count)
                     return Mathf.Max(0, _startingResourcePresets[index]);
 
-                if (_allowCustomStartingResources)
+                if (IsCustomResourceOption(index))
                 {
                     return _customResourcesInput != null && int.TryParse(_customResourcesInput.text, out int custom)
                         ? Mathf.Max(0, custom)

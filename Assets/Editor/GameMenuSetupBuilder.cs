@@ -330,7 +330,7 @@ public static class GameMenuSetupBuilder
 
         GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.26f, 0.68f, 0.66f);
         GameObject settingsWindow = CreateWindowPanel(settingsPanel.transform, "SettingsWindow", 0f, 0f, 1f, 1f);
-        AddVerticalLayout(settingsWindow, 28, 28, 16);
+        AddVerticalLayout(settingsWindow, 28, 28, 16, true);
         CreateSectionHeader(settingsWindow.transform, "НАЛАШТУВАННЯ");
         TMP_Dropdown resolution = CreateLabeledDropdown(settingsWindow.transform, "ResolutionDropdown", "Роздільна здатність");
         Button applyResolution = CreateButton(settingsWindow.transform, "ApplyResolutionButton", "ЗАСТОСУВАТИ");
@@ -551,7 +551,7 @@ public static class GameMenuSetupBuilder
 
         GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.26f, 0.68f, 0.66f);
         GameObject settingsWindow = CreateWindowPanel(settingsPanel.transform, "SettingsWindow", 0f, 0f, 1f, 1f);
-        AddVerticalLayout(settingsWindow, 28, 28, 16);
+        AddVerticalLayout(settingsWindow, 28, 28, 16, true);
         CreateSectionHeader(settingsWindow.transform, "НАЛАШТУВАННЯ");
         TMP_Dropdown resolution = CreateLabeledDropdown(settingsWindow.transform, "ResolutionDropdown", "Роздільна здатність");
         Button applyResolution = CreateButton(settingsWindow.transform, "ApplyResolutionButton", "ЗАСТОСУВАТИ");
@@ -632,7 +632,7 @@ public static class GameMenuSetupBuilder
     {
         EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
 
-        TMP_InputField[] inputs = Object.FindObjectsByType<TMP_InputField>(FindObjectsInactive.Include);
+        TMP_InputField[] inputs = SceneObjectQuery.FindAll<TMP_InputField>(FindObjectsInactive.Include);
         for (int i = 0; i < inputs.Length; i++)
         {
             TMP_InputField input = inputs[i];
@@ -743,7 +743,7 @@ public static class GameMenuSetupBuilder
     private static void ValidateNoPrototypeCleanupTargets<T>(string scenePath, List<string> issues)
         where T : Component
     {
-        T[] components = Object.FindObjectsByType<T>(FindObjectsInactive.Include);
+        T[] components = SceneObjectQuery.FindAll<T>(FindObjectsInactive.Include);
         for (int i = 0; i < components.Length; i++)
         {
             GameObject target = ResolvePrototypeCleanupRoot(components[i]);
@@ -908,7 +908,7 @@ public static class GameMenuSetupBuilder
 
     private static void ConfigurePrototypeStartPoints(int activeSpawns, IReadOnlyList<int> enabledPlayerCounts)
     {
-        PlayerStartPoint[] points = Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include);
+        PlayerStartPoint[] points = SceneObjectQuery.FindAll<PlayerStartPoint>(FindObjectsInactive.Include);
         System.Array.Sort(points, (first, second) => first.SlotIndex.CompareTo(second.SlotIndex));
 
         for (int i = 0; i < points.Length; i++)
@@ -958,7 +958,7 @@ public static class GameMenuSetupBuilder
     private static void CollectPrototypeCleanupTargets<T>(HashSet<GameObject> targets)
         where T : Component
     {
-        T[] components = Object.FindObjectsByType<T>(FindObjectsInactive.Include);
+        T[] components = SceneObjectQuery.FindAll<T>(FindObjectsInactive.Include);
         for (int i = 0; i < components.Length; i++)
         {
             GameObject target = ResolvePrototypeCleanupRoot(components[i]);
@@ -990,7 +990,7 @@ public static class GameMenuSetupBuilder
 
     private static void RebuildSceneNavMesh()
     {
-        NavMeshSurface[] surfaces = Object.FindObjectsByType<NavMeshSurface>(FindObjectsInactive.Include);
+        NavMeshSurface[] surfaces = SceneObjectQuery.FindAll<NavMeshSurface>(FindObjectsInactive.Include);
         for (int i = 0; i < surfaces.Length; i++)
             surfaces[i].BuildNavMesh();
     }
@@ -1028,7 +1028,7 @@ public static class GameMenuSetupBuilder
             Object.DestroyImmediate(existing.gameObject);
 
         GameObject panel = CreateVerticalPanel(canvas, "AiDebugPanel", 190f, 252f);
-        AddVerticalLayout(panel, 10, 10, 6);
+        AddVerticalLayout(panel, 10, 10, 6, true);
         RectTransform rect = panel.GetComponent<RectTransform>();
         rect.anchorMin = new Vector2(1f, 1f);
         rect.anchorMax = new Vector2(1f, 1f);

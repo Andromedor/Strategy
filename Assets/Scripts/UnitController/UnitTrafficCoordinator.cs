@@ -31,8 +31,10 @@ namespace Strategy.Units
         [SerializeField, Range(0, 99)] private int _yieldAvoidancePriority = 75;
 
         private NavMeshAgent _agent;
+        private UnitPathQuery _yieldQuery;
         private UnitSpawnActivator _spawnActivator;
         private TeamComponent _team;
+        private UnitCombat _combat;
         private float _nextTrafficCheckTime;
         private float _holdUntilTime;
         private float _yieldUntilTime;
@@ -147,6 +149,9 @@ namespace Strategy.Units
             _nextTrafficCheckTime = Time.time + _trafficCheckInterval;
             UpdateAvoidancePriority();
 
+            // Бійці обходять сусідів через локальне уникнення NavMesh. Перевірка всього
+            // коридору техніки для кожного бійця змушувала стрій розступатися перед собою.
+            if (_combat && _combat.Squad != null) return;
             if (!IsMovingWithOwnPath())
                 return;
 
@@ -178,6 +183,7 @@ namespace Strategy.Units
 
             if (_team == null)
                 _team = GetComponent<TeamComponent>();
+            if (_combat == null) _combat = GetComponent<UnitCombat>();
         }
 
         private void OnUnitMoveCommand(GameObject unit, Vector3 destination)
@@ -193,6 +199,7 @@ namespace Strategy.Units
 
         private bool IsRelevantBlockerFor(GameObject requester)
         {
+            if (_combat && _combat.Squad?.Order == SquadOrder.Capture) return false;
             if (!_enableTrafficYield || requester == null || requester == gameObject || !isActiveAndEnabled)
                 return false;
 
@@ -303,11 +310,7 @@ namespace Strategy.Units
                 {
                     Vector3 candidate = transform.position + directions[i] * distance;
 
-                    if (!NavMesh.SamplePosition(
-                            candidate,
-                            out NavMeshHit hit,
-                            _yieldSampleRadius,
-                            _agent.areaMask))
+                    if (!UnitPathQuery.Sample(_agent, candidate, _yieldSampleRadius, out NavMeshHit hit))
                     {
                         continue;
                     }
@@ -318,8 +321,8 @@ namespace Strategy.Units
                     if (IsYieldDestinationOccupied(hit.position, ownRadius))
                         continue;
 
-                    NavMeshPath path = new NavMeshPath();
-                    if (!_agent.CalculatePath(hit.position, path) || path.status != NavMeshPathStatus.PathComplete)
+                    _yieldQuery ??= new UnitPathQuery();
+                    if (!_yieldQuery.TryResolve(_agent, hit.position, out _, requireComplete: true))
                         continue;
 
                     destination = hit.position;

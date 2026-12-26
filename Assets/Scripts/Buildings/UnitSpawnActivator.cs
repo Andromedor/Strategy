@@ -305,11 +305,7 @@ namespace Strategy.Buildings
         /// <summary>Обгортає NavMesh.SamplePosition, використовуючи areaMask агента та мінімально затиснутий радіус.</summary>
         private bool TrySampleNavMesh(Vector3 position, float radius, out NavMeshHit hit)
         {
-            return NavMesh.SamplePosition(
-                position,
-                out hit,
-                Mathf.Max(0.1f, radius),
-                _agent.areaMask);
+            return UnitPathQuery.Sample(_agent, position, Mathf.Max(0.1f, radius), out hit);
         }
 
         private void ApplyMoveAfterSpawn()
@@ -368,27 +364,7 @@ namespace Strategy.Buildings
                 destination = hit.position;
             }
 
-            NavMeshPath path = new NavMeshPath();
-
-            if (!_agent.CalculatePath(destination, path))
-                return false;
-
-            if (path.status == NavMeshPathStatus.PathComplete)
-                return true;
-
-            if (path.status != NavMeshPathStatus.PathPartial ||
-                path.corners == null ||
-                path.corners.Length < 2)
-                return false;
-
-            Vector3 reachablePoint = path.corners[path.corners.Length - 1];
-            float minMoveDistance = Mathf.Max(0.25f, _agent.stoppingDistance + 0.1f);
-
-            if ((reachablePoint - transform.position).sqrMagnitude <= minMoveDistance * minMoveDistance)
-                return false;
-
-            destination = reachablePoint;
-            return true;
+            return new UnitPathQuery().TryResolve(_agent, destination, out destination);
         }
 
         /// <summary>Вмикає або вимикає бойову логіку, не чіпаючи виділення під час виїзду з заводу.</summary>

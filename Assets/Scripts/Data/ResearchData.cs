@@ -34,6 +34,7 @@ namespace Strategy.Data
         public UnitData[] Arsenal;
         [Min(1)] public int RearmCost = 35;
         [Min(.1f)] public float HealingPerSecond = 4;
+        [Range(0.1f, 1f)] public float ReplacementCostMultiplier = 0.75f;
 
         public ResearchProject Project(Technology tech) => tech switch
         {

@@ -1,0 +1,341 @@
+using System;
+using Strategy.Core;
+using Strategy.Buildings;
+using Strategy.Data;
+using UnityEngine;
+
+namespace Strategy.Units
+{
+    public enum SquadOrder { Idle, Move, Attack, AttackMove, Hold, Capture, Retreat, Reinforce }
+    public enum SquadStance { Aggressive, HoldPosition, HoldFire }
+
+    public sealed class SquadController
+    {
+        private readonly SquadFormation _formation;
+        private readonly UnitPathQuery _path = new();
+        private Vector3 _lastTarget;
+        private float _nextCheck;
+        private bool _regroup, _engaged;
+        public string Id { get; internal set; } = Guid.NewGuid().ToString("N");
+        public SquadData Data { get; }
+        public TeamType Team { get; }
+        public UnitCombat[] Members { get; }
+        private readonly bool[] _populatedSlots;
+        public UnitCombat Leader { get; private set; }
+        public SquadOrder Order { get; private set; }
+        public SquadStance Stance { get; private set; }
+        public Vector3 Goal { get; private set; }
+        public Transform Target { get; private set; }
+        public int Count { get; private set; }
+        public TeamResearchState Research => ResourceManager.Instance ? ResourceManager.Instance.Research(Team) : null;
+        public int Capacity => Data.Capacity(Research?.Level ?? 0);
+        public SquadEquipment Equipment { get; }
+        public ReinforcementService Recovery { get; }
+        private ConstructionCenter _home;
+        private float _retreatCheck;
+        private Vector3 _retreatProgress;
+        public OutpostCaptureZone Zone { get; private set; }
+        public UnitCombat Carrier { get; private set; }
+        public bool Locked => Order == SquadOrder.Retreat;
+
+        private SquadController(SquadData data, TeamType team)
+        {
+            Data = data;
+            Team = team;
+            Members = new UnitCombat[data.Slots.Length];
+            _populatedSlots = new bool[data.Slots.Length];
+            _formation = new SquadFormation(this);
+            Equipment = new SquadEquipment(this);
+            Recovery = new ReinforcementService(this);
+        }
+
+        public static SquadController Form(SquadData data, UnitCombat[] members)
+        {
+            if (members == null) return null;
+            var first = Array.Find(members, m => m != null);
+            if (!first || !data || !data.Valid || members.Length > data.Slots.Length) return null;
+            for (int i = 0; i < members.Length; i++)
+            {
+                var unit = members[i];
+                if (!unit) continue;
+                if (unit.IsDead || !unit.Loadout || unit.Team != first.Team || unit.Squad != null ||
+                    Array.IndexOf(members, unit) != i) return null;
+            }
+            var squad = new SquadController(data, first.Team);
+            for (int i = 0; i < members.Length; i++)
+                if (members[i] != null) squad.Attach(i, members[i]);
+            squad.Goal = first.transform.position;
+            return squad;
+        }
+
+        internal static void FromLegacy(UnitCombat unit, GameAssetRegistry registry)
+        {
+            var data = registry.FindSquad(unit.UnitData, out int slot);
+            if (!data) return;
+            var roster = new UnitCombat[data.Slots.Length];
+            roster[slot] = unit;
+            Form(data, roster)?.RestoreLeader(slot);
+        }
+
+        // Знижка стосується лише місця, на якому вже був боєць.
+        internal bool HasPopulatedSlot(int index) =>
+            index >= 0 && index < _populatedSlots.Length && _populatedSlots[index];
+
+        internal bool[] CopyPopulatedSlots() => (bool[])_populatedSlots.Clone();
+
+        internal void RestorePopulatedSlots(bool[] saved)
+        {
+            for (int i = 0; i < _populatedSlots.Length; i++)
+            {
+                // У старих сейвах відомі лише стартові та фактично живі бійці.
+                bool previous = saved == null || saved.Length == 0 ? i < Data.Initial : i < saved.Length && saved[i];
+                _populatedSlots[i] |= previous;
+            }
+        }
+
+        internal void RestoreLeader(int index)
+        {
+            if (index >= 0 && index < Members.Length && Members[index]) Leader = Members[index];
+            _regroup = false;
+        }
+
+        internal void Attach(int index, UnitCombat unit)
+        {
+            if (Members[index] || unit.IsDead || unit.Squad != null || unit.Team != Team) return;
+            Members[index] = unit;
+            _populatedSlots[index] = true;
+            unit.Squad = this;
+            unit.Role = Data.Slots[index];
+            unit.SlotDestination = unit.transform.position;
+            if (!Leader) Leader = unit;
+            else if (Leader.TryGetComponent(out UnitSelectionState selection) && selection.IsSelected &&
+                unit.TryGetComponent(out UnitSelectionState state)) state.JoinSelection();
+            Count++;
+            _regroup = true;
+        }
+
+        internal void Remove(UnitCombat unit)
+        {
+            int index = Array.IndexOf(Members, unit);
+            if (index < 0) return;
+            Members[index] = null;
+            Count--;
+            if (Carrier == unit) Carrier = null;
+            if (Count == 0 && Zone) Zone.Leave(this);
+            if (Leader == unit) Leader = Array.Find(Members, m => m != null);
+            _regroup = true;
+        }
+
+        public static GameObject Root(GameObject unit)
+        {
+            if (unit && unit.TryGetComponent(out UnitCombat combat) && combat.Squad != null)
+                return combat.Squad.Leader ? combat.Squad.Leader.gameObject : null;
+            return unit;
+        }
+
+        public bool Move(Vector3 position, bool attackMove)
+        {
+            if (Locked || !Leader || !Leader.Navigation || !Leader.Navigation.isOnNavMesh ||
+                !UnitPathQuery.Sample(Leader.Navigation, position, 6, out var hit) ||
+                !_path.TryResolve(Leader.Navigation, hit.position, out var goal)) return false;
+            Begin(attackMove ? SquadOrder.AttackMove : SquadOrder.Move, goal);
+            var item = InfantryWeapon.Nearest(Goal, 1.25f);
+            UnitCombat receiver = null;
+            if (item)
+            {
+                foreach (var member in Members)
+                {
+                    if (!member || member.Loadout.Staggered || !Equipment.Compatible(member, item.Profile)) continue;
+                    if (!receiver || !member.WeaponData) receiver = member;
+                    if (!member.WeaponData) break;
+                }
+            }
+            _formation.Arrange(Goal, receiver);
+            EventManager.RaiseUnitMoveCommand(Leader.gameObject, Goal);
+            if (receiver && receiver != Leader)
+            {
+                Leader.Loadout.CancelPickup();
+                receiver.Loadout.RequestPickup(item);
+            }
+            return true;
+        }
+
+        public bool Attack(Transform target)
+        {
+            if (Locked || !Leader || !target) return false;
+            if (Order == SquadOrder.Attack && Target == target) return true;
+            Begin(SquadOrder.Attack, target.position);
+            Target = target;
+            Approach();
+            return true;
+        }
+
+        private void Approach()
+        {
+            _lastTarget = Target.position;
+            Vector3 point = _lastTarget;
+            var collider = Target.GetComponentInParent<Collider>();
+            if (collider) point = collider.ClosestPoint(Leader.transform.position);
+            float range = float.MaxValue;
+            foreach (var m in Members)
+                if (m && m.WeaponData) range = Mathf.Min(range, m.AttackRange);
+            if (range == float.MaxValue) range = 1;
+            Vector3 direction = Leader.transform.position - point;
+            direction.y = 0;
+            Goal = point + direction.normalized * Mathf.Min(direction.magnitude, range * .72f);
+            _formation.Arrange(Goal);
+            foreach (var m in Members) if (m) m.SetManualAttackTarget(Target);
+        }
+
+        internal void YieldFlag()
+        {
+            Carrier = null;
+            _regroup = true;
+        }
+
+        public bool Capture(OutpostCaptureZone zone, UnitCombat preferred = null)
+        {
+            if (Locked || !Leader || !zone || !zone.CanTake(Team) ||
+                !Leader.Navigation || !Leader.Navigation.isOnNavMesh) return false;
+            if (zone == Zone) return true;
+            Begin(SquadOrder.Capture, zone.Flag);
+            Zone = zone;
+            zone.Join(this);
+            Carrier = _formation.Defend(zone, preferred);
+            if (zone.IsPrimary(this) && !Carrier)
+            {
+                Hold();
+                return false;
+            }
+            return true;
+        }
+
+        internal void RestoreOrder(SquadOrder order, Vector3 goal)
+        {
+            Order = order;
+            Goal = goal;
+        }
+
+        public bool Retreat()
+        {
+            if (!Leader || SupportCenter.Home(this)) return false;
+            _home = Recovery.Destination(out var goal);
+            if (!_home) return false;
+            Begin(SquadOrder.Retreat, goal);
+            _retreatCheck = 0;
+            _formation.Arrange(goal);
+            return true;
+        }
+
+        private void CheckRetreat(float now)
+        {
+            if (SupportCenter.Home(this))
+            {
+                Begin(SquadOrder.Idle, Leader.transform.position);
+                return;
+            }
+            if (!SupportCenter.IsBase(_home, Team))
+            {
+                if (!Retreat()) Begin(SquadOrder.Idle, Leader.transform.position);
+                return;
+            }
+            if (_retreatCheck > now) return;
+            var farthest = Leader;
+            foreach (var m in Members)
+                if (m && (m.transform.position - Goal).sqrMagnitude > (farthest.transform.position - Goal).sqrMagnitude)
+                    farthest = m;
+            if (_retreatCheck > 0 && (farthest.transform.position - _retreatProgress).sqrMagnitude < .25f)
+                Begin(SquadOrder.Idle, Leader.transform.position);
+            _retreatCheck = now + 5;
+            _retreatProgress = farthest.transform.position;
+        }
+
+        public bool Hold()
+        {
+            if (Locked || !Leader) return false;
+            Begin(SquadOrder.Hold, Leader.transform.position);
+            return true;
+        }
+
+        public void SetStance(SquadStance stance)
+        {
+            Stance = stance;
+            if (stance == SquadStance.HoldPosition && !Zone) Hold();
+            if (stance == SquadStance.HoldFire && Order != SquadOrder.Attack)
+                foreach (var m in Members) if (m) m.ClearSquadTarget();
+        }
+
+        private void Begin(SquadOrder order, Vector3 goal)
+        {
+            if (Zone) Zone.Leave(this);
+            Zone = null;
+            Carrier = null;
+            Order = order;
+            Goal = goal;
+            Target = null;
+            _regroup = _engaged = false;
+            _formation.Face(goal);
+            foreach (var unit in Members)
+            {
+                if (!unit) continue;
+                unit.ClearSquadTarget();
+                unit.SlotDestination = unit.transform.position;
+                if (unit.Navigation && unit.Navigation.isOnNavMesh) unit.Navigation.ResetPath();
+            }
+        }
+
+        internal bool CanFire(UnitCombat member) => !Locked && member != Carrier &&
+            (Stance != SquadStance.HoldFire || Order == SquadOrder.Attack);
+
+        internal void Tick(float now)
+        {
+            if (now < _nextCheck && !_regroup) return;
+            _nextCheck = now + .5f;
+            if (Locked) CheckRetreat(now);
+            if (Recovery.Tick(now)) Order = SquadOrder.Reinforce;
+            else if (Order == SquadOrder.Reinforce) Order = SquadOrder.Idle;
+            if (Order == SquadOrder.Capture)
+            {
+                if (!Zone || !Zone.CanTake(Team)) { Hold(); return; }
+                if (_regroup || (!Carrier && Zone.IsPrimary(this)))
+                    Carrier = _formation.Defend(Zone, Carrier);
+                _regroup = false;
+                _formation.Maintain();
+                return;
+            }
+            if (Order == SquadOrder.Attack)
+            {
+                if (!Target || !Target.gameObject.activeInHierarchy ||
+                    Target.GetComponentInParent<ITeam>() is not { } other || !TeamRelations.AreHostile(Team, other.Team))
+                    Begin(SquadOrder.Idle, Leader.transform.position);
+                else if (_regroup || (Target.position - _lastTarget).sqrMagnitude > 2.25f) Approach();
+            }
+            else if (Order == SquadOrder.AttackMove)
+            {
+                bool stop = Stance == SquadStance.Aggressive && Array.Exists(Members, m => m && m.IsAiming);
+                if (stop && !_engaged)
+                {
+                    foreach (var m in Members)
+                        if (m && m.Navigation && m.Navigation.isOnNavMesh) m.Navigation.ResetPath();
+                }
+                if (!stop && _engaged) _regroup = true;
+                _engaged = stop;
+                if (stop) return;
+            }
+            if (_regroup && Order != SquadOrder.Attack)
+            {
+                if (Order == SquadOrder.Idle || Order == SquadOrder.Hold || Order == SquadOrder.Reinforce)
+                    Goal = Leader.transform.position;
+                _formation.Arrange(Goal);
+            }
+            _regroup = false;
+            _formation.Maintain();
+            if (Order == SquadOrder.Move || Order == SquadOrder.AttackMove)
+            {
+                foreach (var m in Members)
+                    if (m && (m.transform.position - m.SlotDestination).sqrMagnitude > 1.2f) return;
+                Order = SquadOrder.Idle;
+            }
+        }
+    }
+}

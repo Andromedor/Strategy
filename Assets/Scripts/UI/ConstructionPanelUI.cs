@@ -17,9 +17,9 @@ namespace Strategy.UI
     /// </summary>
     public class ConstructionPanelUI : MonoBehaviour
     {
-        private static readonly Vector2 ButtonSize = new Vector2(116f, 108f);
-        private static readonly Color ButtonFillColor = new Color(0.03f, 0.45f, 0.85f, 1f);
-        private static readonly Color DisabledFillColor = new Color(0.48f, 0.54f, 0.58f, 0.85f);
+        private static readonly Vector2 ButtonSize = RtsHudResponsiveLayout.CommandCardSize;
+        private static readonly Color ButtonFillColor = new Color(0.08f, 0.16f, 0.22f, 1f);
+        private static readonly Color DisabledFillColor = new Color(0.15f, 0.19f, 0.23f, 1f);
         private static readonly Color CostAffordableColor = Color.white;
         private static readonly Color CostUnaffordableColor = new Color(1f, 0.42f, 0.32f, 1f);
 
@@ -35,10 +35,22 @@ namespace Strategy.UI
         private readonly List<BuildingData> _buttonBuildings = new();
         private readonly List<TMP_Text> _costTexts = new();
 
+        private void Awake()
+        {
+            var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+            if (!registry || !_buildings.Contains(registry.GetBuilding("heavy_factory"))) return;
+            foreach (var id in new[] { "barracks", "ResearchCenter", "MedicalCenter" })
+            {
+                var data = registry.GetBuilding(id);
+                if (data && !_buildings.Contains(data)) _buildings.Add(data);
+            }
+        }
+
         private void OnEnable()
         {
             EventManager.OnConstructionCentersChanged += RefreshAvailability;
             ResourceManager.OnTeamResourceChanged += OnTeamResourceChanged;
+            ApplyGrid();
             if (_buttons.Count == 0)
                 BuildButtons();
             else
@@ -112,8 +124,8 @@ namespace Strategy.UI
             background.type = Image.Type.Simple;
 
             Outline outline = buttonObject.AddComponent<Outline>();
-            outline.effectColor = new Color(1f, 1f, 1f, 0.88f);
-            outline.effectDistance = new Vector2(2f, -2f);
+            outline.effectColor = new Color(0.35f, 0.55f, 0.66f, 0.75f);
+            outline.effectDistance = new Vector2(1f, -1f);
 
             Button button = buttonObject.GetComponent<Button>();
             button.targetGraphic = background;
@@ -126,17 +138,14 @@ namespace Strategy.UI
             button.colors = colors;
             button.onClick.AddListener(() => StartPlacement(building));
 
-            CreateText(buttonObject.transform, "Action", "Build", 13f, FontStyles.Bold,
-                TextAlignmentOptions.Center, new Vector2(0f, -6f), new Vector2(96f, 18f), true);
-
             if (!CreateIcon(buttonObject.transform, building.Icon))
             {
                 CreateText(buttonObject.transform, "FallbackIcon", "BUILD", 20f, FontStyles.Bold,
-                    TextAlignmentOptions.Center, new Vector2(0f, -26f), new Vector2(82f, 32f), true);
+                    TextAlignmentOptions.Center, new Vector2(0f, -8f), new Vector2(82f, 34f), true);
             }
 
             CreateText(buttonObject.transform, "Name", GetDisplayName(building), 16f, FontStyles.Bold,
-                TextAlignmentOptions.Center, new Vector2(0f, -60f), new Vector2(106f, 30f), true);
+                TextAlignmentOptions.Center, new Vector2(0f, -44f), new Vector2(106f, 34f), true);
             costText = CreateText(buttonObject.transform, "Cost", "$" + Mathf.Max(0, building.EconomyCost), 14f, FontStyles.Normal,
                 TextAlignmentOptions.Left, new Vector2(9f, 8f), new Vector2(48f, 21f), false);
             CreateText(buttonObject.transform, "Time", FormatSeconds(building.BuildTime), 14f, FontStyles.Normal,
@@ -163,7 +172,7 @@ namespace Strategy.UI
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -26f);
+            rect.anchoredPosition = new Vector2(0f, -8f);
             rect.sizeDelta = new Vector2(54f, 34f);
 
             Image image = iconObject.GetComponent<Image>();
@@ -310,23 +319,16 @@ namespace Strategy.UI
         /// <summary>Налаштовує GridLayoutGroup та ContentSizeFitter для 3-колонкового макету з автоматичною висотою.</summary>
         private void ApplyGrid()
         {
-            GridLayoutGroup grid = _contentRoot.GetComponent<GridLayoutGroup>();
-
-            if (grid == null)
-                return;
-
-            grid.cellSize = ButtonSize;
-            grid.spacing = new Vector2(8f, 8f);
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 3;
-            grid.childAlignment = TextAnchor.UpperLeft;
-
-            ContentSizeFitter fitter = _contentRoot.GetComponent<ContentSizeFitter>();
-            if (fitter != null)
-                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            RtsHudResponsiveLayout.ConfigureCommandGrid(_contentRoot);
         }
 
         /// <summary>Примусово виконує негайний перерахунок макету для RectTransform кореневого контейнера.</summary>
+        private void OnRectTransformDimensionsChange()
+        {
+            if (isActiveAndEnabled)
+                RtsHudResponsiveLayout.RefreshCommandGridColumns(_contentRoot);
+        }
+
         private void RebuildGrid()
         {
             if (_contentRoot is RectTransform rect)

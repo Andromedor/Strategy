@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 using Strategy.Core;
 using Strategy.Buildings;
@@ -21,7 +22,75 @@ namespace Strategy.UI
         [SerializeField] private RectTransform _controlGroupBar;
         [SerializeField] private RectTransform _commandDeck;
 
+        private const float WidePadding = 12f;
+        private const float WideFrameExtra = 18f;
+        private const float MinimumCenterWidth = 692f;
+
         private Vector2 _lastSize;
+
+        internal static readonly Vector2 CommandCardSize = new Vector2(116f, 108f);
+
+        internal static void ConfigureCommandGrid(Transform contentRoot)
+        {
+            if (contentRoot is not RectTransform content || content.parent is not RectTransform viewport)
+                return;
+
+            GridLayoutGroup grid = content.GetComponent<GridLayoutGroup>();
+            if (grid == null)
+                return;
+
+            // Верхня прив'язка не дозволяє ContentSizeFitter розширювати сітку в бік вкладок.
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(0f, 0f);
+            grid.padding = new RectOffset(2, 2, 2, 2);
+            grid.cellSize = CommandCardSize;
+            grid.spacing = new Vector2(6f, 6f);
+            grid.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            grid.startAxis = GridLayoutGroup.Axis.Horizontal;
+            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            grid.childAlignment = TextAnchor.UpperLeft;
+            RefreshCommandGridColumns(content);
+
+            ContentSizeFitter fitter = content.GetComponent<ContentSizeFitter>();
+            if (fitter != null)
+            {
+                fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            }
+
+            // Сітки можуть містити більше карток, ніж вміщає панель: решта доступна прокручуванням.
+            if (viewport.GetComponent<RectMask2D>() == null)
+                viewport.gameObject.AddComponent<RectMask2D>();
+            ScrollRect scroll = viewport.GetComponent<ScrollRect>();
+            if (scroll == null)
+                scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content;
+            scroll.viewport = viewport;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.inertia = false;
+            scroll.scrollSensitivity = 24f;
+        }
+
+        internal static void RefreshCommandGridColumns(Transform contentRoot)
+        {
+            if (contentRoot is not RectTransform content || content.parent is not RectTransform viewport)
+                return;
+
+            GridLayoutGroup grid = content.GetComponent<GridLayoutGroup>();
+            if (grid == null || grid.constraint != GridLayoutGroup.Constraint.FixedColumnCount)
+                return;
+
+            float available = viewport.rect.width - grid.padding.horizontal;
+            int columns = Mathf.Max(1, Mathf.FloorToInt((available + grid.spacing.x) /
+                (grid.cellSize.x + grid.spacing.x)));
+            if (grid.constraintCount != columns)
+                grid.constraintCount = columns;
+        }
 
         private void Awake()
         {
@@ -62,25 +131,26 @@ namespace Strategy.UI
 
             _lastSize = size;
 
-            bool narrow = size.x < 760f || size.y > size.x * 1.15f;
+            float minimapWidth = Mathf.Clamp(size.x * 0.145f, 240f, 300f);
+            float commandWidth = Mathf.Clamp(size.x * 0.27f, 520f, 540f);
+            float centerWidth = size.x - minimapWidth - commandWidth - 2f * (WideFrameExtra + 2f * WidePadding);
+            bool narrow = centerWidth < MinimumCenterWidth || size.y > size.x * 1.15f;
 
             if (narrow)
                 ApplyNarrow(size);
             else
-                ApplyWide(size);
+                ApplyWide(size, minimapWidth, commandWidth);
         }
 
         /// <summary>
         /// Розміщує HUD для широкого/альбомного вікна перегляду: мінімапа ліворуч, командна панель праворуч,
         /// інформація про вибір по центру між ними, ресурси у верхньому правому куті.
         /// </summary>
-        private void ApplyWide(Vector2 size)
+        private void ApplyWide(Vector2 size, float minimapWidth, float commandWidth)
         {
-            float baseBottomHeight = Mathf.Clamp(size.y * 0.22f, 210f, 252f);
-            float minimapWidth = Mathf.Clamp(size.x * 0.145f, 240f, 300f);
-            float commandWidth = Mathf.Clamp(size.x * 0.235f, 390f, 450f);
-            float padding = 12f;
-            float frameExtra = 40f;
+            float baseBottomHeight = Mathf.Clamp(size.y * 0.22f, 216f, 252f);
+            float padding = WidePadding;
+            float frameExtra = WideFrameExtra;
             float framePadding = padding + frameExtra;
             float controlGroupHeight = 48f;
             float controlGroupGap = 8f;
@@ -114,12 +184,12 @@ namespace Strategy.UI
         /// </summary>
         private void ApplyNarrow(Vector2 size)
         {
-            float baseBottomHeight = Mathf.Clamp(size.y * 0.5f, 370f, 450f);
+            float baseBottomHeight = Mathf.Clamp(size.y * 0.5f, 400f, 450f);
             float minimapWidth = Mathf.Clamp(size.x * 0.34f, 128f, 164f);
             float minimapHeight = 108f;
             float commandHeight = Mathf.Clamp(baseBottomHeight * 0.5f, 172f, 220f);
             float padding = 10f;
-            float frameExtra = 34f;
+            float frameExtra = 14f;
             float framePadding = padding + frameExtra;
             float controlGroupHeight = 48f;
             float controlGroupGap = 8f;
@@ -127,7 +197,7 @@ namespace Strategy.UI
             float infoHeight = baseBottomHeight - commandHeight - padding * 2f - controlGroupHeight - controlGroupGap;
             if (infoHeight < minInfoHeight)
             {
-                commandHeight = Mathf.Max(150f, commandHeight - (minInfoHeight - infoHeight));
+                commandHeight = Mathf.Max(190f, commandHeight - (minInfoHeight - infoHeight));
                 infoHeight = minInfoHeight;
             }
             float bottomHeight = baseBottomHeight + frameExtra * 2f;
@@ -139,10 +209,12 @@ namespace Strategy.UI
                 _controlGroupBar,
                 minimapWidth + framePadding + padding,
                 framePadding,
+                framePadding,
                 controlGroupHeight);
             SetTopStretchInside(
                 _selectionInfoPanel,
                 minimapWidth + framePadding + padding,
+                framePadding,
                 framePadding + controlGroupHeight + controlGroupGap,
                 infoHeight);
             SetBottomStretchInside(_commandDeck, commandHeight, framePadding);
@@ -245,7 +317,7 @@ namespace Strategy.UI
         /// Розтягує RectTransform до верху батьківського об'єкта зі зміщенням <paramref name="left"/> пікселів
         /// ліворуч та симетричним обрізанням праворуч.
         /// </summary>
-        private static void SetTopStretchInside(RectTransform rect, float left, float padding, float height)
+        private static void SetTopStretchInside(RectTransform rect, float left, float right, float top, float height)
         {
             if (rect == null)
                 return;
@@ -253,8 +325,8 @@ namespace Strategy.UI
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(left * 0.5f, -padding);
-            rect.sizeDelta = new Vector2(-(left + padding), Mathf.Max(1f, height));
+            rect.anchoredPosition = new Vector2((left - right) * 0.5f, -top);
+            rect.sizeDelta = new Vector2(-(left + right), Mathf.Max(1f, height));
         }
 
         /// <summary>Розтягує RectTransform на повну ширину знизу батьківського об'єкта з рівномірними бічними відступами.</summary>

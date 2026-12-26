@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Strategy.Units;
+using Strategy.Buildings;
 using UnityEngine;
 
 namespace Strategy.Core
@@ -10,7 +11,7 @@ namespace Strategy.Core
     /// Аванпости додають ресурси через Add(); юніти та будівлі витрачають їх через Spend().
     /// Викидає OnResourceChanged щоразу, коли пул гравця змінюється.
     /// </summary>
-    public class ResourceManager : MonoBehaviour
+    public class ResourceManager : MonoBehaviour, ISimulationTickable
     {
         public static ResourceManager Instance { get; private set; }
 
@@ -22,7 +23,72 @@ namespace Strategy.Core
         [SerializeField] private int _defaultTeamResource = 500;
         [SerializeField] private List<TeamResourceAmount> _extraStartingResources = new();
 
+        [Header("Base income")]
+        [SerializeField, Min(0)] private int _baseIncomePerTick = 3;
+        [SerializeField, Min(0.1f)] private float _baseIncomeInterval = 5f;
+
+        private float _baseIncomeElapsed;
+        private readonly HashSet<TeamType> _incomeTeams = new();
+        public float BaseIncomeElapsed => _baseIncomeElapsed;
+
         private readonly Dictionary<TeamType, int> _resources = new();
+
+        private readonly Dictionary<TeamType, TeamResearchState> _research = new();
+
+        public TeamResearchState Research(TeamType team)
+        {
+            if (!_research.TryGetValue(team, out var state)) _research.Add(team, state = new TeamResearchState(team));
+            return state;
+        }
+
+        internal IReadOnlyDictionary<TeamType, TeamResearchState> ResearchStates => _research;
+        internal void ClearResearch() => _research.Clear();
+
+        public void Tick(GameTickContext context)
+        {
+            foreach (var state in _research.Values) state.Tick(context.DeltaTime);
+            TickBaseIncome(context.DeltaTime);
+        }
+
+        // Один базовий дохід на команду незалежно від кількості баз.
+        private void TickBaseIncome(float deltaTime)
+        {
+            if (_baseIncomePerTick <= 0 || _baseIncomeInterval <= 0f)
+                return;
+
+            _baseIncomeElapsed += Mathf.Max(0f, deltaTime);
+            int intervals = Mathf.FloorToInt((_baseIncomeElapsed + 0.0001f) / _baseIncomeInterval);
+            if (intervals <= 0)
+                return;
+
+            _baseIncomeElapsed = Mathf.Max(0f, _baseIncomeElapsed - intervals * _baseIncomeInterval);
+            _incomeTeams.Clear();
+            foreach (var center in ConstructionCenter.All)
+            {
+                if (center && center.TryGetOwningTeam(out TeamType team) && team != TeamType.Neutral &&
+                    _resources.ContainsKey(team) && SupportCenter.IsBase(center, team))
+                    _incomeTeams.Add(team);
+            }
+
+            foreach (TeamType team in _incomeTeams)
+                Add(team, intervals * _baseIncomePerTick);
+        }
+
+        public float BaseIncomePerMinute(TeamType team)
+        {
+            if (_baseIncomePerTick <= 0 || _baseIncomeInterval <= 0f || !_resources.ContainsKey(team))
+                return 0f;
+            foreach (var center in ConstructionCenter.All)
+                if (SupportCenter.IsBase(center, team))
+                    return 60f * _baseIncomePerTick / _baseIncomeInterval;
+            return 0f;
+        }
+
+        internal void RestoreBaseIncomeElapsed(float elapsed) =>
+            _baseIncomeElapsed = Mathf.Clamp(elapsed, 0f, Mathf.Max(0f, _baseIncomeInterval));
+
+        private void OnEnable() => GameTickRunner.Register(this);
+        private void OnDisable() => GameTickRunner.Unregister(this);
 
         public int Resource => GetResource(LocalPlayerContext.LocalTeam);
         public int EnemyResource => GetResource(TeamType.Enemy);

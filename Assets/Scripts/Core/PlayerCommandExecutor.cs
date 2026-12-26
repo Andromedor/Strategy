@@ -16,7 +16,10 @@ namespace Strategy.Core
         {
             return command.Type switch
             {
-                PlayerCommandType.MoveUnits => ExecuteMoveUnits(command),
+                PlayerCommandType.Research => ExecuteResearch(command),
+                PlayerCommandType.Retreat or PlayerCommandType.Reinforce or
+                PlayerCommandType.Rearm or PlayerCommandType.Capture or PlayerCommandType.Hold or PlayerCommandType.Stance => ExecuteSquadOrder(command),
+                PlayerCommandType.AttackMove or PlayerCommandType.MoveUnits => ExecuteMoveUnits(command),
                 PlayerCommandType.AttackTarget => ExecuteAttackTarget(command),
                 PlayerCommandType.ProduceUnit => ExecuteProduceUnit(command, out _),
                 PlayerCommandType.UpgradeOutpost => ExecuteUpgradeOutpost(command),
@@ -52,6 +55,12 @@ namespace Strategy.Core
                 if (TrySampleNavMesh(destination, agent, out Vector3 sampledDestination))
                     destination = sampledDestination;
 
+                if (unit.TryGetComponent(out UnitCombat member) && member.Squad != null)
+                {
+                    accepted |= member.Squad.Move(destination, command.Type == PlayerCommandType.AttackMove);
+                    continue;
+                }
+
                 if (spawnActivator != null && spawnActivator.IsSpawning)
                 {
                     spawnActivator.QueueMoveAfterSpawn(destination);
@@ -77,18 +86,59 @@ namespace Strategy.Core
                 !IsHostileTarget(command.Team, target) || command.Targets == null)
                 return false;
 
+            BuildCommandUnits(command);
             bool accepted = false;
-            for (int i = 0; i < command.Targets.Count; i++)
+            for (int i = 0; i < CommandUnits.Count; i++)
             {
-                GameObject unit = command.Targets[i];
+                GameObject unit = CommandUnits[i];
                 UnitCombat combat = unit != null ? unit.GetComponent<UnitCombat>() : null;
                 if (combat == null || combat.IsDead || !BelongsToTeam(unit, command.Team))
                     continue;
 
+                if (combat.Squad != null)
+                {
+                    accepted |= combat.Squad.Attack(target);
+                    continue;
+                }
                 combat.SetManualAttackTarget(target);
                 accepted = true;
             }
 
+            return accepted;
+        }
+
+        private static bool ExecuteResearch(PlayerCommand command)
+        {
+            if (command.Targets == null || command.Targets.Count != 1 || !command.Targets[0] ||
+                !command.Targets[0].TryGetComponent(out SupportCenter center)) return false;
+            var economy = ResourceManager.Instance;
+            return economy && economy.Research(command.Team).Start(center, command.Option, economy);
+        }
+
+        private static bool ExecuteSquadOrder(PlayerCommand command)
+        {
+            BuildCommandUnits(command);
+            bool accepted = false;
+            foreach (var unit in CommandUnits)
+            {
+                if (!unit.TryGetComponent(out UnitCombat combat) || combat.Squad == null || combat.Squad.Locked)
+                    continue;
+                var squad = combat.Squad;
+                switch (command.Type)
+                {
+                    case PlayerCommandType.Retreat: accepted |= squad.Retreat(); break;
+                    case PlayerCommandType.Reinforce: accepted |= squad.Recovery.Enqueue(); break;
+                    case PlayerCommandType.Rearm: accepted |= squad.Equipment.Rearm(command.Option); break;
+                    case PlayerCommandType.Capture when command.TargetTransform:
+                        accepted |= squad.Capture(command.TargetTransform.GetComponentInParent<OutpostCaptureZone>());
+                        break;
+                    case PlayerCommandType.Hold: accepted |= squad.Hold(); break;
+                    case PlayerCommandType.Stance when command.Option is >= 0 and <= 2:
+                        squad.SetStance((SquadStance)command.Option);
+                        accepted = true;
+                        break;
+                }
+            }
             return accepted;
         }
 
@@ -144,7 +194,9 @@ namespace Strategy.Core
                 if (target == null || !BelongsToTeam(target, command.Team))
                     continue;
 
-                if (target.GetComponent<NavMeshAgent>() == null &&
+                target = SquadController.Root(target);
+                if (!target || CommandUnits.Contains(target) || !BelongsToTeam(target, command.Team)) continue;
+                if (target.GetComponent<NavMeshAgent>() == null && target.GetComponent<UnitCombat>() == null &&
                     target.GetComponent<UnitSpawnActivator>() == null)
                 {
                     continue;
@@ -191,7 +243,7 @@ namespace Strategy.Core
             {
                 UnitCombat combat = units[i] != null ? units[i].GetComponent<UnitCombat>() : null;
                 if (combat != null && combat.UnitData != null)
-                    spacing = Mathf.Max(spacing, combat.UnitData.FormationSpacing);
+                    spacing = Mathf.Max(spacing, combat.Squad != null ? combat.Squad.Data.Spacing * 5 : combat.UnitData.FormationSpacing);
             }
 
             return spacing;
@@ -210,9 +262,7 @@ namespace Strategy.Core
         private static bool TrySampleNavMesh(Vector3 position, NavMeshAgent agent, out Vector3 sampledPosition)
         {
             sampledPosition = position;
-            int areaMask = agent != null ? agent.areaMask : NavMesh.AllAreas;
-
-            if (!NavMesh.SamplePosition(position, out NavMeshHit hit, 5f, areaMask))
+            if (agent == null || !UnitPathQuery.Sample(agent, position, 5f, out NavMeshHit hit))
                 return false;
 
             sampledPosition = hit.position;

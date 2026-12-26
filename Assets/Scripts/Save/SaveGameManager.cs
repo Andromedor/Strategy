@@ -13,7 +13,7 @@ namespace Strategy.Save
 {
     [DefaultExecutionOrder(-500)]
     [DisallowMultipleComponent]
-    public sealed class SaveGameManager : MonoBehaviour
+    public sealed partial class SaveGameManager : MonoBehaviour
     {
         public static event Action<string> SaveStatusMessage;
 
@@ -102,8 +102,9 @@ namespace Strategy.Save
             CaptureTeams(config, snapshot);
             CaptureCamera(snapshot);
             CaptureResources(snapshot);
-            CaptureUnits(snapshot);
             CaptureBuildings(snapshot);
+            CaptureUnits(snapshot);
+            CaptureResearch(snapshot);
             CaptureOutposts(snapshot);
             return snapshot;
         }
@@ -167,6 +168,7 @@ namespace Strategy.Save
             if (ResourceManager.Instance == null)
                 return;
 
+            snapshot.baseIncomeElapsed = ResourceManager.Instance.BaseIncomeElapsed;
             ResourceManager.Instance.CopyResources(_resourceBuffer);
             for (int i = 0; i < _resourceBuffer.Count; i++)
             {
@@ -199,6 +201,7 @@ namespace Strategy.Save
 
         private void CaptureUnits(SaveGameSnapshot snapshot)
         {
+            _unitIndices.Clear();
             for (int i = 0; i < UnitCombat.All.Count; i++)
             {
                 UnitCombat unit = UnitCombat.All[i];
@@ -208,9 +211,15 @@ namespace Strategy.Save
                 if (!_registry.TryGetId(unit.UnitData, out string unitId))
                     continue;
 
+                unit.TryGetComponent(out InfantryLoadout loadout);
+                _unitIndices[unit] = snapshot.units.Count;
                 snapshot.units.Add(new UnitSnapshot
                 {
+                    squadId = unit.Squad?.Id,
+                    slot = unit.Squad != null ? Array.IndexOf(unit.Squad.Members, unit) : -1,
                     unitId = unitId,
+                    recoveryRemaining = loadout != null ? loadout.RecoveryRemaining : 0f,
+                    immobilizationRemaining = loadout != null ? loadout.ImmobilizationRemaining : 0f,
                     unarmed = unit.WeaponData == null,
                     weaponId = unit.WeaponData != null && unit.WeaponData != unit.UnitData &&
                                _registry.TryGetId(unit.WeaponData, out string id) ? id : null,
@@ -221,6 +230,7 @@ namespace Strategy.Save
                 });
             }
 
+            CaptureSquads(snapshot);
             foreach (var weapon in InfantryWeapon.Dropped)
             {
                 if (!_registry.TryGetId(weapon.Profile, out string id)) continue;
@@ -235,6 +245,7 @@ namespace Strategy.Save
 
         private void CaptureBuildings(SaveGameSnapshot snapshot)
         {
+            _buildingIndices.Clear();
             for (int i = 0; i < BuildingHealth.All.Count; i++)
             {
                 BuildingHealth health = BuildingHealth.All[i];
@@ -263,6 +274,7 @@ namespace Strategy.Save
                 };
 
                 CaptureFactory(health.GetComponent<BuildingProduction>(), building);
+                _buildingIndices[health] = snapshot.buildings.Count;
                 snapshot.buildings.Add(building);
             }
         }
@@ -324,26 +336,33 @@ namespace Strategy.Save
             ClearRuntimeObjects();
             RestoreResources(snapshot);
             RestoreBuildings(snapshot);
-            RestoreUnits(snapshot);
+            RestoreResearch(snapshot);
             RestoreOutposts(snapshot);
+            RestoreUnits(snapshot);
             RestoreCamera(snapshot);
         }
 
         private void ClearRuntimeObjects()
         {
-            for (int i = InfantryWeapon.Dropped.Count - 1; i >= 0; i--)
-                Destroy(InfantryWeapon.Dropped[i].gameObject);
+            InfantryWeapon.ClearDroppedForLoad();
             for (int i = UnitCombat.All.Count - 1; i >= 0; i--)
             {
-                if (UnitCombat.All[i] != null)
-                    Destroy(UnitCombat.All[i].gameObject);
+                var unit = UnitCombat.All[i];
+                if (unit == null) continue;
+                // Destroy відкладено до кінця кадру. Старий юніт не повинен підібрати відновлений предмет.
+                if (unit.Squad?.Leader == unit && unit.Squad.Zone) unit.Squad.Zone.Leave(unit.Squad);
+                unit.gameObject.SetActive(false);
+                Destroy(unit.gameObject);
             }
 
             for (int i = BuildingHealth.All.Count - 1; i >= 0; i--)
             {
                 BuildingHealth building = BuildingHealth.All[i];
                 if (building != null && building.GetComponentInParent<Outpost>() == null)
+                {
+                    building.gameObject.SetActive(false);
                     Destroy(building.gameObject);
+                }
             }
         }
 
@@ -360,10 +379,12 @@ namespace Strategy.Save
             }
 
             ResourceManager.Instance.RestoreResources(_resourceBuffer);
+            ResourceManager.Instance.RestoreBaseIncomeElapsed(snapshot.baseIncomeElapsed);
         }
 
         private void RestoreBuildings(SaveGameSnapshot snapshot)
         {
+            _restoredBuildings = new Transform[snapshot.buildings.Count];
             Transform root = RuntimeObjectContainer.Get("Buildings");
             for (int i = 0; i < snapshot.buildings.Count; i++)
             {
@@ -377,6 +398,7 @@ namespace Strategy.Save
                     saved.position.ToVector3(),
                     saved.rotation.ToQuaternion(),
                     root);
+                _restoredBuildings[i] = building.transform;
                 building.name = $"{data.BuildingName} ({saved.team})";
                 TeamObjectSetup.AssignTeam(building, saved.team);
 
@@ -427,6 +449,7 @@ namespace Strategy.Save
 
         private void RestoreUnits(SaveGameSnapshot snapshot)
         {
+            var restored = new UnitCombat[snapshot.units.Count];
             Transform root = RuntimeObjectContainer.Get("Units");
             for (int i = 0; i < snapshot.units.Count; i++)
             {
@@ -440,17 +463,20 @@ namespace Strategy.Save
                 TeamObjectSetup.AssignUnitLayer(unit, saved.team);
 
                 UnitCombat combat = unit.GetComponent<UnitCombat>();
+                restored[i] = combat;
                 if (combat != null)
                     combat.SetCurrentHealthForLoad(saved.currentHealth);
 
                 if (unit.TryGetComponent(out InfantryLoadout loadout))
                 {
+                    loadout.RestoreRecovery(saved.recoveryRemaining, saved.immobilizationRemaining);
                     if (saved.unarmed) loadout.Restore(null);
                     else if (!string.IsNullOrEmpty(saved.weaponId))
                         loadout.Restore(_registry.GetUnit(saved.weaponId) ?? data);
                 }
             }
 
+            RestoreSquads(snapshot, restored);
             if (snapshot.weapons == null) return;
             foreach (var saved in snapshot.weapons)
             {
@@ -535,7 +561,7 @@ namespace Strategy.Save
             if (IsGameplayCamera(mainCamera))
                 return mainCamera;
 
-            UnityEngine.Camera[] cameras = FindObjectsByType<UnityEngine.Camera>();
+            UnityEngine.Camera[] cameras = SceneObjectQuery.FindAll<UnityEngine.Camera>();
             for (int i = 0; i < cameras.Length; i++)
             {
                 if (IsGameplayCamera(cameras[i]))
@@ -575,7 +601,7 @@ namespace Strategy.Save
         {
             return snapshot == null ||
                    string.IsNullOrWhiteSpace(snapshot.version) ||
-                   !string.Equals(snapshot.version, SaveGameSnapshot.CurrentVersion, StringComparison.Ordinal);
+                   !int.TryParse(snapshot.version, out int version) || version < 2;
         }
 
         private static Outpost FindOutpost(OutpostSnapshot snapshot)

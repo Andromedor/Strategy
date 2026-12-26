@@ -35,9 +35,14 @@ namespace Strategy.Units
         /// </summary>
         private void Select(GameObject unit)
         {
-            if (unit != gameObject)
+            if (unit != gameObject && SquadController.Root(gameObject) != unit)
                 return;
 
+            JoinSelection();
+        }
+
+        internal void JoinSelection()
+        {
             IsSelected = true;
             ShowSelection();
         }
@@ -47,7 +52,7 @@ namespace Strategy.Units
         /// </summary>
         private void Deselect(GameObject unit)
         {
-            if (unit != gameObject)
+            if (unit != gameObject && SquadController.Root(gameObject) != unit)
                 return;
 
             IsSelected = false;

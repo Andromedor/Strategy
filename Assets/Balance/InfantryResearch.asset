@@ -50,3 +50,4 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 9b6aa285372044a419375728fd67e888, type: 2}
   RearmCost: 35
   HealingPerSecond: 4
+  ReplacementCostMultiplier: 0.75

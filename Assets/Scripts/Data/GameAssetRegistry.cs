@@ -53,6 +53,9 @@ namespace Strategy.Data
         [SerializeField] private List<ProductionAssetEntry> _productionItems = new();
         [SerializeField] private List<MapAssetEntry> _maps = new();
 
+        [SerializeField] private Strategy.UI.SquadPanelUI _squadPanel;
+        public Strategy.UI.SquadPanelUI SquadPanel => _squadPanel;
+
         public bool TryGetId(UnitData asset, out string id)
         {
             id = string.Empty;
@@ -143,6 +146,19 @@ namespace Strategy.Data
                     return _productionItems[i].Asset;
             }
 
+            return null;
+        }
+
+        public SquadData FindSquad(UnitData unit, out int index)
+        {
+            foreach (var entry in _productionItems)
+            {
+                var squad = entry.Asset ? entry.Asset.Squad : null;
+                if (!squad) continue;
+                for (int i = 0; i < squad.Initial; i++)
+                    if (squad.Slots[i].Model == unit) { index = i; return squad; }
+            }
+            index = -1;
             return null;
         }
 

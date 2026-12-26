@@ -361,6 +361,76 @@ namespace Strategy.Tests
 
 #if UNITY_EDITOR
         [Test]
+        public void AiCountsConstructionAndLimitsEachAffordableProductionQueue()
+        {
+            var root = new GameObject("AI production");
+            var profile = ScriptableObject.CreateInstance(RequireType(AiDifficultyProfileTypeName));
+            var enemy = Enum.Parse(RequireType(TeamTypeName), "Enemy");
+            var factoryData = AssetDatabase.LoadMainAssetAtPath("Assets/Balance/HeavyFactory.asset");
+            var barracksData = AssetDatabase.LoadMainAssetAtPath("Assets/Balance/Barracks.asset");
+            try
+            {
+                var resources = root.AddComponent(RequireType(ResourceManagerTypeName));
+                var aiType = RequireType("Strategy.AI.AiController, Assembly-CSharp");
+                var owner = new GameObject("Controller");
+                owner.transform.SetParent(root.transform);
+                owner.SetActive(false);
+                var ai = owner.AddComponent(aiType);
+                SetField(ai, "_profile", profile);
+                SetField(ai, "_factoryData", factoryData);
+                SetField(ai, "_barracksData", barracksData);
+                var next = aiType.GetMethod("NextProductionBuilding", BindingFlags.Instance | BindingFlags.NonPublic);
+                var factory = CreateProducer(factoryData, "Factory");
+                InvokeVoid(ai, "RefreshWorldState");
+                Assert.AreSame(barracksData, next.Invoke(ai, new object[] { 1 }));
+                var barracks = CreateProducer(barracksData, "Barracks");
+                InvokeVoid(ai, "RefreshWorldState");
+                Assert.IsNull(next.Invoke(ai, new object[] { 1 }));
+                Assert.AreSame(factoryData, next.Invoke(ai, new object[] { 2 }));
+                InvokeVoid(factory.GetComponent(RequireType(BuildingConstructionStateTypeName)), "CompleteImmediately");
+                InvokeVoid(barracks.GetComponent(RequireType(BuildingConstructionStateTypeName)), "CompleteImmediately");
+                InvokeVoid(ai, "RefreshWorldState");
+
+                InvokeVoid(resources, "SetResource", enemy, 100);
+                InvokeVoid(ai, "TryProduceUnit");
+                Assert.AreEqual(100, InvokeInt(resources, "GetResource", enemy));
+                Assert.AreEqual(0, GetPropertyValue<int>(barracks, "PendingWorkCount"));
+                InvokeVoid(resources, "SetResource", enemy, 225);
+                InvokeVoid(ai, "TryProduceUnit");
+                Assert.AreEqual(80, InvokeInt(resources, "GetResource", enemy));
+                Assert.AreEqual(1, GetPropertyValue<int>(barracks, "PendingWorkCount"));
+                InvokeVoid(resources, "SetResource", enemy, 5000);
+                InvokeVoid(ai, "RefreshWorldState");
+                InvokeVoid(ai, "TryProduceUnit");
+                Assert.AreEqual(1, GetPropertyValue<int>(factory, "PendingWorkCount"));
+                for (int i = 0; i < 8; i++) InvokeVoid(ai, "TryProduceUnit");
+                Assert.AreEqual(2, GetPropertyValue<int>(factory, "PendingWorkCount"));
+                Assert.AreEqual(2, GetPropertyValue<int>(barracks, "PendingWorkCount"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(profile);
+            }
+
+            Component CreateProducer(UnityEngine.Object data, string name)
+            {
+                var building = new GameObject(name);
+                building.transform.SetParent(root.transform);
+                InvokeVoid(building.AddComponent(RequireType(TeamComponentTypeName)), "SetTeam", enemy);
+                building.AddComponent(RequireType(BuildingHealthTypeName));
+                var grid = building.AddComponent(RequireType("Strategy.Buildings.BuildingGridOccupancy, Assembly-CSharp"));
+                SetField(grid, "_buildingData", data);
+                var production = building.AddComponent(RequireType(BuildingProductionTypeName));
+                SetField(production, "_unitSpawnPoint", building.transform);
+                SetField(production, "_productionConfig",
+                    AssetDatabase.LoadMainAssetAtPath($"Assets/Balance/{name} Production Config.asset"));
+                InvokeVoid(building.AddComponent(RequireType(BuildingConstructionStateTypeName)), "Begin", data);
+                return production;
+            }
+        }
+
+        [Test]
         public void BalanceAssetsHaveExpectedCosts()
         {
             ScriptableObject mediumTank = AssetDatabase.LoadAssetAtPath<ScriptableObject>("Assets/Balance/MeadleTankProduction.asset");

@@ -1,5 +1,6 @@
 using Strategy.Buildings;
 using Strategy.Presentation;
+using Strategy.Units;
 using UnityEditor;
 using UnityEngine;
 using static Strategy.Art.Editor.Enamel;
@@ -40,6 +41,7 @@ namespace Strategy.Art.Editor
 
             var material = AndroidAssembly.Load<Material>(Frame.Art + "/Enamel.mat");
             Build(new Frame(id, material, frame), medical);
+            if (!medical) BindDome(root, frame);
             // Запас над дахом для похилої камери, щоб смуга не перекривала купол і медичний хрест.
             root.transform.Find("BuildingHealthBar").localPosition = new Vector3(0, 8.32f, 0);
             var parts = frame.GetComponentsInChildren<MeshRenderer>(true);
@@ -248,18 +250,32 @@ namespace Strategy.Art.Editor
             frame.Part("Cooler"+s,V(3.44f*s,3.38f,0),spine);
         }
 
+        private static void BindDome(GameObject root, Transform frame)
+        {
+            if (!root.TryGetComponent<ResearchDomeMotion>(out var drive))
+                drive = root.AddComponent<ResearchDomeMotion>();
+            AndroidAssembly.Set(drive, "_center", root.GetComponent<SupportCenter>());
+            AndroidAssembly.Set(drive, "_team", root.GetComponent<TeamComponent>());
+            AndroidAssembly.Set(drive, "_inner", frame.Find("Meridian0"));
+            AndroidAssembly.Set(drive, "_outer", frame.Find("Meridian1"));
+        }
+
         private static void Observatory(Frame frame)
         {
+            const float innerTrack = 2.24f, spacing = .3f;
             var housing=new PanelMesh();
             housing.Beam(Ink,Vector3.zero,V(0,.64f,0),2.82f,2.41f,24);
             housing.Arc(Bronze,V(0,.21f,0),2.74f,.167f,.116f,count:24);
             housing.Arc(Team,V(0,.51f,0),2.59f,.32f,.27f,count:24);
             housing.Arc(Steel,V(0,.71f,0),2.57f,.55f,.22f,count:24);
+            housing.Arc(Ink,V(0,.91f,0),2.64f,.59f,.19f,count:48);
+            for (int i=0;i<2;i++)
+                housing.Arc(Bronze,V(0,1.031f,0),innerTrack+i*spacing+.09f,.18f,.07f,count:48);
             for(int i=0;i<12;i++)
             {
                 float a=i*30;
                 housing.Plate(Ivory,Quaternion.Euler(0,a,0)*V(0,.52f,2.56f),V(.49f,.91f,.37f),.084f,pitch:-24,yaw:a);
-                housing.Arc(Signal,V(0,.832f,0),2.38f,.075f,.03f,a+7,16,count:3);
+                housing.Arc(Signal,V(0,.92f,0),2.658f,.044f,.057f,a+7,16,count:4);
             }
             frame.Part("Rotunda",V(0,3.31f,-.35f),housing);
 
@@ -283,14 +299,16 @@ namespace Strategy.Art.Editor
             for(int i=0;i<2;i++)
             {
                 var ring=new PanelMesh();
-                float radius=2.29f+i*.26f;
+                float track=innerTrack+i*spacing;
+                float radius=track+.08f;
                 ring.Arc(i==0?Gold:Silver,Vector3.zero,radius,.16f,.155f,0,180,count:32);
                 ring.Arc(Ink,V(0,.091f,0),radius-.017f,.124f,.064f,0,180,count:32);
                 for(int k=0;k<6;k++)
                     ring.Arc(Signal,V(0,.13f,0),radius-.034f,.083f,.025f,k*30+7,16,count:5);
+                // При зустрічному русі опори мають розминутись навіть на одному азимуті.
                 foreach(int s in Sides)
-                    ring.Beam(Bronze,V(s*(radius-.08f),-.16f,0),V(s*(radius-.08f),.16f,0),.23f,sides:12);
-                frame.Part("Meridian"+i,V(0,3.98f,-.35f),ring).localRotation=Quaternion.Euler(-58,45+i*90,0);
+                    ring.Beam(Bronze,V(s*track,-.13f,0),V(s*track,.13f,0),.115f,sides:12);
+                frame.Part("Meridian"+i,V(0,4.48f,-.35f),ring).localRotation=Quaternion.Euler(-58,45+i*90,0);
             }
         }
     }

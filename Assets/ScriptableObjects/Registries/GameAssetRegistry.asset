@@ -61,6 +61,14 @@ MonoBehaviour:
     _asset: {fileID: 11400000, guid: 3d5116a75d31a18438d22618ccf1a7c9, type: 2}
   - _id: rifle_atlas_production
     _asset: {fileID: 11400000, guid: a99a41abd5a08fc44904787a9bc94a61, type: 2}
+  - _id: Assault
+    _asset: {fileID: 11400000, guid: db02ea59de126d944bd904dc1f9c7862, type: 2}
+  - _id: AntiTank
+    _asset: {fileID: 11400000, guid: fa5af065abb2aee42a693f761dc30d9f, type: 2}
+  - _id: Generalist
+    _asset: {fileID: 11400000, guid: 2e740af580145c74f91fe4cac90fc18d, type: 2}
+  - _id: Sharpshooters
+    _asset: {fileID: 11400000, guid: d1f44a92cc2af5746a11dd3ba2f4ae3f, type: 2}
   _maps:
   - _id: prototype_map_1
     _asset: {fileID: 11400000, guid: 81b257ac79a02cb46a1988a813117f57, type: 2}
@@ -70,3 +78,4 @@ MonoBehaviour:
     _asset: {fileID: 11400000, guid: 06a2dac3364e55f44b74ff61e51c994e, type: 2}
   - _id: main_scene
     _asset: {fileID: 11400000, guid: c45c4d57842bb2148b0adcbab2f91a73, type: 2}
+  _squadPanel: {fileID: 5973537621805515536, guid: b5d551216f4f6dc42887f4351dafd3c0, type: 3}

@@ -16,7 +16,7 @@ MonoBehaviour:
   _displayName: Medium Tank
   _selectionIcon: {fileID: 21300000, guid: 3dee2fb50b49dd84a8c07ce25749b3aa, type: 3}
   _selectionFallbackText: MT
-  _maxHealth: 100
+  _maxHealth: 200
   _damage: 20
   _speed: 10
   _attackRange: 30

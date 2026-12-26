@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 22db8340f452ac34ca0b64f343ab2232, type: 3}
+  m_Name: Generalist
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.SquadData
+  Id: Generalist
+  Title: "\u0423\u043D\u0456\u0432\u0435\u0440\u0441\u0430\u043B\u044C\u043D\u0438\u0439"
+  Slots:
+  - {fileID: 11400000, guid: f6d9373cdfd50314f986e9a383eb7040, type: 2}
+  - {fileID: 11400000, guid: f6d9373cdfd50314f986e9a383eb7040, type: 2}
+  - {fileID: 11400000, guid: 59b99e38938df9443a387efa9111b0fa, type: 2}
+  - {fileID: 11400000, guid: f1464d6354afe5247b376fc6586012ba, type: 2}
+  - {fileID: 11400000, guid: 4a96f73e4ecdcd744bae27b45662965f, type: 2}
+  - {fileID: 11400000, guid: 59b99e38938df9443a387efa9111b0fa, type: 2}
+  - {fileID: 11400000, guid: 7182c1d10cc610645a1115085434fbfb, type: 2}
+  - {fileID: 11400000, guid: f6d9373cdfd50314f986e9a383eb7040, type: 2}
+  - {fileID: 11400000, guid: 59b99e38938df9443a387efa9111b0fa, type: 2}
+  - {fileID: 11400000, guid: 2080452bafc558b48af8ad14593a47bc, type: 2}
+  Rules: {fileID: 11400000, guid: 6aca942043367f44b828c43c79615ae3, type: 2}
+  Initial: 5
+  Expanded: 7
+  SpecialSlots: 2
+  Spacing: 1.65
+  Cohesion: 9
+  AgainstInfantry: 1
+  AgainstArmour: 0.8

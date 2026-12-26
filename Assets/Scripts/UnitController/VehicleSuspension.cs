@@ -14,10 +14,15 @@ namespace Strategy.Units
         private Vector3 _previousVelocity;
         private Vector3 _body, _rate;
         private float _sampleAt;
+        private float _lastSampleTime;
         private Vector3 _samplePosition;
         private Quaternion _sampleRotation;
         private float _xx, _zz;
         private bool _hasSurface;
+        private bool _uniform;
+        private int _nextGroup;
+        private const float SampleStep = .05f;
+        private const float MaxInterleavedStep = .1f;
 
         public Vector2 Grip { get; private set; } = Vector2.one;
         public float Traction => Mathf.Max(.12f, .5f * (Grip.x + Grip.y));
@@ -48,15 +53,64 @@ namespace Strategy.Units
         {
             _previousVelocity = Vector3.zero;
             _sampleAt = 0f;
+            _uniform = false;
+            _nextGroup = 0;
         }
 
-        private void SampleGround()
+        private bool UpdateContacts()
         {
-            _sampleAt = Time.time + .2f;
+            float travel = (transform.position - _samplePosition).sqrMagnitude;
+            bool rotated = Quaternion.Angle(_sampleRotation, transform.rotation) > .5f;
+            bool expired = Time.time >= _sampleAt;
+            float step = _uniform ? SampleStep : .02f;
+            if (!expired && !rotated && travel <= step * step) return false;
+
             _samplePosition = transform.position;
             _sampleRotation = transform.rotation;
+            // На однорідній опорі чергуємо групи коліс. Зміна матеріалу, висоти чи контакту
+            // вимагає перевірки решти опор у тому ж кадрі, до обчислення зчеплення.
+            bool recent = Time.time - _lastSampleTime < .1f;
+            _lastSampleTime = Time.time;
+            if (_uniform && recent && !rotated && travel <= MaxInterleavedStep * MaxInterleavedStep)
+            {
+                Contact reference = _contacts[0];
+                SampleWheels(_nextGroup, 2);
+                _nextGroup ^= 1;
+                if (IsUniform(reference))
+                {
+                    _sampleAt = Time.time + .1f;
+                    return true;
+                }
+                SampleWheels(_nextGroup, 2);
+            }
+            else
+            {
+                SampleWheels(0, 1);
+            }
+
+            _sampleAt = Time.time + .2f;
             _hasSurface = false;
-            for (int i = 0; i < _contacts.Length; i++)
+            foreach (var wheel in _contacts) _hasSurface |= wheel.Touching;
+            _uniform = IsUniform(_contacts[0]);
+            if (_contacts.Length > 4) SampleBelt();
+            return true;
+        }
+
+        private bool IsUniform(Contact reference)
+        {
+            foreach (var wheel in _contacts)
+            {
+                if (wheel.Touching != reference.Touching) return false;
+                if (!wheel.Touching) continue;
+                if (wheel.Edge || Mathf.Abs(wheel.Surface - reference.Surface) > .001f ||
+                    Mathf.Abs(wheel.Friction - reference.Friction) > .001f) return false;
+            }
+            return true;
+        }
+
+        private void SampleWheels(int start, int stride)
+        {
+            for (int i = start; i < _contacts.Length; i += stride)
             {
                 ref Contact wheel = ref _contacts[i];
                 // Кругла опора підіймається на ребро ще до проходження осі над перешкодою.
@@ -65,7 +119,6 @@ namespace Strategy.Units
                 wheel.Touching = Physics.SphereCast(origin, radius, -transform.up, out var hit, 2.4f, _ground,
                     QueryTriggerInteraction.Ignore);
                 if (!wheel.Touching) continue;
-                _hasSurface = true;
                 wheel.Surface = Mathf.Clamp(1.15f - hit.distance, -.9f, .9f);
                 var material = hit.collider.sharedMaterial;
                 float mu = material == null ? _profile.ReferenceFriction : material.dynamicFriction;
@@ -73,7 +126,6 @@ namespace Strategy.Units
                 wheel.Edge = support < .97f;
                 wheel.Friction = Mathf.Clamp01(mu / _profile.ReferenceFriction) * support;
             }
-            if (_contacts.Length > 4) SampleBelt();
         }
 
         private void SampleBelt()
@@ -106,9 +158,7 @@ namespace Strategy.Units
         internal void Simulate(Vector3 velocity, float elapsed)
         {
             if (_frame == null || _frame.parent != transform || elapsed <= 0) return;
-            bool sample = Time.time >= _sampleAt || (transform.position - _samplePosition).sqrMagnitude > .0004f ||
-                          Quaternion.Angle(_sampleRotation, transform.rotation) > .5f;
-            if (sample) SampleGround();
+            bool sample = UpdateContacts();
             Vector3 acceleration = transform.InverseTransformDirection(
                 Vector3.ClampMagnitude((velocity - _previousVelocity) / elapsed, 12f));
             _previousVelocity = velocity;

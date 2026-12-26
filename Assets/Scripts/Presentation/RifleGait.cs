@@ -158,7 +158,14 @@ namespace Strategy.Presentation
                 float toe = lift * (12 - 32 * swing);
                 SolveLeg(_hips[i],_knees[i],_feet[i],transform.TransformPoint(sole),transform.rotation*planted,
                     side*(9+7*guard),toe + turnLift*14 + (i==1?38:0)*crouch);
-                if (weapon != null)
+                if (i == 0 && _combat && _combat.Squad != null && _combat.Squad.Zone && _combat.Squad.Zone.Raising == _combat)
+                {
+                    float pull = Mathf.Sin(_time * 5f);
+                    _sleeves[i].localRotation = Quaternion.Euler(-104 - 42 * pull, 0, -14);
+                    _gloves[i].localRotation = Quaternion.Euler(-40 + 22 * pull, 0, 0);
+                    _hands[i].localRotation = Quaternion.Euler(0, 30, 0);
+                }
+                else if (weapon != null)
                 {
                     var grip = i == 0 ? weapon.LeftGrip : weapon.RightGrip;
                     HoldRifle(_sleeves[i], _gloves[i], grip, side);

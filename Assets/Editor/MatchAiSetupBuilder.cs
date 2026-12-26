@@ -357,7 +357,7 @@ public static class MatchAiSetupBuilder
 
     private static void RemoveLegacyMilitaryBaseInstances()
     {
-        ConstructionCenter[] centers = Object.FindObjectsByType<ConstructionCenter>(
+        ConstructionCenter[] centers = SceneObjectQuery.FindAll<ConstructionCenter>(
             FindObjectsInactive.Include);
 
         for (int i = centers.Length - 1; i >= 0; i--)

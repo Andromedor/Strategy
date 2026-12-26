@@ -547,7 +547,14 @@ namespace Strategy.Tests
             Assert.AreEqual(Data(name),Field(product,"_unitData"));
             Assert.IsNotNull(Field(product,"_icon"));
             var queue = new SerializedObject(Data((Gear(unit)!=null?"Barracks":"Factory")+" Production Config")).FindProperty("_items");
-            Assert.IsTrue(Enumerable.Range(0,queue.arraySize).Any(i=>queue.GetArrayElementAtIndex(i).objectReferenceValue==product));
+            var products = Enumerable.Range(0, queue.arraySize).Select(i => queue.GetArrayElementAtIndex(i).objectReferenceValue);
+            if (Gear(unit) == null) Assert.Contains(product, products.ToList());
+            else
+            {
+                Assert.IsFalse(products.Contains(product));
+                Assert.IsTrue(products.Any(p => ((Array)Field(p, "_squad").GetType().GetField("Slots").GetValue(Field(p, "_squad"))).Cast<object>()
+                    .Any(role => Equals(role.GetType().GetField("Recruit").GetValue(role), product))));
+            }
             foreach(string path in new[]{"Assets/Resources/","Assets/ScriptableObjects/Registries/"})
             {
                 var registry = new SerializedObject(AssetDatabase.LoadMainAssetAtPath(path+"GameAssetRegistry.asset"));
@@ -570,7 +577,7 @@ namespace Strategy.Tests
             Assert.AreEqual(new Vector2Int(2,2), new SerializedObject(Data("Barracks")).FindProperty("_gridFootprintCells").vector2IntValue);
             var production = barracks.GetComponent(Script("Buildings.BuildingProduction"));
             var roster = (IEnumerable)Read(production,"Items");
-            Assert.AreEqual(6,roster.Cast<Object>().Distinct().Count());
+            Assert.AreEqual(4,roster.Cast<Object>().Distinct().Count());
             Assert.IsNotNull(Field(production,"_gate"));
             Assert.IsNotNull(Field(Data("Barracks"),"_icon"));
             var registry = AssetDatabase.LoadMainAssetAtPath("Assets/Resources/GameAssetRegistry.asset");
@@ -616,6 +623,111 @@ namespace Strategy.Tests
             Call(Gear(unit),"Restore",Data("Atlas"));
             Assert.AreEqual(Data("Atlas"),Read(Combat(unit),"WeaponData"));
             Assert.AreEqual(12f,Read(Combat(unit),"CurrentHealth"));
+        }
+
+        [Test]
+        public void NearestWeaponHandlesCellBoundariesTiesAndRemoval()
+        {
+            var type = Script("Units.InfantryWeapon");
+            var create = Script("Units.InfantryLoadout").GetMethod("CreateWeapon");
+            var nearest = (Func<Vector3, float, Component>)type.GetMethod("Nearest")
+                .CreateDelegate(typeof(Func<Vector3, float, Component>));
+            var point = new Vector3(-4, 0, 4);
+            Component Place(Vector3 at)
+            {
+                var weapon = (Component)create.Invoke(null, new[] { Data("Iris") });
+                Call(weapon, "Place", at, Quaternion.identity, false);
+                return weapon;
+            }
+            Component Find(float radius) => nearest(point, radius);
+
+            for (int i = 0; i < 256; i++) Place(point + Vector3.right * (8 + 4 * i));
+            var first = Place(point - Vector3.right * .5f);
+            var last = Place(point + Vector3.right * .5f);
+            var upper = Place(point + Vector3.up * 2);
+            Assert.IsNull(Find(.49f));
+            Assert.AreSame(last, Find(.5f));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) Find(1.8f);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual(0L, allocated);
+            Object.DestroyImmediate(last.gameObject);
+            Assert.AreSame(first, Find(1.8f));
+            Object.DestroyImmediate(first.gameObject);
+            Assert.IsNull(Find(1.8f));
+            Assert.AreSame(upper, Find(100));
+        }
+
+        [UnityTest]
+        public IEnumerator RepeatedLoadRestoresIndependentTimersHealthAndOneDroppedWeapon()
+        {
+            var unit = Spawn("Bastion");
+            var source = new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.Box,
+                transform = Matrix4x4.Translate(Vector3.down * .5f),
+                size = new Vector3(16, 1, 16)
+            };
+            var road = NavMeshBuilder.BuildNavMeshData(
+                NavMesh.GetSettingsByID(unit.GetComponent<NavMeshAgent>().agentTypeID),
+                new List<NavMeshBuildSource> { source }, new Bounds(Vector3.zero, Vector3.one * 20),
+                Vector3.zero, Quaternion.identity);
+            var instance = NavMesh.AddNavMeshData(road);
+            var all = (IList)Script("Units.UnitCombat").GetField("All").GetValue(null);
+            var manager = _scene.AddComponent(Script("Save.SaveGameManager"));
+            var snapshotType = Script("Save.SaveGameSnapshot");
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                                                         System.Reflection.BindingFlags.NonPublic;
+            object Invoke(string name, params object[] args) =>
+                manager.GetType().GetMethod(name, flags).Invoke(manager, args);
+            try
+            {
+                Assert.AreEqual(1, all.Count);
+                Assert.IsEmpty(Dropped());
+                // Сильний удар знерухомлює, наступний перетинає поріг поранення без повторного падіння.
+                Call(Combat(unit), "TakeDamage", 22f);
+                Call(Combat(unit), "TakeDamage", 11f);
+                yield return new WaitForSeconds(.1f);
+                float recovery = (float)Read(Gear(unit), "RecoveryRemaining");
+                float immobilized = (float)Read(Gear(unit), "ImmobilizationRemaining");
+                Assert.That(recovery, Is.InRange(.1f, .6f));
+                Assert.Greater(immobilized, recovery);
+                var snapshot = Activator.CreateInstance(snapshotType);
+                Invoke("CaptureUnits", snapshot);
+                string json = JsonUtility.ToJson(snapshot);
+                yield return new WaitForSeconds(.1f);
+                for (int i = 0; i < 2; i++)
+                {
+                    Invoke("ClearRuntimeObjects");
+                    Invoke("RestoreUnits", JsonUtility.FromJson(json, snapshotType));
+                    Assert.AreEqual(1, all.Count);
+                    Assert.AreEqual(1, Dropped().Length);
+                }
+                var combat = (Component)all[0];
+                var gear = Gear(combat.gameObject);
+                Assert.AreEqual(22f, Read(combat, "CurrentHealth"));
+                Assert.IsNull(Read(gear, "Held"));
+                Assert.AreEqual(recovery, (float)Read(gear, "RecoveryRemaining"), .001f);
+                Assert.AreEqual(immobilized, (float)Read(gear, "ImmobilizationRemaining"), .001f);
+                Assert.IsFalse((bool)Call(gear, "TryPickup", Dropped().Single()));
+                yield return null;
+                Assert.IsTrue(combat.GetComponent<NavMeshAgent>().isStopped);
+                Assert.AreEqual(1, Dropped().Length);
+                yield return new WaitForSeconds(immobilized + .1f);
+                Assert.IsFalse(combat.GetComponent<NavMeshAgent>().isStopped);
+                Assert.IsFalse((bool)Read(gear, "Staggered"));
+                if (Dropped().Length > 0) Assert.IsTrue((bool)Call(gear, "TryPickup", Dropped().Single()));
+                Assert.IsEmpty(Dropped());
+                Assert.AreEqual(Data("Bastion"), Read(combat, "WeaponData"));
+            }
+            finally
+            {
+                if (instance.valid) instance.Remove();
+                Object.DestroyImmediate(road);
+                foreach (var combat in all.Cast<Component>().ToArray())
+                    if (combat != null && combat.transform.parent != _scene.transform &&
+                        Equals(Read(combat, "UnitData"), Data("Bastion"))) Object.DestroyImmediate(combat.gameObject);
+            }
         }
 
         [UnityTest]

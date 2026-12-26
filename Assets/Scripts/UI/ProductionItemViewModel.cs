@@ -79,6 +79,12 @@ namespace Strategy.UI
             string cost,
             string time)
         {
+            if (item.Squad)
+            {
+                string roles = string.Empty;
+                for (int i = 0; i < item.Squad.Initial; i++) roles += item.Squad.Slots[i].Model.SelectionFallbackText + "  ";
+                return $"{displayName}  ×{item.Squad.Initial}\nВартість {cost}   Час {time}\n{roles}";
+            }
             UnitData unit = item.UnitData;
 
             if (unit == null)

@@ -52,7 +52,8 @@ namespace Strategy.Core
                 return false;
             }
 
-            if (command.Type == PlayerCommandType.MoveUnits ||
+            if (command.Type >= PlayerCommandType.AttackMove ||
+                command.Type == PlayerCommandType.MoveUnits ||
                 command.Type == PlayerCommandType.AttackTarget ||
                 command.Type == PlayerCommandType.ProduceUnit)
             {

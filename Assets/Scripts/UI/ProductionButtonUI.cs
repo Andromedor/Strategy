@@ -16,8 +16,8 @@ namespace Strategy.UI
     public class ProductionButtonUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerMoveHandler
     {
         private const float TooltipPadding = 12f;
-        private static readonly Color ButtonFillColor = new Color(0.03f, 0.45f, 0.85f, 1f);
-        private static readonly Color DisabledFillColor = new Color(0.48f, 0.54f, 0.58f, 0.85f);
+        private static readonly Color ButtonFillColor = new Color(0.08f, 0.16f, 0.22f, 1f);
+        private static readonly Color DisabledFillColor = new Color(0.15f, 0.19f, 0.23f, 1f);
 
         [SerializeField] private Image _icon;
         [SerializeField] private TMP_Text _fallbackText;
@@ -37,6 +37,8 @@ namespace Strategy.UI
         private Action<ProductionItemData> _onClick;
         private ProductionItemViewModel _model;
         private Image _background;
+        private Vector2 _lastTooltipPointerPosition;
+        private static ProductionButtonUI _tooltipOwner;
         private static RectTransform _tooltipRoot;
         private static TMP_Text _tooltipText;
         private static Canvas _tooltipCanvas;
@@ -65,6 +67,9 @@ namespace Strategy.UI
 
             Bind(ProductionItemViewModel.From(item, int.MaxValue));
             SetProductionState(ProductionButtonRuntimeState.Empty);
+
+            if (_tooltipOwner == this)
+                ShowTooltip(_lastTooltipPointerPosition);
 
             if (_button != null)
             {
@@ -173,7 +178,12 @@ namespace Strategy.UI
                 _button.interactable = isAffordable;
 
             if (_background != null)
-                _background.color = isAffordable ? ButtonFillColor : DisabledFillColor;
+            {
+                bool usesCommandConsole = _background.sprite != null && _background.sprite.name == "CommandConsoleButton";
+                _background.color = usesCommandConsole
+                    ? (isAffordable ? Color.white : new Color(0.48f, 0.54f, 0.58f, 0.85f))
+                    : (isAffordable ? ButtonFillColor : DisabledFillColor);
+            }
         }
 
         /// <summary>
@@ -313,6 +323,7 @@ namespace Strategy.UI
             if (_tooltipRoot == null || _tooltipText == null)
                 return;
 
+            _tooltipOwner = this;
             _tooltipText.text = _model.TooltipText;
             _tooltipText.ForceMeshUpdate();
 
@@ -331,9 +342,10 @@ namespace Strategy.UI
         /// </summary>
         private void MoveTooltip(Vector2 screenPosition)
         {
-            if (_tooltipRoot == null || !_tooltipRoot.gameObject.activeSelf)
+            if (_tooltipOwner != this || _tooltipRoot == null || !_tooltipRoot.gameObject.activeSelf)
                 return;
 
+            _lastTooltipPointerPosition = screenPosition;
             RectTransform buttonRect = transform as RectTransform;
             RectTransform canvasRect = _tooltipCanvas != null
                 ? _tooltipCanvas.transform as RectTransform
@@ -369,8 +381,12 @@ namespace Strategy.UI
         }
 
         /// <summary>Приховує спільний оверлей підказки, якщо він існує.</summary>
-        private static void HideTooltip()
+        private void HideTooltip()
         {
+            if (_tooltipOwner != this)
+                return;
+
+            _tooltipOwner = null;
             if (_tooltipRoot != null)
                 _tooltipRoot.gameObject.SetActive(false);
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Reflection;
+using System.IO;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -122,6 +123,45 @@ namespace Strategy.Tests
         }
 
         [UnityTest]
+        public IEnumerator CustomStartingResourcesAreVisibleOnlyWhenSelected()
+        {
+            yield return LoadMainMenu();
+            Component controller = FindMenuController();
+            Click(GetButton(controller, "_skirmishButton"));
+            Click(GetButton(controller, "_offlineBotsButton"));
+            yield return null;
+
+            Component dropdown = GetField<Component>(controller, "_resourcesDropdown");
+            Component input = GetField<Component>(controller, "_customResourcesInput");
+            Assert.NotNull(dropdown);
+            Assert.NotNull(input);
+            Transform label = input.transform.parent.Find("CustomResourcesInputLabel");
+            Assert.NotNull(label);
+            IList presets = GetField<IList>(controller, "_startingResourcePresets");
+            PropertyInfo value = dropdown.GetType().GetProperty("value");
+            PropertyInfo text = input.GetType().GetProperty("text");
+            PropertyInfo selected = controller.GetType().GetProperty("SelectedResources", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsFalse(input.gameObject.activeInHierarchy);
+            Assert.IsFalse(label.gameObject.activeInHierarchy);
+            Assert.AreEqual(presets[0], selected.GetValue(controller));
+
+            value.SetValue(dropdown, presets.Count);
+            yield return null;
+            Assert.IsTrue(input.gameObject.activeInHierarchy);
+            Assert.IsTrue(label.gameObject.activeInHierarchy);
+            text.SetValue(input, "1750");
+            Assert.AreEqual(1750, selected.GetValue(controller));
+
+            value.SetValue(dropdown, 1);
+            yield return null;
+            Assert.IsFalse(input.gameObject.activeInHierarchy);
+            Assert.IsFalse(label.gameObject.activeInHierarchy);
+            Assert.AreEqual(presets[1], selected.GetValue(controller));
+            value.SetValue(dropdown, presets.Count);
+            Assert.AreEqual(1750, selected.GetValue(controller));
+        }
+
+        [UnityTest]
         public IEnumerator OfflineBotSkirmishLaunchesFromMenuAndSpawnsMatch()
         {
             yield return LoadMainMenu();
@@ -144,6 +184,49 @@ namespace Strategy.Tests
 
             Assert.GreaterOrEqual(CountStaticList(BuildingHealthTypeName, "All"), 2, "A 1v1 bot match should spawn at least two starting bases.");
             Assert.GreaterOrEqual(CountActiveComponents(AiControllerTypeName), 1, "A bot match should create at least one AI controller.");
+        }
+
+        [UnityTest, Explicit("Тривалий сценарій з реальним плануванням AI і навігацією до прапора")]
+        public IEnumerator BotProducesInfantryAndTakesTerritory()
+        {
+            yield return OfflineBotSkirmishLaunchesFromMenuAndSpawnsMatch();
+            float speed = Time.timeScale;
+            try
+            {
+                Time.timeScale = 5;
+                var combat = RequireType("Strategy.Units.UnitCombat, Assembly-CSharp");
+                var points = RequireType("Strategy.Buildings.Outpost, Assembly-CSharp");
+                var all = (IList)combat.GetField("All").GetValue(null);
+                var posts = (IList)points.GetProperty("All").GetValue(null);
+                Assert.AreEqual(1, CountActiveComponents("Strategy.UI.SquadPanelUI, Assembly-CSharp"));
+                int peak = 0;
+                bool captured = false;
+                for (int i = 0; i < 32; i++)
+                {
+                    yield return new WaitForSeconds(5f);
+                    int squads = 0;
+                    string orders = "";
+                    foreach (Component unit in all)
+                    {
+                        var squad = combat.GetProperty("Squad").GetValue(unit);
+                        if (squad == null || !Equals(squad.GetType().GetProperty("Leader").GetValue(squad), unit)) continue;
+                        squads++;
+                        orders += $" {squad.GetType().GetProperty("Order").GetValue(squad)} {unit.transform.position}";
+                    }
+                    peak = Mathf.Max(squads,peak);
+                    float progress = 0;
+                    foreach (var point in posts)
+                    {
+                        progress = Mathf.Max(progress, (float)points.GetProperty("CaptureProgress").GetValue(point));
+                        if (points.GetProperty("Owner").GetValue(point) != null) captured = true;
+                    }
+                    Debug.Log($"SKIRMISH t={(i+1)*5} units={all.Count} squads={squads} buildings={CountStaticList(BuildingHealthTypeName,"All")} progress={progress:F2} captured={captured}{orders}");
+                    if (captured) break;
+                }
+                Assert.Positive(peak);
+                Assert.IsTrue(captured);
+            }
+            finally { Time.timeScale = speed; }
         }
 
         [UnityTest]
@@ -191,6 +274,118 @@ namespace Strategy.Tests
             Assert.NotNull(GameObject.Find("OutsideSouth"));
             Assert.NotNull(GameObject.Find("OutsideEast"));
             Assert.NotNull(GameObject.Find("OutsideWest"));
+        }
+
+        [UnityTest]
+        public IEnumerator BattleCommandCardsStayBelowTabsAndScrollWhenNarrow()
+        {
+            yield return OfflineBotSkirmishLaunchesFromMenuAndSpawnsMatch();
+            RectTransform deck = GameObject.Find("CommandDeck").GetComponent<RectTransform>();
+            RectTransform tabs = deck.Find("CommandTabs").GetComponent<RectTransform>();
+            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 520f);
+            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 218f);
+            Canvas.ForceUpdateCanvases();
+            Click(tabs.Find("BuildTab").GetComponent<Button>());
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+
+            RectTransform viewport = deck.Find("CommandContent/ConstructionPanel").GetComponent<RectTransform>();
+            RectTransform content = viewport.Find("ConstructionScrollContent").GetComponent<RectTransform>();
+            GridLayoutGroup grid = content.GetComponent<GridLayoutGroup>();
+            ScrollRect scroll = viewport.GetComponent<ScrollRect>();
+            Assert.NotNull(viewport.GetComponent<RectMask2D>());
+            Assert.NotNull(scroll);
+            Assert.AreEqual(4, grid.constraintCount);
+            Assert.GreaterOrEqual(content.childCount, 4);
+            Assert.LessOrEqual(BoundsIn(deck, viewport).max.y, BoundsIn(deck, tabs).min.y + 1f);
+            for (int i = 0; i < 4; i++)
+                AssertInside(viewport, (RectTransform)content.GetChild(i));
+
+            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 270f);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            Assert.AreEqual(2, grid.constraintCount);
+            Assert.Greater(content.rect.height, viewport.rect.height);
+            scroll.verticalNormalizedPosition = 0f;
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            AssertInside(viewport, (RectTransform)content.GetChild(content.childCount - 1));
+            Assert.LessOrEqual(BoundsIn(deck, viewport).max.y, BoundsIn(deck, tabs).min.y + 1f);
+        }
+
+        private static Bounds BoundsIn(RectTransform space, RectTransform rect)
+        {
+            Vector3[] corners = new Vector3[4];
+            rect.GetWorldCorners(corners);
+            Bounds bounds = new Bounds(space.InverseTransformPoint(corners[0]), Vector3.zero);
+            for (int i = 1; i < corners.Length; i++)
+                bounds.Encapsulate(space.InverseTransformPoint(corners[i]));
+            return bounds;
+        }
+
+        private static void AssertInside(RectTransform viewport, RectTransform card)
+        {
+            Bounds bounds = BoundsIn(viewport, card);
+            Rect rect = viewport.rect;
+            Assert.GreaterOrEqual(bounds.min.x, rect.xMin - 1f, card.name);
+            Assert.LessOrEqual(bounds.max.x, rect.xMax + 1f, card.name);
+            Assert.GreaterOrEqual(bounds.min.y, rect.yMin - 1f, card.name);
+            Assert.LessOrEqual(bounds.max.y, rect.yMax + 1f, card.name);
+        }
+
+        [UnityTest]
+        public IEnumerator CommandConsoleRepresentativeUiAudit()
+        {
+            MethodInfo audit = RequireType("RtsUiOverflowAudit, Assembly-CSharp-Editor").GetMethod("Audit", BindingFlags.Public | BindingFlags.Static);
+            Assert.NotNull(audit);
+            yield return LoadMainMenu();
+            Component controller = FindMenuController();
+            yield return InspectUi(audit, "01-main-menu", true);
+            Click(GetButton(controller, "_settingsButton"));
+            yield return InspectUi(audit, "02-settings", false);
+            Click(GetButton(controller, "_backFromSettingsButton"));
+            Click(GetButton(controller, "_skirmishButton"));
+            Click(GetButton(controller, "_offlineBotsButton"));
+            yield return InspectUi(audit, "03-skirmish", true);
+            Click(GetButton(controller, "_startOfflineButton"));
+            float deadline = Time.realtimeSinceStartup + 25f;
+            while (SceneManager.GetActiveScene().name != MainSceneName && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.AreEqual(MainSceneName, SceneManager.GetActiveScene().name);
+            for (int i = 0; i < 30; i++)
+                yield return null;
+            yield return InspectUi(audit, "04-hud", true);
+
+            var buildings = (IList)RequireType(BuildingHealthTypeName).GetField("All").GetValue(null);
+            Assert.GreaterOrEqual(buildings.Count, 2);
+            var firstBase = (Component)buildings[0];
+            Type events = RequireType("Strategy.Core.EventManager, Assembly-CSharp");
+            events.GetMethod("RaiseBuildingSelected").Invoke(null, new object[] { firstBase.gameObject });
+            events.GetMethod("RaiseSelectionChanged").Invoke(null, new object[] { new[] { firstBase.gameObject } });
+            yield return InspectUi(audit, "05-selected-base", false);
+            GameObject pause = GameObject.Find("InGamePauseMenu");
+            Assert.NotNull(pause);
+            Component panel = pause.GetComponent(RequireType("Strategy.UI.InGamePauseMenuUI, Assembly-CSharp"));
+            Assert.NotNull(panel);
+            panel.GetType().GetMethod("Open").Invoke(panel, null);
+            try { yield return InspectUi(audit, "06-pause", false); }
+            finally { panel.GetType().GetMethod("Close").Invoke(panel, null); }
+        }
+
+        private static IEnumerator InspectUi(MethodInfo audit, string state, bool screenshot)
+        {
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            Debug.Log($"UI audit state: {state}, screen {Screen.width}x{Screen.height}");
+            audit.Invoke(null, null);
+            if (screenshot && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                string directory = Path.Combine(Application.dataPath, "..", "Logs", "UiAudit");
+                Directory.CreateDirectory(directory);
+                ScreenCapture.CaptureScreenshot(Path.Combine(directory, state + ".png"));
+                yield return null;
+                yield return null;
+            }
         }
 
         private static IEnumerator LoadMainMenu()

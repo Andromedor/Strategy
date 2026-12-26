@@ -5,17 +5,26 @@ namespace Strategy.Units
 {
     internal sealed class UnitPathQuery
     {
+#if UNITY_EDITOR
+        internal static long Paths, Samples;
+#endif
         // Кожен власник запиту повторно використовує свій шлях для перевірки кандидатів.
         private readonly NavMeshPath _path = new();
 
         public static bool Sample(NavMeshAgent agent, Vector3 point, float radius, out NavMeshHit hit)
         {
+#if UNITY_EDITOR
+            Samples++;
+#endif
             var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
             return NavMesh.SamplePosition(point, out hit, radius, filter);
         }
 
         public bool TryResolve(NavMeshAgent agent, Vector3 requested, out Vector3 destination, bool requireComplete = false)
         {
+#if UNITY_EDITOR
+            Paths++;
+#endif
             destination = requested;
             if (!agent.CalculatePath(requested, _path))
                 return false;

@@ -19,7 +19,8 @@ namespace Strategy.AI
 
         [Header("Build")]
         [SerializeField] private BuildingData _factoryData;
-        private BuildingData _barracksData;
+        private BuildingData _barracksData, _medicalData, _researchData;
+        private bool _hasSquad, _needsSquad;
         [SerializeField] private BuildingPlacementGridConfig _gridConfig;
         [SerializeField] private LayerMask _buildingBlockMask;
         [SerializeField, Min(0)] private int _buildSearchRadiusCells = 8;
@@ -27,7 +28,8 @@ namespace Strategy.AI
         private readonly List<UnitCombat> _ownUnits = new();
         private readonly List<GameObject> _squadObjects = new();
         private readonly List<BuildingProduction> _ownFactories = new();
-        private readonly List<GameObject> _factoryObjects = new();
+        private readonly GameObject[] _productionTarget = new GameObject[1];
+        private int _nextFactory;
         private readonly List<ConstructionCenter> _ownConstructionCenters = new();
         private readonly List<BuildingHealth> _ownBuildings = new();
         private readonly List<ProductionItemData> _availableProductionItems = new();
@@ -70,7 +72,11 @@ namespace Strategy.AI
             _playerId = Mathf.Max(0, playerId);
             _profile = profile;
             _factoryData = factoryData;
-            _barracksData = barracksData;
+            var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+            _barracksData = barracksData ? barracksData : registry ? registry.GetBuilding("barracks") : null;
+            _medicalData = registry ? registry.GetBuilding("MedicalCenter") : null;
+            _researchData = registry ? registry.GetBuilding("ResearchCenter") : null;
+            _nextFactory = 0;
             _gridConfig = gridConfig;
             _buildingBlockMask = buildingBlockMask;
             _buildSearchRadiusCells = Mathf.Max(0, buildSearchRadiusCells);
@@ -92,9 +98,13 @@ namespace Strategy.AI
             if (_ownBuildings.Count == 0)
                 return;
 
+            ManageSquads();
             TryUpgradeOutpost();
             TryBuildFactory(context.SimulationTime);
-            TryProduceUnit();
+            bool saveForFacility = _ownUnits.Count >= 3 && Outpost.GetOwnedCount(_team) > 0;
+            bool researching = TryResearch(saveForFacility);
+            if (_needsSquad || !saveForFacility || !researching && !NextProductionBuilding(Profile.DesiredFactoryCount))
+                TryProduceUnit();
 
             if (TryDefend(context.SimulationTime))
                 return;
@@ -144,11 +154,10 @@ namespace Strategy.AI
         private void RefreshWorldState()
         {
             _ownUnits.Clear();
+            _hasSquad = false;
             _ownFactories.Clear();
-            _factoryObjects.Clear();
             _ownConstructionCenters.Clear();
             _ownBuildings.Clear();
-            _availableProductionItems.Clear();
 
             for (int i = 0; i < UnitCombat.All.Count; i++)
             {
@@ -156,6 +165,12 @@ namespace Strategy.AI
                 if (unit == null || unit.IsDead || unit.Team != _team)
                     continue;
 
+                if (unit.Squad != null)
+                {
+                    if (unit.Squad.Leader != unit) continue;
+                    _hasSquad = true;
+                    if (unit.Squad.Locked || unit.Squad.Order == SquadOrder.Reinforce) continue;
+                }
                 UnitSpawnActivator spawnActivator = unit.GetComponent<UnitSpawnActivator>();
                 if (spawnActivator != null && spawnActivator.IsSpawning)
                     continue;
@@ -163,6 +178,7 @@ namespace Strategy.AI
                 _ownUnits.Add(unit);
             }
 
+            _needsSquad = !_hasSquad && Outpost.GetOwnedCount(_team) < Profile.MinimumOwnedOutposts;
             for (int i = 0; i < BuildingProduction.All.Count; i++)
             {
                 BuildingProduction factory = BuildingProduction.All[i];
@@ -170,8 +186,8 @@ namespace Strategy.AI
                     continue;
 
                 _ownFactories.Add(factory);
-                _factoryObjects.Add(factory.gameObject);
-                AddProductionItems(factory);
+                if (factory.PendingWorkCount > 0 && factory.Items.Count > 0 && factory.Items[0] && factory.Items[0].Squad)
+                    _needsSquad = false;
             }
 
             for (int i = 0; i < ConstructionCenter.All.Count; i++)
@@ -189,18 +205,50 @@ namespace Strategy.AI
             }
         }
 
-        private void AddProductionItems(BuildingProduction factory)
+        private bool Order(GameObject actor, PlayerCommandType type, int option = 0)
         {
-            IReadOnlyList<ProductionItemData> items = factory.Items;
+            _productionTarget[0] = actor;
+            return CommandDispatcher.Dispatch(PlayerCommand.Order(type, _team, _playerId, _productionTarget,
+                option: option), PlayerCommandExecutor.Execute);
+        }
 
-            for (int i = 0; i < items.Count; i++)
+        private void ManageSquads()
+        {
+            if (!_hasSquad || !SupportCenter.Find(_team, true)) return;
+            for (int i = _ownUnits.Count - 1; i >= 0; i--)
             {
-                ProductionItemData item = items[i];
-                if (item == null || _availableProductionItems.Contains(item))
-                    continue;
-
-                _availableProductionItems.Add(item);
+                var unit = _ownUnits[i];
+                var squad = unit.Squad;
+                if (squad == null) continue;
+                bool wounded = false;
+                foreach (var m in squad.Members)
+                    if (m && m.NormalizedHealth < .45f) { wounded = true; break; }
+                if (squad.Count == squad.Capacity && !wounded) continue;
+                if (SupportCenter.Home(squad))
+                {
+                    if (squad.Order is not (SquadOrder.Idle or SquadOrder.Hold)) continue;
+                    if (squad.Recovery.Pending > 0 || Order(unit.gameObject, PlayerCommandType.Reinforce) || wounded)
+                        _ownUnits.RemoveAt(i);
+                }
+                else if ((squad.Count * 2 < squad.Data.Initial || wounded || squad.Recovery.Pending > 0) &&
+                         Order(unit.gameObject, PlayerCommandType.Retreat)) _ownUnits.RemoveAt(i);
             }
+        }
+
+        private bool TryResearch(bool save)
+        {
+            var center = SupportCenter.Find(_team, false);
+            if (!center || !ResourceManager.Instance) return false;
+            var progress = ResourceManager.Instance.Research(_team);
+            if (progress.Pending >= 0) return false;
+            for (int i = 0; i <= (int)Technology.CrossTraining; i++)
+            {
+                if (!progress.Available(i)) continue;
+                if (ResourceManager.Instance.GetResource(_team) < center.Rules.Project((Technology)i).Cost + Profile.ResourceReserve)
+                    return save;
+                return Order(center.gameObject, PlayerCommandType.Research, i);
+            }
+            return false;
         }
 
         private void TryUpgradeOutpost()
@@ -226,32 +274,49 @@ namespace Strategy.AI
             }
         }
 
-        private void TryBuildFactory(float simulationTime)
+        private BuildingData NextProductionBuilding(int desiredFactories)
         {
-            AiDifficultyProfile profile = ResolveProfile();
-
-            int barracks = 0;
-            foreach (var factory in _ownFactories)
-                if (_barracksData != null && factory.TryGetComponent(out BuildingGridOccupancy grid) &&
-                    grid.BuildingData == _barracksData) barracks++;
-            int vehicles = _ownFactories.Count - barracks;
-            BuildingData next = vehicles > 0 && barracks == 0 && _barracksData != null
-                ? _barracksData : vehicles < profile.DesiredFactoryCount ? _factoryData : null;
-            if (next == null || next.Prefab == null ||
-                _ownConstructionCenters.Count == 0 ||
-                simulationTime < _nextBuildTime)
+            // Під час будівництва BuildingProduction вимкнено, але будівля вже має здоров'я й займає клітинки.
+            int vehicles = 0;
+            bool hasBarracks = false, medical = false, research = false;
+            foreach (var building in _ownBuildings)
             {
-                return;
+                if (!building.TryGetComponent(out BuildingGridOccupancy grid) || grid.BuildingData == null) continue;
+                if (grid.BuildingData == _factoryData) vehicles++;
+                else if (grid.BuildingData == _barracksData) hasBarracks = true;
+                else if (grid.BuildingData == _medicalData) medical = true;
+                else if (grid.BuildingData == _researchData) research = true;
             }
 
+            if (!hasBarracks && _barracksData != null) return _barracksData;
+            if (vehicles > 0 && _ownUnits.Count >= 3)
+            {
+                if (!medical && _medicalData) return _medicalData;
+                if (!research && _researchData) return _researchData;
+            }
+            return vehicles < desiredFactories ? _factoryData : null;
+        }
+
+        private void TryBuildFactory(float simulationTime)
+        {
+            if (_ownConstructionCenters.Count == 0 || simulationTime < _nextBuildTime)
+                return;
+
+            AiDifficultyProfile profile = ResolveProfile();
+            BuildingData next = NextProductionBuilding(profile.DesiredFactoryCount);
+            if (next == null || next.Prefab == null || _needsSquad && next != _barracksData)
+                return;
+
             if (ResourceManager.Instance != null &&
-                ResourceManager.Instance.GetResource(_team) < next.EconomyCost + profile.ResourceReserve)
+                ResourceManager.Instance.GetResource(_team) < next.EconomyCost + (_needsSquad && next == _barracksData ? 0 : profile.ResourceReserve))
             {
                 return;
             }
 
             ConstructionCenter center = _ownConstructionCenters[0];
-            Vector3 direction = next == _barracksData ? center.transform.right : center.transform.forward;
+            Vector3 direction = next == _barracksData ? center.transform.right :
+                next == _medicalData ? -center.transform.right : next == _researchData ? -center.transform.forward :
+                center.transform.forward;
             Vector3 targetPosition = center.Position + direction * Mathf.Min(12f, center.BuildRadius * 0.5f);
             PlayerCommand command = PlayerCommand.BuildStructure(_team, _playerId, next, targetPosition);
 
@@ -268,30 +333,37 @@ namespace Strategy.AI
         private void TryProduceUnit()
         {
             AiDifficultyProfile profile = ResolveProfile();
-
-            if (_ownFactories.Count == 0 || _availableProductionItems.Count == 0)
-                return;
-
-            int pendingLimit = _ownFactories.Count * profile.MaxPendingWorkPerFactory;
-            int currentPending = 0;
-            for (int i = 0; i < _ownFactories.Count; i++)
-                currentPending += _ownFactories[i].PendingWorkCount;
-
-            if (currentPending >= pendingLimit)
-                return;
-
-            ProductionItemData item = profile.SelectProductionItem(_availableProductionItems);
-            if (item == null)
-                return;
-
-            if (ResourceManager.Instance != null &&
-                ResourceManager.Instance.GetResource(_team) < item.Cost + profile.ResourceReserve)
+            int budget = ResourceManager.Instance == null ? int.MaxValue :
+                ResourceManager.Instance.GetResource(_team) - (_needsSquad ? 0 : profile.ResourceReserve);
+            int bestWork = profile.MaxPendingWorkPerFactory;
+            int selected = -1;
+            // За однакового навантаження чергуємо будівлі, незалежно від розміру їхніх каталогів.
+            for (int i = 0; i < _ownFactories.Count && bestWork > 0; i++)
             {
-                return;
+                int index = (_nextFactory + i) % _ownFactories.Count;
+                var factory = _ownFactories[index];
+                if (factory.PendingWorkCount >= bestWork || !factory.CanAcceptOrders) continue;
+                var items = factory.Items;
+                for (int j = 0; j < items.Count; j++)
+                {
+                    if (!BuildingProduction.IsValidProductionItem(items[j]) || items[j].Cost > budget ||
+                        _needsSquad && !items[j].Squad) continue;
+                    if (selected != index)
+                    {
+                        selected = index;
+                        bestWork = factory.PendingWorkCount;
+                        _availableProductionItems.Clear();
+                    }
+                    _availableProductionItems.Add(items[j]);
+                }
             }
 
-            PlayerCommand command = PlayerCommand.ProduceUnit(_team, _playerId, _factoryObjects, item);
-            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
+            if (selected < 0) return;
+            var item = profile.SelectProductionItem(_availableProductionItems);
+            _productionTarget[0] = _ownFactories[selected].gameObject;
+            PlayerCommand command = PlayerCommand.ProduceUnit(_team, _playerId, _productionTarget, item);
+            if (CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute))
+                _nextFactory = selected + 1;
         }
 
         private bool TryDefend(float simulationTime)
@@ -326,12 +398,14 @@ namespace Strategy.AI
             if (target == null)
                 return false;
 
-            SelectClosestUnits(target.transform.position, Mathf.Min(_ownUnits.Count, profile.CaptureSquadSize), _squadObjects);
+            foreach (var unit in _ownUnits)
+                if (unit.Squad != null && unit.Squad.Zone && unit.Squad.Zone.Point == target) return false;
+            SelectClosestUnits(target.transform.position, 1, _squadObjects, true);
 
             if (_squadObjects.Count == 0)
                 return false;
 
-            PlayerCommand command = PlayerCommand.MoveUnits(_team, _playerId, _squadObjects, target.transform.position);
+            PlayerCommand command = PlayerCommand.Order(PlayerCommandType.Capture, _team, _playerId, _squadObjects, target: target.transform);
             if (!CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute))
                 return false;
 
@@ -422,7 +496,7 @@ namespace Strategy.AI
             return transform.position;
         }
 
-        private void SelectClosestUnits(Vector3 targetPosition, int maxCount, List<GameObject> results)
+        private void SelectClosestUnits(Vector3 targetPosition, int maxCount, List<GameObject> results, bool infantryOnly = false)
         {
             results.Clear();
             maxCount = Mathf.Max(0, maxCount);
@@ -435,7 +509,8 @@ namespace Strategy.AI
                 for (int i = 0; i < _ownUnits.Count; i++)
                 {
                     UnitCombat unit = _ownUnits[i];
-                    if (unit == null || results.Contains(unit.gameObject))
+                    if (unit == null || results.Contains(unit.gameObject) || unit.Squad?.Order == SquadOrder.Capture ||
+                        infantryOnly && unit.Squad == null)
                         continue;
 
                     float distanceSqr = (unit.transform.position - targetPosition).sqrMagnitude;

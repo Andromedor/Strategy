@@ -15,8 +15,9 @@ namespace Strategy.Core
             Vector3 targetPosition,
             Transform targetTransform,
             BuildingData buildingData,
-            ProductionItemData productionItem)
+            ProductionItemData productionItem, int option = 0)
         {
+            Option = option;
             Type = type;
             Team = team;
             PlayerId = Mathf.Max(0, playerId);
@@ -26,6 +27,12 @@ namespace Strategy.Core
             BuildingData = buildingData;
             ProductionItem = productionItem;
         }
+
+        public int Option { get; }
+
+        public static PlayerCommand Order(PlayerCommandType type, TeamType team, int playerId,
+            IReadOnlyList<GameObject> units, Vector3 position = default, Transform target = null, int option = 0)
+            => new(type, team, playerId, units, position, target, null, null, option);
 
         public PlayerCommandType Type { get; }
         public TeamType Team { get; }
@@ -127,6 +134,7 @@ namespace Strategy.Core
         AttackTarget,
         BuildStructure,
         ProduceUnit,
-        UpgradeOutpost
+        UpgradeOutpost,
+        AttackMove, Hold, Stance, Capture, Research, Rearm, Reinforce, Retreat
     }
 }

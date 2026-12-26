@@ -203,7 +203,7 @@ public static class RtsHudBuilder
     {
         // Індикатори будівель мають власні Canvas. Перебудова HUD не повинна очищати їх.
         Canvas fallback = null;
-        foreach (Canvas canvas in Object.FindObjectsByType<Canvas>())
+        foreach (Canvas canvas in SceneObjectQuery.FindAll<Canvas>())
         {
             if (!canvas.isRootCanvas || canvas.renderMode == RenderMode.WorldSpace ||
                 canvas.gameObject.scene != SceneManager.GetActiveScene())
@@ -308,7 +308,7 @@ public static class RtsHudBuilder
     /// </summary>
     private static void RemoveLegacyResourceStatus()
     {
-        OutpostStatusUI[] statuses = Object.FindObjectsByType<OutpostStatusUI>(
+        OutpostStatusUI[] statuses = SceneObjectQuery.FindAll<OutpostStatusUI>(
             FindObjectsInactive.Include);
 
         for (int i = 0; i < statuses.Length; i++)
@@ -994,7 +994,7 @@ public static class RtsHudBuilder
                 errors.Add("TopResources background should be compact and avoid empty space.");
         }
 
-        OutpostStatusUI[] statuses = Object.FindObjectsByType<OutpostStatusUI>(
+        OutpostStatusUI[] statuses = SceneObjectQuery.FindAll<OutpostStatusUI>(
             FindObjectsInactive.Include);
 
         int topStatusCount = 0;

@@ -20,6 +20,8 @@ namespace Strategy.Units
         public InfantryWeapon Held => _held;
         public bool Wounded => _combat.NormalizedHealth <= _woundThreshold;
         public bool Staggered => Time.time < _recoverAt;
+        public float RecoveryRemaining => Mathf.Max(0f, _recoverAt - Time.time);
+        public float ImmobilizationRemaining => Mathf.Max(0f, _motor.ImmobilizedUntil - Time.time);
         public event Action Changed;
         public event Action<bool> Hit;
 
@@ -70,7 +72,15 @@ namespace Strategy.Units
             if (unit == gameObject) _requested = InfantryWeapon.Nearest(destination, 1.25f);
         }
 
+        internal void RequestPickup(InfantryWeapon item) => _requested = item;
+
         public void CancelPickup() => _requested = null;
+
+        public void RestoreRecovery(float recoverySeconds, float immobilizationSeconds)
+        {
+            _recoverAt = Time.time + Mathf.Max(0f, recoverySeconds);
+            _motor.ImmobilizedUntil = Time.time + Mathf.Max(0f, immobilizationSeconds);
+        }
 
         internal void CheckPickup()
         {
@@ -84,6 +94,7 @@ namespace Strategy.Units
         public bool TryPickup(InfantryWeapon item)
         {
             if (_combat.IsDead || Staggered || item == null || !item.IsDropped ||
+                (_combat.Squad != null && !_combat.Squad.Equipment.Compatible(_combat, item.Profile)) ||
                 (item.LandingPoint - transform.position).sqrMagnitude > _reach * _reach) return false;
             // Спершу вилучаємо предмет із доступних. Заміна не створює другу копію зброї.
             item.MountOn(_pivot);

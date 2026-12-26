@@ -30,5 +30,28 @@ namespace Strategy.Buildings
                     center.Medical == medical && center.Ready(team)) return center;
             return null;
         }
+
+        public static bool IsBase(ConstructionCenter center, TeamType team) =>
+            center && center.isActiveAndEnabled && !center.GetComponentInParent<Outpost>() &&
+            center.TryGetOwningTeam(out var owner) && owner == team && !BuildingConstructionState.IsConstructing(center) &&
+            center.TryGetComponent(out BuildingHealth health) && health.isActiveAndEnabled && !health.IsDead;
+
+        public static ConstructionCenter Home(SquadController squad)
+        {
+            if (squad.Count == 0) return null;
+            foreach (var center in ConstructionCenter.All)
+            {
+                if (!IsBase(center, squad.Team)) continue;
+                bool inside = true;
+                foreach (var unit in squad.Members)
+                    if (unit && (!unit.isActiveAndEnabled || !center.IsInsideBuildArea(unit.transform.position)))
+                    {
+                        inside = false;
+                        break;
+                    }
+                if (inside) return center;
+            }
+            return null;
+        }
     }
 }

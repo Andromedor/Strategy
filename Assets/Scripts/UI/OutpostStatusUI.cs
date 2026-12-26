@@ -21,6 +21,8 @@ namespace Strategy.UI
         {
             ResourceManager.OnResourceChanged += OnResourceChanged;
             Outpost.OnStatsChanged += Refresh;
+            EventManager.OnConstructionCentersChanged += Refresh;
+            EventManager.OnBuildingDestroyed += OnBuildingDestroyed;
             Refresh();
         }
 
@@ -28,6 +30,8 @@ namespace Strategy.UI
         {
             ResourceManager.OnResourceChanged -= OnResourceChanged;
             Outpost.OnStatsChanged -= Refresh;
+            EventManager.OnConstructionCentersChanged -= Refresh;
+            EventManager.OnBuildingDestroyed -= OnBuildingDestroyed;
         }
 
         private void Start()
@@ -40,12 +44,15 @@ namespace Strategy.UI
             Refresh();
         }
 
+        private void OnBuildingDestroyed(GameObject _) => Refresh();
+
         private void Refresh()
         {
             int playerResource = ResourceManager.Instance != null ? ResourceManager.Instance.Resource : 0;
             TeamType localTeam = LocalPlayerContext.LocalTeam;
             int capturedOutposts = Outpost.GetOwnedCount(localTeam);
-            int resourcePerMinute = Mathf.RoundToInt(Outpost.GetResourcePerMinute(localTeam));
+            float baseIncome = ResourceManager.Instance != null ? ResourceManager.Instance.BaseIncomePerMinute(localTeam) : 0f;
+            int resourcePerMinute = Mathf.RoundToInt(Outpost.GetResourcePerMinute(localTeam) + baseIncome);
 
             SetText(_zonesValueText, capturedOutposts.ToString());
             SetText(_moneyValueText, playerResource.ToString());

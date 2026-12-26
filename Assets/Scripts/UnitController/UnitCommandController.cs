@@ -39,6 +39,7 @@ namespace Strategy.Units
         private readonly List<GameObject> _dragBuildingBuffer = new();
         private readonly List<Vector3> _dragGroundCornerBuffer = new();
         private readonly List<GameObject> _commandTargetBuffer = new();
+        private UnitPathQuery _moveQuery;
         private UnityEngine.Camera _camera;
         private Vector3 _startPoint;
         private Vector2 _dragStartScreenPoint;
@@ -104,6 +105,9 @@ namespace Strategy.Units
         {
             if (Mouse.current == null)
                 return;
+
+            if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame && _selections.Count > 0)
+                DispatchOrder(PlayerCommandType.Hold);
 
             if (Mouse.current.rightButton.wasPressedThisFrame && _selections.Count > 0 &&
                 !BuildingPlacementManager.ConsumesWorldClick && !IsPointerOverUi())
@@ -206,8 +210,31 @@ namespace Strategy.Units
                 return;
             }
 
+            bool attackMove = Keyboard.current != null && Keyboard.current.aKey.isPressed;
+            if (!attackMove && Physics.Raycast(ray, out var zoneHit, 1000f, LayerMask.GetMask("OutpostZone"), QueryTriggerInteraction.Collide)
+                && zoneHit.collider.GetComponentInParent<OutpostCaptureZone>() is { } zone &&
+                zone.CanTake(LocalPlayerContext.LocalTeam) && _selections.Exists(IsSquad))
+            {
+                DispatchOrder(PlayerCommandType.Capture, target: zone.transform);
+                return;
+            }
+
             if (Physics.Raycast(ray, out RaycastHit groundHit, 1000f, _cubeMask))
-                DispatchMoveCommand(groundHit.point);
+            {
+                if (attackMove)
+                    DispatchOrder(PlayerCommandType.AttackMove, groundHit.point);
+                else DispatchMoveCommand(groundHit.point);
+            }
+        }
+
+        private static bool IsSquad(GameObject unit) =>
+            unit && unit.TryGetComponent(out UnitCombat member) && member.Squad != null;
+
+        private void DispatchOrder(PlayerCommandType type, Vector3 position = default, Transform target = null)
+        {
+            var command = PlayerCommand.Order(type, LocalPlayerContext.LocalTeam, LocalPlayerContext.LocalPlayerId,
+                SnapshotCommandableUnits(), position, target);
+            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
         }
 
         private void DispatchAttackCommand(Transform enemy)
@@ -328,6 +355,12 @@ namespace Strategy.Units
                     ? targetPoint
                     : GetChessFormationPosition(targetPoint, formationIndex, formationSpacing, rotation);
 
+                if (selection.TryGetComponent(out UnitCombat member) && member.Squad != null)
+                {
+                    accepted |= member.Squad.Move(destination, false);
+                    continue;
+                }
+
                 if (spawnActivator != null && spawnActivator.IsSpawning)
                 {
                     Vector3 queuedDestination = ResolveQueuedSpawnMoveDestination(agent, destination);
@@ -439,31 +472,12 @@ namespace Strategy.Units
             float clearanceRadius,
             out Vector3 resolvedDestination)
         {
-            resolvedDestination = requestedDestination;
-            NavMeshPath path = new NavMeshPath();
-
-            if (!agent.CalculatePath(resolvedDestination, path))
+            _moveQuery ??= new UnitPathQuery();
+            if (!_moveQuery.TryResolve(agent, requestedDestination, out resolvedDestination))
                 return false;
 
-            if (path.status == NavMeshPathStatus.PathComplete)
-                return true;
-
-            if (path.status != NavMeshPathStatus.PathPartial ||
-                path.corners == null ||
-                path.corners.Length < 2)
-                return false;
-
-            Vector3 reachablePoint = path.corners[path.corners.Length - 1];
-            float minMoveDistance = Mathf.Max(0.25f, agent.stoppingDistance + 0.1f);
-
-            if ((reachablePoint - agent.transform.position).sqrMagnitude <= minMoveDistance * minMoveDistance)
-                return false;
-
-            if (IsDestinationBlocked(agent, reachablePoint, clearanceRadius))
-                return false;
-
-            resolvedDestination = reachablePoint;
-            return true;
+            return resolvedDestination == requestedDestination ||
+                   !IsDestinationBlocked(agent, resolvedDestination, clearanceRadius);
         }
 
         private IEnumerable<Vector3> GetDestinationCandidates(NavMeshAgent agent, Vector3 center)
@@ -564,6 +578,8 @@ namespace Strategy.Units
                     continue;
 
                 spacing = Mathf.Max(spacing, ResolveDestinationSpacing(agent));
+                if (selection.TryGetComponent(out UnitCombat member) && member.Squad != null)
+                    spacing = Mathf.Max(spacing, member.Squad.Data.Spacing * 5);
             }
 
             return spacing;
@@ -590,11 +606,7 @@ namespace Strategy.Units
             float radius,
             out NavMeshHit hit)
         {
-            return NavMesh.SamplePosition(
-                destination,
-                out hit,
-                Mathf.Max(0.05f, radius),
-                agent.areaMask);
+            return UnitPathQuery.Sample(agent, destination, Mathf.Max(0.05f, radius), out hit);
         }
 
         /// <summary>Переміщує агента до найближчої точки NavMesh, якщо він якимось чином зійшов з поверхні; повертає false, якщо відновлення не вдалося.</summary>
@@ -603,11 +615,7 @@ namespace Strategy.Units
             if (agent.isOnNavMesh)
                 return true;
 
-            if (!NavMesh.SamplePosition(
-                    agent.transform.position,
-                    out NavMeshHit hit,
-                    _navMeshFallbackSampleRadius,
-                    agent.areaMask))
+            if (!UnitPathQuery.Sample(agent, agent.transform.position, _navMeshFallbackSampleRadius, out NavMeshHit hit))
             {
                 return false;
             }
@@ -1142,8 +1150,8 @@ namespace Strategy.Units
             if (candidate == null || !BelongsToPlayer(candidate))
                 return false;
 
-            unit = candidate;
-            return true;
+            unit = SquadController.Root(candidate);
+            return unit != null;
         }
 
         private static bool TryResolveBuildingRoot(Collider collider, out GameObject building)
@@ -1162,6 +1170,13 @@ namespace Strategy.Units
 
             if (selection == null || selection.GetComponentInParent<Outpost>() != null)
                 return false;
+
+            var support = selection.GetComponentInParent<SupportCenter>();
+            if (support && support.Ready(LocalPlayerContext.LocalTeam))
+            {
+                building = support.gameObject;
+                return true;
+            }
 
             BuildingProduction factory = selection.GetComponentInParent<BuildingProduction>();
             if (factory != null)
@@ -1230,6 +1245,9 @@ namespace Strategy.Units
         {
             if (destroyed == null || _selections == null || !_selections.Remove(destroyed))
                 return;
+
+            var successor = SquadController.Root(destroyed);
+            if (successor && successor != destroyed) TryAddSelection(successor, false);
 
             PublishSelectionChanged();
         }

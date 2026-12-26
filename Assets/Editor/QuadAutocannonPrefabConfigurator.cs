@@ -149,8 +149,8 @@ public static class QuadAutocannonPrefabConfigurator
 
             if (productionData == null)
                 errors.Add("LightTankProduction data is missing.");
-            else if (productionData.Cost > 35 || productionData.Cost <= 0)
-                errors.Add("Quad production cost should be a low non-zero value.");
+            else if (productionData.Cost <= 0 || productionData.ProductionTime <= 0f)
+                errors.Add("Quad production cost and time must be positive.");
         }
         finally
         {
@@ -362,8 +362,8 @@ public static class QuadAutocannonPrefabConfigurator
         productionData.Configure(
             "Quad Autocannon",
             AssetDatabase.LoadAssetAtPath<UnitData>(UnitDataPath),
-            30,
-            2f);
+            productionData.Cost,
+            productionData.ProductionTime);
         EditorUtility.SetDirty(productionData);
     }
 

@@ -1,0 +1,7 @@
+{
+    "name": "Strategy.EditModeTests",
+    "rootNamespace": "Strategy.Tests",
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"],
+    "autoReferenced": false
+}
