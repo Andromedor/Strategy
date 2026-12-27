@@ -6,8 +6,8 @@ namespace Strategy.Art.Editor
 {
     internal static class FieldGear
     {
-        private static readonly Color32 Hide = new(49, 40, 39, 255);
-        private static readonly Color32 Webbing = new(46, 45, 49, 255);
+        private static readonly Color32 Hide = new(56, 46, 43, 224);
+        private static readonly Color32 Webbing = new(58, 57, 62, 245);
 
         // Кріплення рухаються разом із корпусом. Силует спорядження зберігає початковий фах після обміну зброєю.
         internal static void Add(PanelMesh p, InfantryArm role, bool female)
@@ -92,7 +92,9 @@ namespace Strategy.Art.Editor
             p.Beam(Team, Point(.027f), Point(.135f), .043f,.041f,8);
             p.Beam(Bronze, Point(.135f), Point(.152f), .044f,.041f,8);
             p.Beam(Gold, Point(.925f), end, .029f,.021f,8);
+            int ribbon = p.VertexCount;
             p.Tress(Team, Point(.134f), V(-.288f,-.069f,-.27f), V(-.358f,-.267f,-.281f), .019f);
+            p.MarkCloth(ribbon,Point(.134f).y,-.267f,.7f);
         }
 
         private static void OpticsCase(PanelMesh p)

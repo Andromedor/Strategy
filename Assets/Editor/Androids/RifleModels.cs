@@ -9,9 +9,9 @@ namespace Strategy.Art.Editor
 {
     internal static class RifleModels
     {
-        private static readonly Color32 Cloth=new(26,24,29,255), Fold=new(42,39,44,255),
-            Leather=new(30,28,30,170), Thread=new(154,143,120,255), Glove=new(22,21,23,255),
-            Pearl=new(212,206,194,255), Blush=new(144,83,73,255);
+        private static readonly Color32 Cloth=new(48,48,55,245), Fold=new(62,61,68,245),
+            Leather=new(39,36,39,224), Thread=new(137,128,111,245), Glove=new(35,33,37,224),
+            Pearl=new(204,201,192,255), Blush=new(128,86,80,250);
 
         public static void Build(Frame frame,bool female, UnitData data)
         {
@@ -19,7 +19,10 @@ namespace Strategy.Art.Editor
             var role = data.Weapon;
             bool heavy = role == InfantryArm.Glaive || role == InfantryArm.Launcher;
             var p=new PanelMesh();
-            float w=female?.166f:.197f, hip=female?.168f:.155f;
+            float w=female?.170f:.197f, hip=female?.164f:.155f;
+            // Візуальний профіль відрізняється за роллю без зміни довжин суглобів.
+            if(role==InfantryArm.Marksman) w*=.96f;
+            if(heavy) w*=1.035f;
             p.Spindle(Cloth,22,new(hip,-.064f,.115f,0),new(hip,.008f,.118f,0),
                 new(w*.72f,.158f,.084f,.012f),new(w*.8f,.23f,.095f,.024f),
                 new(w*.95f,.326f,.136f,.041f),new(w,.404f,.115f,.038f),
@@ -46,7 +49,7 @@ namespace Strategy.Art.Editor
                 p.Beam(Thread,V(0,.376f,.176f),V(s*.05f,.444f,.142f),.004f,.002f,6);
                 p.Plate(Leather,V(s*.137f,.083f,-.062f),V(.058f,.097f,.109f),.017f,roll:-s*15);
                 p.Plate(Bronze,V(s*.156f,.091f,-.048f),V(.027f,.027f,.029f),.006f);
-                p.Plate(Team,V(s*w,.479f,.045f),V(.095f,.027f,.136f),.017f,roll:-s*11);
+                p.Plate(Team,V(s*w,.473f,.045f),V(.095f,.019f,.125f),.017f,roll:-s*11);
                 p.Beam(Leather,V(0,.13f,-.092f),V(s*w,.448f,-.045f),.014f);
             }
             p.Beam(Team,V(0,.423f,.14f),V(0,.458f,.133f),.017f,.011f);
@@ -56,7 +59,7 @@ namespace Strategy.Art.Editor
             if (heavy) SpecialistKit.Helmet(frame,chest,role);
             else Head(frame,chest,female,role);
             if (heavy || data.IsMelee) SpecialistKit.Faulds(frame,hip);
-            else if (female) Garment(frame,hip);
+            else if (female) Garment(frame,hip,role==InfantryArm.Marksman);
             else FieldJacket(frame);
             var pivot=Child(chest,"Rifle",V(.107f,.429f,.143f));
             Transform weapon=data.IsMelee ? SpecialistKit.Blade(frame,pivot,role) :
@@ -91,19 +94,20 @@ namespace Strategy.Art.Editor
                 coat.Beam(Gold,V(side*.055f,-.016f,.125f),V(side*.055f,-.016f,.132f),.009f);
                 coat.Beam(Fold,V(side*.083f,.015f,.109f),V(side*.158f,-.026f,.068f),.01f);
             }
+            coat.MarkCloth(0,.071f,-.105f,.65f);
             frame.Part("Coat",V(0,.986f,0),coat);
         }
 
-        private static void Garment(Frame frame,float hip)
+        private static void Garment(Frame frame,float hip,bool marksman)
         {
             var skirt=new PanelMesh();
-            const float r=.33f,h=-.268f;
+            float r=marksman?.285f:.315f,h=marksman?-.243f:-.284f;
             Vector3 Folded(int index,float a,Vector3 v)
             {
                 float t=Clamp01((.09f-v.y)/(.09f-h));
-                float fold=Sin(13*a+.36f*t);
+                float fold=Sin(11*a+.43f*t)+.27f*Sin(21*a-t*.9f);
                 float back=Max(0,-Sin(a));
-                v.x*=1+.059f*fold*t;
+                v.x*=1+.07f*fold*t;
                 v.z+=t*t*(.012f*fold-.023f);
                 v.y-=t*t*(back*.096f+.012f*Cos(5*a));
                 return v;
@@ -112,29 +116,33 @@ namespace Strategy.Art.Editor
                 new(hip+.039f,-.047f,.171f,0),new(hip*.93f,.075f,.117f,0));
             skirt.Profile(Thread,64,Folded,new(r+.003f,h+.006f,r*.82f+.004f,0),new(r+.003f,h+.011f,r*.82f+.004f,0));
             skirt.Profile(Leather,64,Folded,new(r+.002f,h+.016f,r*.82f+.002f,0),new(r*.96f,h+.04f,r*.8f,0));
-            for(int j=0;j<24;j++)
+            for(int j=0;j<PanelMesh.CountForDetail(24,8);j++)
             {
-                float a=j*PI/12;
+                int hemCount=PanelMesh.CountForDetail(24,8); float arc=2*PI/hemCount, a=j*arc;
                 Vector3 Hem(float angle,float lift) => Folded(0,angle,V((r+.01f-lift*.28f)*Cos(angle),h+lift,
                     (r*.82f+.011f-lift*.21f)*Sin(angle)));
-                skirt.Beam(Thread,Hem(a,.023f),Hem(a+.116f,j%2==0?.068f:.045f),.0027f,.002f,5);
-                skirt.Beam(Thread,Hem(a+.116f,j%2==0?.068f:.045f),Hem(a+.245f,.023f),.002f,.0027f,5);
+                skirt.Beam(Thread,Hem(a,.023f),Hem(a+arc*.46f,j%2==0?.068f:.045f),.0027f,.002f,5);
+                skirt.Beam(Thread,Hem(a+arc*.46f,j%2==0?.068f:.045f),Hem(a+arc*.94f,.023f),.002f,.0027f,5);
             }
+            skirt.MarkCloth(0,.038f,-.34f,1f);
             frame.Part("Coat",V(0,.986f,0),skirt);
         }
 
         private static void Head(Frame frame,Transform chest,bool female,InfantryArm role)
         {
             var p=new PanelMesh();
-            Color32 skin=female?new(239,200,176,255):new(218,177,152,255);
-            p.Spindle(skin,24,new(.017f,-.113f,.031f,.065f),new(.045f,-.098f,.062f,.041f),
-                new(.073f,-.063f,.086f,.021f),new(.089f,-.025f,.096f,.014f),
+            Color32 skin=female?new(223,187,164,250):new(202,164,140,250);
+            if(role==InfantryArm.Marksman) skin=new(215,175,151,250);
+            if(role==InfantryArm.Sabre) skin=new(230,191,164,250);
+            float jaw=female?(role==InfantryArm.Sabre?1.03f:.93f):1.12f;
+            p.Spindle(skin,28,new(.023f,-.114f,.033f,.064f),new(.046f*jaw,-.099f,.060f,.041f),
+                new(.073f*jaw,-.064f,.084f,.021f),new(.086f,-.025f,.096f,.014f),
                 new(.088f,.033f,.098f,.008f),new(.083f,.081f,.089f,.001f),new(.033f,.119f,.039f,0));
-            p.Spindle(skin,10,new(.009f,-.061f,.006f,.107f),new(.011f,-.053f,.01f,.113f),
-                new(.006f,-.022f,.008f,.104f));
+            p.Spindle(skin,12,new(.008f,-.061f,.006f,.107f),new(.010f,-.052f,.011f,.111f),
+                new(.006f,-.034f,.008f,.109f),new(.004f,-.019f,.005f,.101f));
             foreach(int s in Sides)
             {
-                p.Beam(Blush,V(0,-.077f,.108f),V(s*.019f,-.075f,.104f),.0029f,.001f,5);
+                p.Beam(Blush,V(0,-.078f,.108f),V(s*.018f,-.076f,.104f),.0022f,.0008f,7);
                 p.Beam(skin,V(.084f*s,-.039f,.003f),V(.091f*s,.014f,.002f),.015f);
                 p.Beam(Thread,V(.093f*s,-.037f,.004f),V(.094f*s,-.068f,.004f),.004f,.001f,6);
             }
@@ -152,7 +160,7 @@ namespace Strategy.Art.Editor
             Color32 hair=female?new(232,230,219,255):new(213,210,202,255);
             if(mask) hair=new(223,194,139,255);
             if(role==InfantryArm.Marksman) hair=new(138,64,48,255);
-            Color32 roots=(Color32)Color.Lerp(hair,Cloth,.22f);
+            Color32 roots=(Color32)Color.Lerp(hair,Cloth,.11f);
             p.Spindle(roots,28,new(.102f,.002f,.104f,-.012f),new(.11f,.067f,.115f,-.008f),
                 new(.081f,.116f,.092f,-.003f),new(.044f,.137f,.052f,-.01f),new(.006f,.142f,.01f,0));
             Hair(p,hair,female,role);
@@ -162,18 +170,21 @@ namespace Strategy.Art.Editor
             {
                 ties.Arc(Black,V(0,-.029f,-.002f),.126f,.012f,.024f,0,180,90,22);
                 ties.Beam(Bronze,V(0,0,0),V(0,.019f,-.062f),.056f,.05f);
-                for(int j=0;j<13;j++)
+                int freeStrands=PanelMesh.CountForDetail(10,4); int start=ties.VertexCount; for(int j=0;j<freeStrands;j++)
                 {
                     float a=j*.78f, l=mask?.54f:role==InfantryArm.Marksman?.256f:.363f;
                     var shade=(Color32)Color.Lerp(hair,j%3==0?Pearl:Leather,.044f*(j%5));
                     ties.Lock(shade,V(0,.004f,-.016f),V(.11f*Cos(a),.109f,-.193f),
-                        V(.069f*Cos(a)+.035f,-l+.052f*Sin(a),-.133f+.066f*Sin(a)),.027f);
+                        V(.069f*Cos(a)+.035f,-l+.052f*Sin(a),-.133f+.066f*Sin(a)),.031f);
                 }
+                ties.MarkCloth(start,.02f,-.49f,.45f);
             }
             else
             {
+                int start=ties.VertexCount;
                 foreach(int s in Sides)
                     ties.Tress(Black,V(0,-.031f,.009f),V(.045f*s,-.105f,-.068f),V(.077f*s,-.267f,-.089f),.013f);
+                ties.MarkCloth(start,-.03f,-.267f,.85f);
             }
             frame.Part("Ties",V(0,.055f,-.094f),ties,head);
         }
@@ -181,9 +192,9 @@ namespace Strategy.Art.Editor
         private static void Hair(PanelMesh hair,Color32 color,bool female,InfantryArm role)
         {
             // Дві зміщені сукупності пасом закривають проділ, тонкий верхній шар розбиває силует.
-            for(int layer=0;layer<3;layer++)
+            int layers=PanelMesh.BuildDetail==0?3:PanelMesh.BuildDetail==1?2:1; for(int layer=0;layer<layers;layer++)
             {
-                int count=layer==2?27:36;
+                int count=PanelMesh.CountForDetail(layer==2?12:layer==1?20:26,8);
                 for(int i=0;i<count;i++)
                 {
                     float a=2*PI*(i+.42f*layer)/count;
@@ -192,46 +203,26 @@ namespace Strategy.Art.Editor
                     float length=role==InfantryArm.Sabre?.047f:role==InfantryArm.Marksman?.088f:female?.15f:.067f;
                     float end=fringe?.012f+.023f*jitter+.009f*x:-length*(1-.34f*z)+.012f*jitter;
                     if(fringe && role==InfantryArm.Sabre) end+=.037f;
-                    float sweep=(female?-.042f:.032f)+.013f*Sin(a*4+layer);
+                    float sweep=(role==InfantryArm.Marksman?-.067f:role==InfantryArm.Sabre?.032f:female?-.028f:.042f)+.013f*Sin(a*3+layer);
                     var root=V(-sweep*.64f+x*.018f,.14f+.002f*layer,-.022f+z*.017f);
                     float lift=layer*.007f+.005f*jitter;
-                    var bend=V(x*(.161f+lift)+sweep*Max(z,0),.111f+lift,(.176f+lift)*z+(fringe?.034f:-.015f));
+                    var bend=V(x*(.145f+lift)+sweep*Max(z,0),.109f+lift,(.155f+lift)*z+(fringe?.025f:-.011f));
                     var tip=V(.112f*x+sweep*Max(0,z)+.01f*jitter,end+.008f*layer,
                         fringe?.129f-.046f*x*x:.111f*z-.018f);
                     if(layer==2) tip+=V(x*.015f,-.025f,z*.012f);
                     var shade=(Color32)Color.Lerp(color,jitter>0?Color.white:Cloth,.15f*Abs(jitter));
-                    hair.Lock(shade,root,bend,tip,layer==2?.0027f:.021f-layer*.007f+.003f*jitter);
+                    hair.Lock(shade,root,bend,tip,layer==2?.0032f:.028f-layer*.005f+.003f*jitter);
                 }
             }
-        }
-
-        private static void Shorts(PanelMesh thigh,PanelMesh boot,int side)
-        {
-            var skin=new Color32(218,177,152,255);
-            thigh.Spindle(skin,18,new(.042f,-.477f,.043f,.007f),new(.053f,-.451f,.055f,.007f),new(.054f,-.422f,.058f,.006f),
-                new(.059f,-.37f,.062f,.005f),new(.069f,-.29f,.073f,.002f));
-            thigh.Spindle(Cloth,22,new(.081f,-.334f,.091f,.005f),new(.084f,-.301f,.091f,.004f),
-                new(.084f,-.249f,.093f,-.002f),new(.091f,-.123f,.105f,0),new(.093f,-.058f,.108f,0),
-                new(.087f,.051f,.089f,0));
-            thigh.Spindle(Fold,22,new(.083f,-.334f,.092f,.005f),new(.085f,-.309f,.093f,.005f));
-            thigh.Beam(Leather,V(.089f*side,-.085f,0),V(.083f*side,-.331f,.01f),.008f,.006f);
-            for(int j=0;j<3;j++)
-                thigh.Beam(Gold,V(.083f*side,-.296f+.029f*j,.01f),V(.092f*side,-.296f+.029f*j,.01f),.005f);
-            boot.Spindle(skin,18,new(.05f,-.094f,.049f,0),new(.053f,-.023f,.055f,.007f),
-                new(.053f,0,.057f,.007f),new(.045f,.024f,.047f,0));
-            boot.Spindle(Cloth,18,new(.06f,-.125f,.067f,-.015f),new(.056f,-.066f,.06f,-.002f));
-            boot.Spindle(Fold,18,new(.058f,-.083f,.063f,-.004f),new(.058f,-.065f,.062f,-.002f));
         }
 
         private static void Legs(Frame frame,int s,bool female,bool armoured)
         {
             var thigh=new PanelMesh();
             var boot=new PanelMesh();
-            bool shorts=!female && !armoured;
-            if(shorts) Shorts(thigh,boot,s);
-            else
+            // Захисні штани на всіх модульних ногах.
             {
-                var stocking=female&&!armoured?new Color32(79,66,65,255):Cloth;
+                var stocking=female&&!armoured?new Color32(65,61,65,245):Cloth;
                 thigh.Spindle(stocking,14,new(.056f,-.448f,.062f,.014f),new(.06f,-.36f,.065f,.009f),
                     new(.083f,-.22f,.09f,-.012f),new(.091f,-.117f,.101f,0),new(.081f,0,.082f,0));
                 thigh.Spindle(Leather,14,new(.061f,-.46f,.068f,.014f),new(.068f,-.337f,.073f,.009f));
@@ -240,7 +231,7 @@ namespace Strategy.Art.Editor
             var hip=frame.Part("Hip"+s,V(s*.098f,.944f,s*.026f),thigh);
             boot.Spindle(Leather,16,new(.045f,-.436f,.058f,.012f),new(.041f,-.343f,.049f,.003f),
                 new(.055f,-.226f,.066f,-.014f),new(.064f,-.139f,.074f,-.017f),
-                new(.062f,shorts?-.118f:-.036f,.066f,-.008f),new(.061f,shorts?-.103f:.028f,.062f,0));
+                new(.062f,-.036f,.066f,-.008f),new(.061f,.028f,.062f,0));
             var shoe=new PanelMesh();
             shoe.Spindle(Glove,16,new(.059f,-.107f,.129f,.063f),new(.064f,-.069f,.138f,.067f),
                 new(.058f,-.042f,.12f,.057f),new(.046f,.005f,.057f,.009f));
@@ -253,7 +244,7 @@ namespace Strategy.Art.Editor
                 boot.Beam(Fold,V(0,y,0),V(0,y+.023f,0),.058f,.056f,12);
                 boot.Plate(Bronze,V(s*.051f,y+.012f,.02f),V(.014f,.018f,.039f),.004f);
             }
-            boot.Beam(Thread,V(.047f*s,shorts?-.116f:-.034f,.034f),V(.045f*s,-.292f,.023f),.003f);
+            boot.Beam(Thread,V(.047f*s,-.034f,.034f),V(.045f*s,-.292f,.023f),.003f);
             if(armoured)
             {
                 boot.Plate(Ink,V(0,-.03f,.065f),V(.127f,.178f,.083f),.032f,.78f,pitch:-11);
@@ -267,7 +258,7 @@ namespace Strategy.Art.Editor
         private static void Arm(Frame frame,Transform chest,int s,float w,bool female,Transform weapon,bool armoured)
         {
             var sleeve=new PanelMesh();
-            float cap=female?.091f:.081f;
+            float cap=female?.082f:.079f;
             sleeve.Spindle(Cloth,16,new(.046f,-.309f,.045f,0),new(.048f,-.213f,.05f,0),
                 new(.06f,-.137f,.062f,0),new(cap,-.071f,cap,0),new(cap,.006f,cap,0),new(.041f,.045f,.041f,0));
             sleeve.Spindle(Team,16,new(.061f,-.157f,.062f,0),new(.066f,-.122f,.07f,0));

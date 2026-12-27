@@ -18,7 +18,8 @@ namespace Strategy.Units
         private float _flightTime;
         private float _elapsed;
         private GameObject _owner;
-        private TeamComponent _ownerTeam;
+        private TeamType _sourceTeam;
+        private bool _hasSourceTeam;
         private Transform _directTarget;
         private bool _isDirectHit;
         private float _damage;
@@ -76,7 +77,8 @@ namespace Strategy.Units
             _arcHeight = arcHeight;
             _flightTime = Mathf.Max(0.05f, flightTime);
             _owner = owner;
-            _ownerTeam = ownerTeam;
+            _hasSourceTeam = ownerTeam != null;
+            _sourceTeam = _hasSourceTeam ? ownerTeam.Team : TeamType.Neutral;
             _directTarget = directTarget;
             _isDirectHit = isDirectHit;
             _damage = damage;
@@ -146,7 +148,7 @@ namespace Strategy.Units
                 if (directDamageable != null && CanDamage(_directTarget))
                 {
                     float directMultiplier = Random.Range(_directDamageMinMultiplier, _directDamageMaxMultiplier);
-                    if (directDamageable is UnitCombat unit) unit.TakeRangedDamage(_damage * directMultiplier);
+                    if (directDamageable is UnitCombat unit) unit.TakeBlastDamage(_damage * directMultiplier);
                     else directDamageable.TakeDamage(_damage * directMultiplier);
                     damaged.Add(directDamageable);
                 }
@@ -166,15 +168,15 @@ namespace Strategy.Units
 
                 ITeam targetTeam = hit.GetComponentInParent<ITeam>();
 
-                if (_ownerTeam != null &&
+                if (_hasSourceTeam &&
                     targetTeam != null &&
-                    !TeamRelations.AreHostile(_ownerTeam.Team, targetTeam.Team))
+                    !TeamRelations.AreHostile(_sourceTeam, targetTeam.Team))
                 {
                     continue;
                 }
 
                 float splashMultiplier = Random.Range(_splashDamageMinMultiplier, _splashDamageMaxMultiplier);
-                if (damageable is UnitCombat unit) unit.TakeRangedDamage(_damage * splashMultiplier);
+                if (damageable is UnitCombat unit) unit.TakeBlastDamage(_damage * splashMultiplier);
                 else damageable.TakeDamage(_damage * splashMultiplier);
                 damaged.Add(damageable);
             }
@@ -190,9 +192,9 @@ namespace Strategy.Units
 
             ITeam targetTeam = target.GetComponentInParent<ITeam>();
 
-            if (_ownerTeam != null &&
+            if (_hasSourceTeam &&
                 targetTeam != null &&
-                !TeamRelations.AreHostile(_ownerTeam.Team, targetTeam.Team))
+                !TeamRelations.AreHostile(_sourceTeam, targetTeam.Team))
             {
                 return false;
             }

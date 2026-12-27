@@ -55,7 +55,9 @@ namespace Strategy.Core
                 if (TrySampleNavMesh(destination, agent, out Vector3 sampledDestination))
                     destination = sampledDestination;
 
-                if (unit.TryGetComponent(out UnitCombat member) && member.Squad != null)
+                if (unit.TryGetComponent(out UnitCombat member) && member.UnitData != null && !member.UnitData.IsInfantry && BattlefieldInterior.FindAt(anchor) != null)
+                    continue;
+                if (member != null && member.Squad != null)
                 {
                     accepted |= member.Squad.Move(destination, command.Type == PlayerCommandType.AttackMove);
                     continue;
@@ -214,6 +216,8 @@ namespace Strategy.Core
 
         private static bool IsHostileTarget(TeamType sourceTeam, Transform target)
         {
+            if (target.GetComponentInParent<BattlefieldInterior>() is { } interior)
+                return interior.CanAttack(sourceTeam);
             ITeam targetTeam = target.GetComponentInParent<ITeam>();
             return targetTeam != null && TeamRelations.AreHostile(sourceTeam, targetTeam.Team);
         }

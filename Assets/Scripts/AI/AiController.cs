@@ -20,6 +20,7 @@ namespace Strategy.AI
         [Header("Build")]
         [SerializeField] private BuildingData _factoryData;
         private BuildingData _barracksData, _medicalData, _researchData;
+        private BuildingData[] _defenseData;
         private bool _hasSquad, _needsSquad;
         [SerializeField] private BuildingPlacementGridConfig _gridConfig;
         [SerializeField] private LayerMask _buildingBlockMask;
@@ -76,6 +77,8 @@ namespace Strategy.AI
             _barracksData = barracksData ? barracksData : registry ? registry.GetBuilding("barracks") : null;
             _medicalData = registry ? registry.GetBuilding("MedicalCenter") : null;
             _researchData = registry ? registry.GetBuilding("ResearchCenter") : null;
+            _defenseData=registry?new[]{registry.GetBuilding("DefenseInfantry"),registry.GetBuilding("DefenseArmour"),
+                registry.GetBuilding("InfantryShelter"),registry.GetBuilding("DefenseArea")}:null;
             _nextFactory = 0;
             _gridConfig = gridConfig;
             _buildingBlockMask = buildingBlockMask;
@@ -304,6 +307,19 @@ namespace Strategy.AI
 
             AiDifficultyProfile profile = ResolveProfile();
             BuildingData next = NextProductionBuilding(profile.DesiredFactoryCount);
+            if (!next && _ownUnits.Count>=4 && _defenseData!=null)
+            {
+                foreach(var candidate in _defenseData)
+                {
+                    if(!candidate)continue;
+                    bool present=false;
+                    foreach(var owned in _ownBuildings)
+                        if(owned && owned.TryGetComponent(out BuildingGridOccupancy occupied) && occupied.BuildingData==candidate)
+                        {present=true;break;}
+                    if(!present && ResourceManager.Instance && ResourceManager.Instance.GetResource(_team)>=candidate.EconomyCost+profile.ResourceReserve+120)
+                    {next=candidate;break;}
+                }
+            }
             if (next == null || next.Prefab == null || _needsSquad && next != _barracksData)
                 return;
 

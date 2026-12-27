@@ -7,14 +7,16 @@ namespace Strategy.Art.Editor
 {
     internal static class SpecialistKit
     {
+        private static readonly Color32 ArmourMetal = new(49,54,58,170);
+        private static readonly Color32 DarkAlloy = new(35,39,44,170);
         internal static void Armour(PanelMesh p,InfantryArm arm)
         {
             bool heavy=arm==InfantryArm.Launcher || arm==InfantryArm.Glaive;
             for(int i=0;i<3;i++)
-                p.Plate(i==1?Ink:Black,V(0,.18f+i*.05f,.107f+i*.024f),V(.204f+i*.03f,.061f,.06f),.019f,1.1f,pitch:14);
+                p.Plate(i==1?ArmourMetal:DarkAlloy,V(0,.18f+i*.05f,.107f+i*.024f),V(.204f+i*.03f,.061f,.06f),.019f,1.1f,pitch:14);
             foreach (int s in Sides)
             {
-                p.Plate(Ink,V(s*.086f,.366f,.133f),V(.154f,.145f,.074f),.031f,.84f,roll:-s*17);
+                p.Plate(ArmourMetal,V(s*.086f,.366f,.133f),V(.154f,.145f,.074f),.031f,.84f,roll:-s*17);
                 p.Beam(Gold,V(0,.33f,.182f),V(s*.142f,.429f,.159f),.006f);
                 p.Plate(heavy?Team:Bronze,V(s*.087f,.345f,-.092f),V(.077f,.251f,.079f),.012f);
                 if(arm==InfantryArm.Launcher)
@@ -28,7 +30,9 @@ namespace Strategy.Art.Editor
             if(arm==InfantryArm.Marksman)
             {
                 p.Spindle(Team,20,new(.161f,.439f,.139f,.045f),new(.12f,.541f,.113f,.055f));
+                int start=p.VertexCount;
                 p.Tress(Team,V(.11f,.49f,-.04f),V(.25f,.36f,-.23f),V(.22f,-.29f,-.45f),.063f);
+                p.MarkCloth(start,.48f,-.29f,1.3f);
             }
         }
 
@@ -38,14 +42,14 @@ namespace Strategy.Art.Editor
             p.Spindle(Black,18,new(.063f,-.131f,.081f,.039f),new(.099f,-.057f,.11f,.013f),
                 new(.115f,.065f,.117f,0),new(.09f,.122f,.103f,-.013f),new(.047f,.14f,.059f,0));
             p.Spindle(Glass,18,new(.107f,-.047f,.13f,.019f),new(.119f,.056f,.129f,.012f));
-            p.Spindle(Ink,18,new(.128f,.038f,.147f,0),new(.113f,.119f,.109f,-.024f),new(.073f,.157f,.077f,-.024f));
+            p.Spindle(ArmourMetal,18,new(.128f,.038f,.147f,0),new(.113f,.119f,.109f,-.024f),new(.073f,.157f,.077f,-.024f));
             bool lancer=role==InfantryArm.Glaive;
             foreach(int s in Sides)
             {
                 p.Beam(Slate,V(.096f*s,-.048f,0),V(.125f*s,.048f,-.013f),.039f);
                 p.Beam(lancer?Amber:Ice,V(0,.002f,.152f),V(s*.082f,.021f,.119f),.009f,.004f);
                 p.Plate(Bronze,V(.053f*s,-.082f,.106f),V(.021f,.086f,.038f),.006f,.45f,roll:-22*s);
-                if(lancer) p.Beam(Ink,V(.086f*s,.057f,-.04f),V(.121f*s,.27f,-.133f),.03f,.003f);
+                if(lancer) p.Beam(ArmourMetal,V(.086f*s,.057f,-.04f),V(.112f*s,.205f,-.126f),.019f,.005f,8);
                 else p.Plate(Team,V(s*.075f,.104f,.065f),V(.055f,.031f,.122f),.01f,pitch:22);
             }
             frame.Part("Optics",V(0,.638f,.099f),p,chest);
@@ -57,7 +61,8 @@ namespace Strategy.Art.Editor
             foreach(int s in Sides)
             {
                 p.Beam(Black,V(s*.016f,-.003f,.116f),V(s*.053f,.002f,.105f),.006f,.004f);
-                p.Beam(Glass,V(s*.034f,-.003f,.108f),V(s*.034f,-.003f,.119f),.008f);
+                p.Beam(new Color32(184,181,170,250),V(s*.024f,-.003f,.114f),V(s*.049f,.001f,.105f),.0055f,.003f,8);
+                p.Beam(Glass,V(s*.034f,-.002f,.115f),V(s*.034f,-.002f,.120f),.006f,.004f,9);
                 p.Beam(Bronze,V(s*.019f,-.121f,.116f),V(s*.085f,-.036f,.08f),.004f);
             }
         }
@@ -68,10 +73,14 @@ namespace Strategy.Art.Editor
             p.Spindle(Black,18,new(hip+.021f,-.09f,.134f,0),new(hip+.002f,.054f,.116f,0));
             foreach(int s in Sides)
             {
-                p.Plate(Ink,V(s*.177f,-.043f,0),V(.061f,.226f,.201f),.026f,.91f,roll:14*s);
+                p.Plate(ArmourMetal,V(s*.177f,-.043f,0),V(.061f,.226f,.201f),.026f,.91f,roll:14*s);
                 p.Plate(Bronze,V(s*.2f,-.117f,0),V(.061f,.017f,.193f),.012f,roll:14*s);
                 p.Plate(Black,V(s*.08f,-.107f,-.138f),V(.152f,.308f,.052f),.015f,.82f,pitch:12);
             }
+            // Рухливий текстильний клапан під твердими бронепластинами.
+            int clothStart=p.VertexCount;
+            p.Tress(new Color32(48,48,55,245),V(0,.05f,-.115f),V(-.04f,-.1f,-.18f),V(.025f,-.34f,-.20f),.065f);
+            p.MarkCloth(clothStart,.045f,-.34f,.75f);
             frame.Part("Coat",V(0,.986f,0),p);
         }
 

@@ -211,6 +211,12 @@ namespace Strategy.Units
             }
 
             bool attackMove = Keyboard.current != null && Keyboard.current.aKey.isPressed;
+            if (TryRaycastInterior(ray, out BattlefieldInterior interior))
+            {
+                if (_selections.Exists(IsSquad)) DispatchOrder(PlayerCommandType.AttackMove, interior.Center);
+                else if (!interior.IsOwnedStructure) DispatchAttackCommand(interior.transform);
+                return;
+            }
             if (!attackMove && Physics.Raycast(ray, out var zoneHit, 1000f, LayerMask.GetMask("OutpostZone"), QueryTriggerInteraction.Collide)
                 && zoneHit.collider.GetComponentInParent<OutpostCaptureZone>() is { } zone &&
                 zone.CanTake(LocalPlayerContext.LocalTeam) && _selections.Exists(IsSquad))
@@ -225,6 +231,20 @@ namespace Strategy.Units
                     DispatchOrder(PlayerCommandType.AttackMove, groundHit.point);
                 else DispatchMoveCommand(groundHit.point);
             }
+        }
+
+        private static bool TryRaycastInterior(Ray ray, out BattlefieldInterior interior)
+        {
+            interior = null;
+            float closest = float.PositiveInfinity;
+            foreach (var hit in Physics.RaycastAll(ray, 1000f, LayerMask.GetMask("Building"), QueryTriggerInteraction.Collide))
+            {
+                var candidate = hit.collider.GetComponentInParent<BattlefieldInterior>();
+                if (candidate == null || !candidate.CanOccupy(LocalPlayerContext.LocalTeam) || hit.distance >= closest) continue;
+                closest = hit.distance;
+                interior = candidate;
+            }
+            return interior != null;
         }
 
         private static bool IsSquad(GameObject unit) =>
@@ -1204,6 +1224,14 @@ namespace Strategy.Units
                 return true;
             }
 
+            var defensive = selection.GetComponentInParent<BuildingHealth>();
+            if (defensive && !defensive.IsDead && !BuildingConstructionState.IsConstructing(defensive) &&
+                BelongsToPlayer(defensive.gameObject) &&
+                (defensive.GetComponent<DefenseEmplacement>() || defensive.GetComponent<BattlefieldInterior>()))
+            {
+                building = defensive.gameObject;
+                return true;
+            }
             return false;
         }
 

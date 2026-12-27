@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Strategy.AI;
 using Strategy.Buildings;
 using Strategy.Core;
@@ -125,9 +126,10 @@ public static class GameMenuSetupBuilder
     {
         SerializedObject serialized = new(catalog);
         SerializedProperty maps = serialized.FindProperty("_maps");
-        maps.arraySize = mapsToRegister.Count;
-        for (int i = 0; i < mapsToRegister.Count; i++)
-            maps.GetArrayElementAtIndex(i).objectReferenceValue = mapsToRegister[i];
+        var allMaps = mapsToRegister.Concat(BattlefieldMapsBuilder.ExistingMaps()).Distinct().ToArray();
+        maps.arraySize = allMaps.Length;
+        for (int i = 0; i < allMaps.Length; i++)
+            maps.GetArrayElementAtIndex(i).objectReferenceValue = allMaps[i];
         serialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(catalog);
     }
@@ -135,13 +137,8 @@ public static class GameMenuSetupBuilder
     private static void ConfigureRegistry(GameAssetRegistry registry, IReadOnlyList<MapDefinition> maps)
     {
         SerializedObject serialized = new(registry);
-        SetRegistryArray(serialized.FindProperty("_maps"), new[]
-        {
-            ("prototype_map_1", (Object)maps[0]),
-            ("prototype_map_2", (Object)maps[1]),
-            ("prototype_map_3", (Object)maps[2]),
-            ("main_scene", (Object)maps[3])
-        });
+        SetRegistryArray(serialized.FindProperty("_maps"), maps.Concat(BattlefieldMapsBuilder.ExistingMaps())
+            .Distinct().Select(m => (m.MapId, (Object)m)).ToArray());
         SetRegistryArray(serialized.FindProperty("_buildings"), new[]
         {
             ("military_base", (Object)AssetDatabase.LoadAssetAtPath<BuildingData>("Assets/Balance/MilitaryBase.asset")),
@@ -499,7 +496,7 @@ public static class GameMenuSetupBuilder
         GameObject playersSection = CreateWindowPanel(setupWindow.transform, "PlayersSection", 0.025f, 0.21f, 0.505f, 0.88f);
         CreateAnchoredText(playersSection.transform, "PlayersHeader", "ГРАВЦІ ТА СЛОТИ", 15f, TextAlignmentOptions.Left, 0.035f, 0.88f, 0.96f, 0.965f);
         CreateSlotHeader(playersSection.transform);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 8; i++)
             CreateSlotRowFixed(playersSection.transform, i, slotSpawnLabels, slotControllerDropdowns, slotTeamDropdowns, slotDifficultyDropdowns);
 
         GameObject mapSection = CreateWindowPanel(setupWindow.transform, "MapSection", 0.535f, 0.64f, 0.975f, 0.88f);
@@ -513,7 +510,7 @@ public static class GameMenuSetupBuilder
         GameObject mapListSection = CreateWindowPanel(setupWindow.transform, "MapListSection", 0.535f, 0.37f, 0.975f, 0.62f);
         CreateAnchoredText(mapListSection.transform, "MapListHeader", "ОБЕРИ КАРТУ", 14f, TextAlignmentOptions.Left, 0.035f, 0.84f, 0.96f, 0.96f);
         TMP_Dropdown mapDropdown = CreateAnchoredDropdown(mapListSection.transform, "MapDropdown", 0.035f, 0.67f, 0.965f, 0.80f);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 8; i++)
             CreateMapRowButtonFixed(mapListSection.transform, i, mapButtons, mapButtonLabels);
 
         GameObject optionsSection = CreateWindowPanel(setupWindow.transform, "OptionsSection", 0.535f, 0.17f, 0.975f, 0.35f);
@@ -791,8 +788,8 @@ public static class GameMenuSetupBuilder
         List<TMP_Dropdown> teamDropdowns,
         List<TMP_Dropdown> difficultyDropdowns)
     {
-        float top = 0.72f - index * 0.14f;
-        float bottom = top - 0.105f;
+        float top = 0.72f - index * 0.085f;
+        float bottom = top - 0.073f;
         GameObject row = CreateImagePanel(parent, "SlotRow_" + (index + 1), _genericSprite, new Color(0.05f, 0.17f, 0.29f, 0.78f), Image.Type.Sliced);
         SetAnchors(row.GetComponent<RectTransform>(), 0.035f, bottom, 0.965f, top);
 
@@ -815,9 +812,10 @@ public static class GameMenuSetupBuilder
         List<Button> buttons,
         List<TMP_Text> labels)
     {
-        float top = 0.62f - index * 0.13f;
+        float top = 0.62f - (index % 4) * 0.13f;
         float bottom = top - 0.105f;
-        Button button = CreateAnchoredButton(parent, "MapButton_" + (index + 1), "Map", 0.035f, bottom, 0.965f, top);
+        float left = 0.035f + (index / 4) * 0.475f;
+        Button button = CreateAnchoredButton(parent, "MapButton_" + (index + 1), "Map", left, bottom, left + 0.455f, top);
         TMP_Text label = button.transform.Find("Label").GetComponent<TMP_Text>();
         label.fontSize = 11f;
         label.alignment = TextAlignmentOptions.Left;
@@ -936,7 +934,7 @@ public static class GameMenuSetupBuilder
         }
     }
 
-    private static void CleanupPrototypeScene()
+    internal static void CleanupPrototypeScene()
     {
         GameObject decor = GameObject.Find("PrototypeMapVariantDecor");
         if (decor != null)
@@ -1104,14 +1102,9 @@ public static class GameMenuSetupBuilder
 
     private static void UpdateBuildSettings()
     {
-        EditorBuildSettings.scenes = new[]
-        {
-            new EditorBuildSettingsScene(MainMenuScenePath, true),
-            new EditorBuildSettingsScene(MainScenePath, true),
-            new EditorBuildSettingsScene(PrototypeMapOneScenePath, true),
-            new EditorBuildSettingsScene(PrototypeMapTwoScenePath, true),
-            new EditorBuildSettingsScene(PrototypeMapThreeScenePath, true)
-        };
+        var paths = new[] { MainMenuScenePath, MainScenePath, PrototypeMapOneScenePath,
+            PrototypeMapTwoScenePath, PrototypeMapThreeScenePath }.Concat(BattlefieldMapsBuilder.ExistingScenePaths());
+        EditorBuildSettings.scenes = paths.Distinct().Select(p=>new EditorBuildSettingsScene(p,true)).ToArray();
     }
 
     private static Camera CreateMenuCamera()

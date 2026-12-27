@@ -38,6 +38,14 @@ namespace Strategy.Art.Editor
             if (FansOnly && !panels.HasFans) return part;
             string key=_prefix+"_"+name;
             string path=Art+"/Meshes/"+key+".asset";
+            if(Infantry && PanelMesh.BuildDetail>0 && name=="Rifle")
+            {
+                // Запасна зброя може змінювати власника: її спільна сітка не перемикається разом з тілом.
+                string basePrefix=_prefix.Substring(0,_prefix.LastIndexOf("_LOD",System.StringComparison.Ordinal));
+                part.gameObject.AddComponent<MeshFilter>().sharedMesh=AssetDatabase.LoadAssetAtPath<Mesh>(Art+"/Meshes/"+basePrefix+"_Rifle.asset");
+                part.gameObject.AddComponent<MeshRenderer>().sharedMaterial=_surface;
+                return part;
+            }
             Mesh mesh=panels.Finish(key, Infantry);
             Mesh existing=AssetDatabase.LoadAssetAtPath<Mesh>(path);
             if(existing==null) AssetDatabase.CreateAsset(mesh,path);

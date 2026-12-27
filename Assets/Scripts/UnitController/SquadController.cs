@@ -16,6 +16,7 @@ namespace Strategy.Units
         private Vector3 _lastTarget;
         private float _nextCheck;
         private bool _regroup, _engaged;
+        private BattlefieldInterior _assignedInterior;
         public string Id { get; internal set; } = Guid.NewGuid().ToString("N");
         public SquadData Data { get; }
         public TeamType Team { get; }
@@ -27,6 +28,35 @@ namespace Strategy.Units
         public Vector3 Goal { get; private set; }
         public Transform Target { get; private set; }
         public int Count { get; private set; }
+        public int CoveredCount
+        {
+            get
+            {
+                int result = 0;
+                foreach (var member in Members) if (member && member.CurrentCover != CoverGrade.None) result++;
+                return result;
+            }
+        }
+        public int SuppressedCount
+        {
+            get
+            {
+                int result = 0;
+                foreach (var member in Members) if (member && member.Suppression >= .55f) result++;
+                return result;
+            }
+        }
+        internal bool IsAi
+        {
+            get
+            {
+                var settings = MatchTeamSettings.Active;
+                if (!settings) return false;
+                foreach (var slot in settings.Teams)
+                    if (slot.Team == Team) return slot.Controller == TeamControllerKind.AI;
+                return false;
+            }
+        }
         public TeamResearchState Research => ResourceManager.Instance ? ResourceManager.Instance.Research(Team) : null;
         public int Capacity => Data.Capacity(Research?.Level ?? 0);
         public SquadEquipment Equipment { get; }
@@ -145,11 +175,12 @@ namespace Strategy.Units
             {
                 foreach (var member in Members)
                 {
-                    if (!member || member.Loadout.Staggered || !member.Loadout.CanScavenge(item.Profile)) continue;
+                    if (!member || member.Loadout.Staggered || !member.Loadout.CanScavenge(item)) continue;
                     if (!receiver || !member.WeaponData) receiver = member;
                     if (!member.WeaponData) break;
                 }
             }
+            _assignedInterior = BattlefieldInterior.FindForTeam(Goal,Team);
             _formation.Arrange(Goal, receiver);
             EventManager.RaiseUnitMoveCommand(Leader.gameObject, Goal);
             if (receiver && receiver != Leader)
@@ -187,6 +218,7 @@ namespace Strategy.Units
             Vector3 direction = Leader.transform.position - point;
             direction.y = 0;
             Goal = point + direction.normalized * Mathf.Min(direction.magnitude, range * .72f);
+            _assignedInterior = BattlefieldInterior.FindForTeam(Goal,Team);
             _formation.Arrange(Goal);
             foreach (var m in Members) if (m) m.SetManualAttackTarget(Target);
         }
@@ -277,6 +309,7 @@ namespace Strategy.Units
             Order = order;
             Goal = goal;
             Target = null;
+            _assignedInterior = null;
             _regroup = _engaged = false;
             _formation.Face(goal);
             foreach (var unit in Members)
@@ -295,6 +328,16 @@ namespace Strategy.Units
         {
             if (now < _nextCheck && !_regroup) return;
             _nextCheck = now + .5f;
+            if (_assignedInterior != null && _assignedInterior.IsDestroyed)
+            {
+                var lostInterior = _assignedInterior;
+                _assignedInterior = null;
+                // Ігровий бот залишає знищений об'єкт, не скасовуючи захоплення чи відступ.
+                if (IsAi && Order is (SquadOrder.Idle or SquadOrder.Hold or SquadOrder.Move or SquadOrder.AttackMove) &&
+                    Move(lostInterior.Exterior(0), false)) return;
+                _regroup = true;
+                if (Order == SquadOrder.Idle || Order == SquadOrder.Hold) Goal = Leader.transform.position;
+            }
             if (Locked) CheckRetreat(now);
             if (Recovery.Tick(now)) Order = SquadOrder.Reinforce;
             else if (Order == SquadOrder.Reinforce) Order = SquadOrder.Idle;

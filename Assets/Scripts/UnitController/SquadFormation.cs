@@ -1,4 +1,5 @@
 using UnityEngine;
+using Strategy.Buildings;
 
 namespace Strategy.Units
 {
@@ -26,6 +27,24 @@ namespace Strategy.Units
         public void Arrange(Vector3 anchor, UnitCombat pickup = null)
         {
             _occupied = 0;
+            var interior = BattlefieldInterior.FindForTeam(anchor,_squad.Team);
+            if (interior != null && interior.Capacity > 0)
+            {
+                int slot = 0;
+                foreach (var unit in _squad.Members)
+                {
+                    if (!unit) continue;
+                    while(slot<interior.Capacity && !interior.IsSlotFree(slot,_squad))slot++;
+                    int index = slot++;
+                    Vector3 position = index < interior.Capacity ? interior.Slot(index) : interior.Exterior(index-interior.Capacity);
+                    if (!Assign(unit, position, position, true))
+                    {
+                        var fallback=interior.IsOwnedStructure?interior.Exterior(index):position;
+                        Assign(unit,fallback,fallback);
+                    }
+                }
+                return;
+            }
             if (pickup) Assign(pickup, anchor, anchor);
             // Заповнюємо стрій після втрат, зберігаючи постійні номери вакансій.
             int front = 0, middle = 0, rear = 0;
@@ -37,8 +56,38 @@ namespace Strategy.Units
                 if (pickup && row == 0) column++;
                 float x = column == 0 ? 0 : ((column + 1) / 2) * (column % 2 == 1 ? -1 : 1);
                 Vector3 offset = _rotation * new Vector3(x, 0, row) * _squad.Data.Spacing;
-                Assign(unit, anchor + offset, anchor);
+                Vector3 preferred = anchor + offset;
+                if (_squad.IsAi && _squad.Order == SquadOrder.Attack && _squad.Target &&
+                    unit.WeaponData && !unit.WeaponData.IsMelee && TryAssignCover(unit, preferred)) continue;
+                Assign(unit, preferred, anchor);
             }
+        }
+
+        // Ігровий рейтинг позицій: локальна сітка навігації, без глобального пошуку.
+        private bool TryAssignCover(UnitCombat unit, Vector3 preferred)
+        {
+            var agent = unit.Navigation;
+            if (!agent || !agent.isOnNavMesh || !BattlefieldCover.HasCover) return false;
+            Vector3 target = _squad.Target.position;
+            int obstacleMask = LayerMask.GetMask("Obstacle");
+            Vector3 best = default;
+            CoverGrade bestGrade = CoverGrade.None;
+            for (int i = 0; i < 9; i++)
+            {
+                Vector3 candidate = preferred + (i == 0 ? Vector3.zero :
+                    Quaternion.Euler(0, (i-1)*45f, 0) * Vector3.right * 2.5f);
+                if (!UnitPathQuery.Sample(agent, candidate, .8f, out var hit) || Occupied(hit.position) ||
+                    (hit.position-target).sqrMagnitude > unit.AttackRange * unit.AttackRange ||
+                    Physics.Linecast(hit.position + Vector3.up, target, obstacleMask, QueryTriggerInteraction.Ignore)) continue;
+                var grade = BattlefieldCover.At(hit.position,_squad.Team);
+                if ((int)grade <= (int)bestGrade || !_query.TryResolve(agent, hit.position, out var goal, true)) continue;
+                bestGrade = grade;
+                best = goal;
+            }
+            if (bestGrade == CoverGrade.None || !agent.SetDestination(best)) return false;
+            _positions[_occupied++] = best;
+            unit.SlotDestination = best;
+            return true;
         }
 
         public UnitCombat Defend(Strategy.Buildings.OutpostCaptureZone zone, UnitCombat preferred)
@@ -100,13 +149,14 @@ namespace Strategy.Units
         {
             var center = _squad.Leader.transform.position;
             float limit = _squad.Data.Cohesion;
+            bool indoors = BattlefieldInterior.FindForTeam(_squad.Goal,_squad.Team) != null;
             foreach (var unit in _squad.Members)
             {
                 if (unit == null) continue;
                 var agent = unit.Navigation;
                 if (!agent || !agent.isOnNavMesh || agent.pathPending) continue;
                 var offset = unit.transform.position - center;
-                Vector3 goal = _squad.Order != SquadOrder.Capture && offset.sqrMagnitude > limit * limit ? center : unit.SlotDestination;
+                Vector3 goal = !indoors && _squad.Order != SquadOrder.Capture && offset.sqrMagnitude > limit * limit ? center : unit.SlotDestination;
                 if ((goal - unit.transform.position).sqrMagnitude < 1.2f) continue;
                 if (!agent.hasPath || (agent.destination - goal).sqrMagnitude > 4f)
                     agent.SetDestination(goal);

@@ -18,7 +18,9 @@ namespace Strategy.Core
     {
         OneVsOne = 2,
         ThreePlayer = 3,
-        TwoVsTwo = 4
+        TwoVsTwo = 4,
+        ThreeVsThree = 6,
+        FourVsFour = 8
     }
 
     [Serializable]
@@ -125,20 +127,16 @@ namespace Strategy.Core
             MatchLaunchMode mode = MatchLaunchMode.OfflineBots)
         {
             int resources = Mathf.Max(0, startingResources);
-            List<TeamLaunchSlot> teams = new()
+            TeamType[] slotTeams = { TeamType.Player, TeamType.Enemy, TeamType.Team3, TeamType.Team4,
+                TeamType.Team5, TeamType.Team6, TeamType.Team7, TeamType.Team8 };
+            int count = Mathf.Clamp((int)teamMode, 2, slotTeams.Length);
+            List<TeamLaunchSlot> teams = new(count);
+            for (int i = 0; i < count; i++)
             {
-                new TeamLaunchSlot(TeamType.Player, 1, TeamControllerKind.LocalHuman, 0, 0, "Player", aiDifficulty, resources),
-                new TeamLaunchSlot(TeamType.Enemy, 2, TeamControllerKind.AI, 1, 1, "Bot 1", aiDifficulty, resources)
-            };
-
-            if (teamMode == SkirmishTeamMode.TwoVsTwo)
-            {
-                teams.Add(new TeamLaunchSlot(TeamType.Team3, 1, TeamControllerKind.AI, 2, 2, "Ally Bot", aiDifficulty, resources));
-                teams.Add(new TeamLaunchSlot(TeamType.Team4, 2, TeamControllerKind.AI, 3, 3, "Bot 2", aiDifficulty, resources));
-            }
-            else if (teamMode == SkirmishTeamMode.ThreePlayer)
-            {
-                teams.Add(new TeamLaunchSlot(TeamType.Team3, 3, TeamControllerKind.AI, 2, 2, "Bot 2", aiDifficulty, resources));
+                int alliance = count >= 4 ? i % 2 + 1 : i + 1;
+                teams.Add(new TeamLaunchSlot(slotTeams[i], alliance,
+                    i == 0 ? TeamControllerKind.LocalHuman : TeamControllerKind.AI,
+                    i, i, i == 0 ? "Player" : "Bot " + i, aiDifficulty, resources));
             }
 
             return new MatchLaunchConfig(mode, teamMode, map, TeamType.Player, 0, teams);

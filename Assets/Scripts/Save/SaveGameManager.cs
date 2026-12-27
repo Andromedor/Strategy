@@ -106,6 +106,8 @@ namespace Strategy.Save
             CaptureUnits(snapshot);
             CaptureResearch(snapshot);
             CaptureOutposts(snapshot);
+            foreach (var interior in BattlefieldInterior.All)
+                if (interior != null && !interior.IsOwnedStructure) snapshot.interiors.Add(new BattlefieldInteriorSnapshot { id = interior.name, health = interior.CurrentHealth });
             return snapshot;
         }
 
@@ -134,6 +136,8 @@ namespace Strategy.Save
             MapDefinition map = _mapCatalog != null && _mapCatalog.Maps.Count > 0 ? _mapCatalog.Maps[0] : null;
             SkirmishTeamMode teamMode = slots.Count switch
             {
+                >= 7 => SkirmishTeamMode.FourVsFour,
+                >= 5 => SkirmishTeamMode.ThreeVsThree,
                 >= 4 => SkirmishTeamMode.TwoVsTwo,
                 3 => SkirmishTeamMode.ThreePlayer,
                 _ => SkirmishTeamMode.OneVsOne
@@ -224,6 +228,8 @@ namespace Strategy.Save
                     slot = unit.Squad != null ? Array.IndexOf(unit.Squad.Members, unit) : -1,
                     unitId = unitId,
                     recoveryRemaining = loadout != null ? loadout.RecoveryRemaining : 0f,
+                    suppression = loadout != null ? loadout.Suppression : 0f,
+                    suppressionRecoveryDelay = loadout != null ? loadout.SuppressionRecoveryDelay : 0f,
                     immobilizationRemaining = loadout != null ? loadout.ImmobilizationRemaining : 0f,
                     unarmed = unit.WeaponData == null,
                     weaponId = unit.WeaponData != null && unit.WeaponData != unit.UnitData &&
@@ -244,12 +250,13 @@ namespace Strategy.Save
             CaptureSquads(snapshot);
             foreach (var weapon in InfantryWeapon.Dropped)
             {
-                if (!_registry.TryGetId(weapon.Profile, out string id)) continue;
+                if ((weapon.IsTemporaryLoot && weapon.LootRemaining <= 0f) || !_registry.TryGetId(weapon.Profile, out string id)) continue;
                 snapshot.weapons.Add(new GroundWeaponSnapshot
                 {
                     weaponId = id,
                     ownerUnitIndexPlusOne = weapon.DropOwner != null && _unitIndices.TryGetValue(weapon.DropOwner.OwnerCombat, out int ownerIndex) ? ownerIndex + 1 : 0,
                     magazine = CaptureMagazine(weapon),
+                    lootRemaining = weapon.LootRemaining,
                     position = new SerializableVector3(weapon.LandingPoint),
                     rotation = new SerializableQuaternion(weapon.RestRotation)
                 });
@@ -279,6 +286,7 @@ namespace Strategy.Save
                     position = new SerializableVector3(health.transform.position),
                     rotation = new SerializableQuaternion(health.transform.rotation),
                     currentHealth = health.CurrentHealth,
+                    defenseCooldownRemaining = health.TryGetComponent(out DefenseEmplacement defense) ? defense.CooldownRemaining : 0f,
                     isUnderConstruction = construction != null && construction.IsUnderConstruction,
                     constructionElapsedSeconds = construction != null ? construction.ElapsedSeconds : 0f,
                     constructionDurationSeconds = construction != null ? construction.Duration : 0f,
@@ -351,6 +359,10 @@ namespace Strategy.Save
             RestoreBuildings(snapshot);
             RestoreResearch(snapshot);
             RestoreOutposts(snapshot);
+            if (snapshot.interiors != null)
+                foreach (var saved in snapshot.interiors)
+                    foreach (var interior in BattlefieldInterior.All)
+                        if (interior != null && interior.name == saved.id) { interior.RestoreHealth(saved.health); break; }
             RestoreUnits(snapshot);
             RestoreCamera(snapshot);
         }
@@ -439,6 +451,7 @@ namespace Strategy.Save
                     health.SetCurrentHealthForLoad(restoredHealth);
                 }
 
+                if(building.TryGetComponent(out DefenseEmplacement defense)) defense.RestoreCooldown(saved.defenseCooldownRemaining);
                 RestoreFactory(building.GetComponent<BuildingProduction>(), saved.factory);
             }
         }
@@ -483,6 +496,7 @@ namespace Strategy.Save
                 if (unit.TryGetComponent(out InfantryLoadout loadout))
                 {
                     loadout.RestoreRecovery(saved.recoveryRemaining, saved.immobilizationRemaining);
+                    loadout.RestorePressure(saved.suppression, saved.suppressionRecoveryDelay);
                     if (saved.unarmed) loadout.Restore(null);
                     else if (!string.IsNullOrEmpty(saved.weaponId))
                         loadout.Restore(_registry.GetUnit(saved.weaponId) ?? data);
@@ -506,6 +520,7 @@ namespace Strategy.Save
                     weapon.SetDropOwner(restored[ownerIndex].Loadout);
                 weapon.Place(saved.position.ToVector3(), saved.rotation.ToQuaternion(), false);
                 weapon.RestoreMagazine(saved.magazine.roundsPlusOne, saved.magazine.reloadRemaining);
+                if (saved.lootRemaining > 0f) weapon.BeginTemporaryLoot(saved.lootRemaining);
             }
         }
 

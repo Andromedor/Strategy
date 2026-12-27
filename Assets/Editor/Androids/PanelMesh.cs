@@ -21,6 +21,14 @@ namespace Strategy.Art.Editor
         private readonly List<Color32> colors = new();
         private readonly List<int> triangles = new();
         private readonly List<Vector4> edges = new();
+        private readonly List<(int first,int last,float pin,float tip,float kind)> cloth = new();
+        // Тільки редакторський генератор тимчасово обирає рівень геометрії.
+        internal static int BuildDetail { get; set; }
+        internal static int CountForDetail(int count, int minimum) =>
+            BuildDetail == 0 ? count : Min(count, Max(minimum, RoundToInt(count * (BuildDetail == 1 ? .62f : .36f))));
+
+        internal void MarkCloth(int first,float pin,float tip,float kind=1f)
+            => cloth.Add((first, points.Count, pin, tip, kind));
         private readonly List<(int housing, int rotor, int end, Vector3 center, float speed)> fans = new();
 
         public int VertexCount => points.Count;
@@ -67,7 +75,7 @@ namespace Strategy.Art.Editor
                 Vector3 P(float u,float v) => center+rotation*new Vector3(u*k,h,v*k+offset);
                 return new[]{P(-x+c,-z),P(x-c,-z),P(x,-z+c),P(x,z-c),P(x-c,z),P(-x+c,z),P(-x,z-c),P(-x,-z+c)};
             }
-            float bevel = Min(.036f,Min(y*.32f,c*.45f));
+            float bevel = BuildDetail >= 2 ? 0f : Min(.036f,Min(y*.32f,c*.45f));
             if (bevel < .012f)
             {
                 Loft(color,Ring(-y,1,0),Ring(y,taper,sweep),true,true);
@@ -80,6 +88,7 @@ namespace Strategy.Art.Editor
 
         public void Beam(Color32 color,Vector3 a,Vector3 b,float radius,float end=-1,int sides=10)
         {
+            sides=CountForDetail(sides,5);
             Vector3 axis=b-a;
             Quaternion q=Quaternion.FromToRotation(Vector3.up,axis.normalized);
             Vector3[] low=new Vector3[sides], high=new Vector3[sides];
@@ -96,6 +105,7 @@ namespace Strategy.Art.Editor
         public void Arc(Color32 color, Vector3 center, float radius, float width, float height,
             float start=0, float sweep=360, float tilt=0, int count=32)
         {
+            count=CountForDetail(count,5);
             Quaternion q=Quaternion.Euler(tilt,0,0);
             Vector3 P(float a,float r,float y) => center+q*new Vector3(Cos(a)*r,y,Sin(a)*r);
             float t=height*.5f, s=radius-width;
@@ -120,6 +130,7 @@ namespace Strategy.Art.Editor
 
         public void Profile(Color32 color, int segments, System.Func<int,float,Vector3,Vector3> edit, params Vector4[] rings)
         {
+            segments=CountForDetail(segments,8);
             Vector3[] last=null;
             for(int i=0;i<rings.Length;i++)
             {
@@ -158,7 +169,28 @@ namespace Strategy.Art.Editor
                 return new Vector4(-v.x*k*.26f,-e.y*k*(y+1)*.27f,-v.z*k*.19f,scar);
             }
             foreach(var point in points) dents.Add(Dent(point));
-            BakeOcclusion(mesh,person,name.EndsWith("_Standard"));
+            if(BuildDetail==0) BakeOcclusion(mesh,person,name.EndsWith("_Standard"));
+            else
+            {
+                // Спрощена сітка не потребує повторного дорогого запікання дрібних швів.
+                var ambient=new Vector2[points.Count];
+                for(int i=0;i<ambient.Length;i++) ambient[i]=new Vector2(.06f,person?-1:0);
+                mesh.uv2=ambient;
+            }
+            if(cloth.Count>0)
+            {
+                var weights=new Vector4[points.Count];
+                foreach(var span in cloth)
+                    for(int i=span.first;i<span.last;i++)
+                    {
+                        float inv=1f/Max(.01f, span.pin-span.tip);
+                        weights[i]=new Vector4(Clamp01((span.pin-points[i].y)*inv),span.kind,inv,0);
+                    }
+                mesh.SetUVs(3, new List<Vector4>(weights));
+                Bounds expanded=mesh.bounds;
+                expanded.Expand(.2f);
+                mesh.bounds=expanded;
+            }
             if (HasFans)
             {
                 var surface = new List<Vector4>(points.Count);
@@ -214,7 +246,7 @@ namespace Strategy.Art.Editor
             Vector3[] previous=null;
             Vector3 radial=Vector3.ProjectOnPlane(bend-a,Vector3.up).normalized;
             Vector3 across=Vector3.Cross(Vector3.up,radial);
-            const int slices=8, sides=6;
+            int slices=BuildDetail==0?7:BuildDetail==1?4:3, sides=BuildDetail==0?6:BuildDetail==1?4:3;
             for(int i=0;i<=slices;i++)
             {
                 float t=(float)i/slices, u=1-t;

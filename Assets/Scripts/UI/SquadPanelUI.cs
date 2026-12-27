@@ -114,7 +114,7 @@ namespace Strategy.UI
             bool hasBase = ConstructionCenter.All.Exists(c => SupportCenter.IsBase(c, Team));
             int slot = s.Recovery.Vacancy;
             int cost = s.Recovery.CostForSlot(slot);
-            Title.text = single ? $"{s.Data.Title}   {s.Count}/{s.Capacity}" : $"Загони   {_targets.Count}";
+            Title.text = single ? $"{s.Data.Title}  {s.Count}/{s.Capacity}  |  Укр. {s.CoveredCount}/{s.Count}  Прид. {s.SuppressedCount}" : $"Загони   {_targets.Count}";
             string reason = !hasBase ? "Немає власної бази" : !medical ? "Потрібен готовий медцентр" :
                 !home ? "Поза базою" : "На базі";
             string order = s.Order switch
@@ -151,7 +151,7 @@ namespace Strategy.UI
             var profile = rules.Arsenal[_weapon];
             Action(6, $"{_member+1}  {unit.UnitData.SelectionFallbackText}  >\n{(unit.WeaponData ? unit.WeaponData.WeaponName : "Без зброї")}");
             Action(7, $"{profile.WeaponName}  >\n{unit.Role.Skill(profile.Weapon):0%}");
-            Action(8, $"Замінити   {rules.RearmCost}", home && !s.Locked && unit.WeaponData != profile &&
+            Action(8, $"{(unit.Loadout.Secondary == null ? "Додати" : "Замінити")}   {rules.RearmCost}", home && !s.Locked && !unit.Loadout.ContainsArm(profile.Weapon) &&
                 s.Equipment.Compatible(unit, profile) && ResourceManager.Instance.Resource >= rules.RearmCost);
         }
 

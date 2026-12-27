@@ -154,6 +154,88 @@ namespace Strategy.Art.Editor
                 throw new System.Exception("Porcelain shader error");
         }
 
+        public static void RenderDefenses()
+        {
+            PrepareScene();
+            Directory.CreateDirectory("Logs/DefenseGallery");
+            var contact=new Texture2D(1440,1440,TextureFormat.RGB24,false);
+            string[] ids={"DefenseInfantry","DefenseArmour","DefenseArea","InfantryShelter"};
+            for(int i=0;i<ids.Length;i++)
+            {
+                var prefab=Load<GameObject>("Assets/Prefabs/"+ids[i]+".prefab");
+                var obj=Object.Instantiate(prefab.transform.Find("Frame").gameObject);
+                Tint(obj,TeamType.Player,0);
+                if(i==3) obj.transform.Find("Roof").gameObject.SetActive(false);
+                camera.transform.rotation=Quaternion.LookRotation(V(-.65f,-.67f,-1f));
+                Focus(obj);
+                if(i==0)Object.DestroyImmediate(Capture(256,256));
+                var image=Capture(720,720);
+                contact.SetPixels32((i%2)*720,(1-i/2)*720,720,720,image.GetPixels32());
+                Object.DestroyImmediate(image);
+                Object.DestroyImmediate(obj);
+            }
+            File.WriteAllBytes("Logs/DefenseGallery/Structures.png",contact.EncodeToPNG());
+            Object.DestroyImmediate(contact);
+        }
+
+        public static void RebuildAndRenderInfantry()
+        {
+            InfantryArtUpgrade.Rebuild();
+            RenderInfantryDetail();
+        }
+
+        public static void RenderInfantryDetail()
+        {
+            PrepareScene();
+            const string output="Logs/InfantryArtUpgrade";
+            Directory.CreateDirectory(output);
+            int[] ids={12,11,10,9,7,6};
+            var lineup=new GameObject[ids.Length];
+            for(int i=0;i<ids.Length;i++)
+                lineup[i]=Model(ids[i],new Vector3((i-2.5f)*1.75f,0,0),TeamType.Player);
+            void Save(string name,int width,int height)
+            {
+                var tex=Capture(width,height);
+                File.WriteAllBytes(output+"/"+name+".png",tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+            }
+            camera.transform.rotation=Quaternion.LookRotation(V(0,-.16f,-1));
+            camera.orthographicSize=1.48f;
+            camera.transform.position=V(0,.91f,0)-camera.transform.forward*26;
+            Save("Lineup",2400,680);
+            camera.transform.rotation=Quaternion.LookRotation(V(0,-.85f,-1));
+            foreach(var unit in lineup)
+                foreach(var part in unit.GetComponentsInChildren<MeshFilter>())
+                {
+                    if(part.sharedMesh==null || part.sharedMesh.name.EndsWith("_Rifle")) continue;
+                    string name=part.sharedMesh.name;
+                    int split=name.IndexOf('_');
+                    if(split<0) continue;
+                    var far=AssetDatabase.LoadAssetAtPath<Mesh>(Frame.Art+"/Meshes/"+name.Insert(split,"_LOD2")+".asset");
+                    if(far) part.sharedMesh=far;
+                }
+            camera.orthographicSize=11.5f;
+            camera.transform.position=V(0,.75f,0)-camera.transform.forward*26;
+            Save("StrategyFar",1440,900);
+            foreach(var unit in lineup) Object.DestroyImmediate(unit);
+            var atlas=new Texture2D(1800,1240,TextureFormat.RGB24,false);
+            for(int i=0;i<ids.Length;i++)
+            {
+                var person=Model(ids[i],Vector3.zero,TeamType.Player);
+                camera.transform.rotation=Quaternion.LookRotation(V(.45f,-.1f,-1));
+                camera.orthographicSize=.60f;
+                camera.transform.position=V(0,1.42f,.11f)-camera.transform.forward*26;
+                var portrait=Capture(600,620);
+                atlas.SetPixels32(600*(i%3),620*(1-i/3),600,620,portrait.GetPixels32());
+                Object.DestroyImmediate(portrait);
+                Object.DestroyImmediate(person);
+            }
+            File.WriteAllBytes(output+"/Portraits.png",atlas.EncodeToPNG());
+            Object.DestroyImmediate(atlas);
+            if(ShaderUtil.ShaderHasError(Load<Shader>(Frame.Art+"/Porcelain.shader")))
+                throw new System.Exception("Porcelain shader error");
+        }
+
         public static void Ventilation()
         {
             PrepareScene();

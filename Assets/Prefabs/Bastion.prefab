@@ -1276,6 +1276,7 @@ GameObject:
   - component: {fileID: 6383904276953795066}
   - component: {fileID: 6883407192786785566}
   - component: {fileID: 2564225534242851416}
+  - component: {fileID: 3022082228962509571}
   m_Layer: 7
   m_Name: Bastion
   m_TagString: Player
@@ -1621,6 +1622,82 @@ MonoBehaviour:
   _woundThreshold: 0.45
   _staggerThreshold: 0.35
   _reach: 1.8
+--- !u!114 &3022082228962509571
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5306425549246459324}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 48b6002ca52b9c24e9ec880b31b82f80, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Presentation.InfantryVisualLod
+  _parts:
+  - {fileID: 2684292246200286779}
+  - {fileID: 2868723765459513116}
+  - {fileID: 1269898673329204225}
+  - {fileID: 4059620956806761486}
+  - {fileID: 1801031387525636765}
+  - {fileID: 1618766495549188194}
+  - {fileID: 2394553636894305937}
+  - {fileID: 4045715178378096078}
+  - {fileID: 7505517272278813677}
+  - {fileID: 8629336372094056966}
+  - {fileID: 6133607440854251941}
+  - {fileID: 7855511600841686612}
+  - {fileID: 8850824804761593961}
+  - {fileID: 2908840264729502233}
+  - {fileID: 4638141353155450484}
+  _high:
+  - {fileID: 4300000, guid: ffa4924935048dc43a17c111e6fc9f27, type: 2}
+  - {fileID: 4300000, guid: f23a53a3eca9a7b4d9a5957b954ceb06, type: 2}
+  - {fileID: 4300000, guid: cc09cf6f2cacf1e478f1c83833b7dcae, type: 2}
+  - {fileID: 4300000, guid: 1ac17d9d7fe98604387ee9b3605fbecd, type: 2}
+  - {fileID: 4300000, guid: 18c5a7827d510a840bb235c500367bb9, type: 2}
+  - {fileID: 4300000, guid: 5df6d991cef53ac49908f3b8ef6df05a, type: 2}
+  - {fileID: 4300000, guid: 9c0dfc4e3b578864d8b20e02f6fcfb1a, type: 2}
+  - {fileID: 4300000, guid: 89dc77f5e18c3d743b8afb9da7d5cf82, type: 2}
+  - {fileID: 4300000, guid: 4934b841832433c41b77c93432705b36, type: 2}
+  - {fileID: 4300000, guid: 06f05e23d87332e4a8d016b8ab541a7c, type: 2}
+  - {fileID: 4300000, guid: 9654030daafcf854fa29bc27c2345897, type: 2}
+  - {fileID: 4300000, guid: 8a4e8f21fc31c42429239bebcf801a26, type: 2}
+  - {fileID: 4300000, guid: c0dd4d50c4c7d6c49aa366b4cdcff68f, type: 2}
+  - {fileID: 4300000, guid: 68f6dfc98260b8846b2d88eb92bd67cf, type: 2}
+  - {fileID: 4300000, guid: 0f5d41849966f2847b051d12f95f9d42, type: 2}
+  _medium:
+  - {fileID: 4300000, guid: 0585d53bb6cd77b418972a681fe5cc41, type: 2}
+  - {fileID: 4300000, guid: 8f1986ebf05544941bad096c4e5c617c, type: 2}
+  - {fileID: 4300000, guid: 52da7b0218167604690f1d11e554e265, type: 2}
+  - {fileID: 4300000, guid: 22ef6171ed9a97c4688843148c49d91e, type: 2}
+  - {fileID: 4300000, guid: beaf7cab51407f24d913c15acb3c490e, type: 2}
+  - {fileID: 4300000, guid: 7bbc346bac5dfaa4e8b29c85b031a5a8, type: 2}
+  - {fileID: 4300000, guid: d87cfd743f714604089c2d2d6c59920e, type: 2}
+  - {fileID: 4300000, guid: 05c3d1ab4bdd63e4192e879e30eb0187, type: 2}
+  - {fileID: 4300000, guid: f8c651cbdde11374c9f0fad8ff518e05, type: 2}
+  - {fileID: 4300000, guid: b75601086b7f6294f8854ad3f45c4e1b, type: 2}
+  - {fileID: 4300000, guid: 373981e67944fd54db644af42c065c7c, type: 2}
+  - {fileID: 4300000, guid: 2ebd01fd3fa8ce94d9776b12d2b62075, type: 2}
+  - {fileID: 4300000, guid: f6cc416899451484d9094f88348eaba4, type: 2}
+  - {fileID: 4300000, guid: 6eb033a3759f9284294228afdb552887, type: 2}
+  - {fileID: 4300000, guid: a219f80c7bb30d8499f47fa216d67bb8, type: 2}
+  _far:
+  - {fileID: 4300000, guid: 3f6fd7069d358484a8bb236065a64eec, type: 2}
+  - {fileID: 4300000, guid: 602c3b9e9d5e7fb47ac9b7ce83fd159f, type: 2}
+  - {fileID: 4300000, guid: b47df64b8df96924c8b3413da68ce644, type: 2}
+  - {fileID: 4300000, guid: ccb10cc3dc798534d8cf7f32e2c284ef, type: 2}
+  - {fileID: 4300000, guid: f600e96715cbbfb409bab0b3c02c7c24, type: 2}
+  - {fileID: 4300000, guid: 4c7c5b9818f7f3646971f7e9af474923, type: 2}
+  - {fileID: 4300000, guid: f577421c1b71aea41a705fb67f875eea, type: 2}
+  - {fileID: 4300000, guid: 9b2489795a8a0f34db172b0efe4b425d, type: 2}
+  - {fileID: 4300000, guid: 2ead0a96f07ec7b4e9b54f8046858ef6, type: 2}
+  - {fileID: 4300000, guid: 849b57aa08a84af4d9c620d4b148c79b, type: 2}
+  - {fileID: 4300000, guid: 75d2d5f70b5e2874a820313e462fabf7, type: 2}
+  - {fileID: 4300000, guid: 696962236f5fc404595a1e6668981c2c, type: 2}
+  - {fileID: 4300000, guid: efe3a9ce792b20b458b65f983da22782, type: 2}
+  - {fileID: 4300000, guid: 6bb5a31da18a41c4183916f9424f065e, type: 2}
+  - {fileID: 4300000, guid: eae7aff041981174288790452f1c8520, type: 2}
 --- !u!1 &6166597028168220453
 GameObject:
   m_ObjectHideFlags: 0

@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0431f7631aa76846b9ece7513c340b2, type: 3}
+  m_Name: DefenseArmour
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Data.BuildingData
+  _buildingName: "\u041F\u0440\u043E\u0442\u0438\u0442\u0430\u043D\u043A\u043E\u0432\u0430 \u0442\u0443\u0440\u0435\u043B\u044C"
+  _icon: {fileID: -3622285985243475241, guid: dc87ae2f05e190241ab0add0e39117d6, type: 3}
+  _prefab: {fileID: 2082911861520883889, guid: d3f98fe72c4410f4e91644b0c5c81e76, type: 3}
+  _economyCost: 175
+  _buildTime: 12
+  _maxHealth: 220
+  _checkBoxSize: {x: 4.4, y: 2.8, z: 4.4}
+  _checkBoxOffset: {x: 0, y: 1.4, z: 0}
+  _gridFootprintCells: {x: 1, y: 1}
+  _gridPivot: 0
+  _autoCalculateFootprintFromCheckBox: 0
+  _autoCalculateCellSize: 5
+  _panelType: 3

@@ -5,6 +5,7 @@ using System.IO;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.AI;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -168,6 +169,148 @@ namespace Strategy.Tests
             yield return LaunchWithOccupiedSlots("prototype_map_2", new[] { 0, 2 });
         }
 
+        [UnityTest]
+        public IEnumerator TeamMapsAndMechanicsRangeLaunch()
+        {
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[]{0,1,2,3});
+            yield return LaunchWithOccupiedSlots("iron_basin", new[]{0,1,2,3,4,5});
+            yield return LaunchWithOccupiedSlots("meridian_expanse", new[]{0,1,2,3,4,5,6,7});
+            yield return LaunchWithOccupiedSlots("mechanics_range", new[]{0,1});
+            Assert.GreaterOrEqual(CountStaticList("Strategy.Units.UnitCombat, Assembly-CSharp", "All"), 23);
+            Assert.GreaterOrEqual(CountStaticList(BuildingHealthTypeName, "All"), 6);
+            Type type=RequireType("Strategy.Buildings.BattlefieldInterior, Assembly-CSharp");
+            IList interiors=(IList)type.GetField("All").GetValue(null);
+            Assert.GreaterOrEqual(interiors.Count,2);
+            var building=(Component)interiors[0];
+            Assert.GreaterOrEqual((int)type.GetProperty("Capacity").GetValue(building),5);
+            Vector3 inside=(Vector3)type.GetMethod("Slot").Invoke(building,new object[]{0});
+            Vector3 outside=(Vector3)type.GetMethod("Exterior").Invoke(building,new object[]{0});
+            yield return new WaitForSeconds(.65f);
+            Assert.IsTrue(NavMesh.SamplePosition(inside,out var inner,2f,NavMesh.AllAreas));
+            Assert.IsTrue(NavMesh.SamplePosition(outside,out var outer,2f,NavMesh.AllAreas));
+            var path=new NavMeshPath();
+            Assert.IsTrue(NavMesh.CalculatePath(outer.position,inner.position,NavMesh.AllAreas,path));
+            Assert.AreEqual(NavMeshPathStatus.PathComplete,path.status);
+            type.GetMethod("TakeDamage").Invoke(building,new object[]{1000f});
+            Assert.IsTrue((bool)type.GetProperty("IsDestroyed").GetValue(building));
+            Assert.IsTrue(building.transform.Find("DestroyedVisual").gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator DefenseShelterBuildsThroughRealMatchAndHasReachableSlots()
+        {
+            yield return LaunchWithOccupiedSlots("mechanics_range",new[]{0,1});
+            var registry=Resources.Load("GameAssetRegistry");
+            Assert.NotNull(registry);
+            var buildingData=registry.GetType().GetMethod("GetBuilding").Invoke(registry,new object[]{"InfantryShelter"});
+            Assert.NotNull(buildingData);
+            Type teamType=RequireType("Strategy.Units.TeamType, Assembly-CSharp");
+            object player=Enum.Parse(teamType,"Player");
+            Type centersType=RequireType("Strategy.Buildings.ConstructionCenter, Assembly-CSharp");
+            var centers=(IList)centersType.GetField("All").GetValue(null);
+            Component center=null;
+            foreach(Component c in centers)
+                if(c && (bool)centersType.GetMethod("BelongsToTeam").Invoke(c,new[]{player})){center=c;break;}
+            Assert.NotNull(center);
+            Type occupancyType=RequireType("Strategy.Buildings.BuildingGridOccupancy, Assembly-CSharp");
+            var occupancy=center.GetComponentInParent(occupancyType);
+            Assert.NotNull(occupancy);
+            object grid=occupancyType.GetProperty("GridConfig").GetValue(occupancy);
+            Assert.NotNull(grid);
+            Type commandType=RequireType("Strategy.Core.PlayerCommand, Assembly-CSharp");
+            var command=commandType.GetMethod("BuildStructure").Invoke(null,new object[]{player,0,buildingData,center.transform.position+Vector3.right*13f});
+            Type executor=RequireType("Strategy.Buildings.BuildingCommandExecutor, Assembly-CSharp");
+            LayerMask mask=LayerMask.GetMask("Building","Obstacle","PlayerUnit","EnemyUnit");
+            object[] args={command,grid,mask,8,null};
+            Assert.IsTrue((bool)executor.GetMethod("TryExecuteBuildStructure").Invoke(null,args),"Registered shelter can be built in the real match.");
+            var shelter=(GameObject)args[4];
+            Assert.NotNull(shelter);
+            Type stateType=RequireType("Strategy.Buildings.BuildingConstructionState, Assembly-CSharp");
+            var state=shelter.GetComponent(stateType);
+            Assert.IsTrue((bool)stateType.GetProperty("IsUnderConstruction").GetValue(state));
+            stateType.GetMethod("CompleteImmediately").Invoke(state,null);
+            yield return new WaitForSeconds(.6f);
+            Type interiorType=RequireType("Strategy.Buildings.BattlefieldInterior, Assembly-CSharp");
+            var interior=shelter.GetComponent(interiorType);
+            var exterior=(Vector3)interiorType.GetMethod("Exterior").Invoke(interior,new object[]{0});
+            Assert.IsTrue(NavMesh.SamplePosition(exterior,out var outsideHit,2f,NavMesh.AllAreas));
+            var path=new NavMeshPath();
+            for(int i=0;i<10;i++)
+            {
+                Vector3 slot=(Vector3)interiorType.GetMethod("Slot").Invoke(interior,new object[]{i});
+                Assert.IsTrue(NavMesh.SamplePosition(slot,out var hit,.8f,NavMesh.AllAreas),"Slot "+i);
+                Assert.IsTrue(NavMesh.CalculatePath(outsideHit.position,hit.position,NavMesh.AllAreas,path));
+                Assert.AreEqual(NavMeshPathStatus.PathComplete,path.status,"Reachable slot "+i);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator MechanicsRangeSupportsWindowCoverAndInteriorOrders()
+        {
+            yield return LaunchWithOccupiedSlots("mechanics_range",new[]{0,1});
+            Type interiorType=RequireType("Strategy.Buildings.BattlefieldInterior, Assembly-CSharp");
+            IList interiors=(IList)interiorType.GetField("All").GetValue(null);
+            Assert.GreaterOrEqual(interiors.Count,2);
+            var building=(Component)interiors[0];
+            Vector3 slot=(Vector3)interiorType.GetMethod("Slot").Invoke(building,new object[]{0});
+            Vector3 local=building.transform.InverseTransformPoint(slot);
+            Vector3 outward=building.transform.right*Mathf.Sign(local.x);
+            Vector3 from=slot+Vector3.up*1.25f;
+            Physics.SyncTransforms();
+            Assert.IsFalse(Physics.Linecast(from,from+outward*5f,LayerMask.GetMask("Obstacle"),QueryTriggerInteraction.Ignore),"Window firing space is open.");
+            Type coverType=RequireType("Strategy.Buildings.BattlefieldCover, Assembly-CSharp");
+            Assert.Greater(CountActiveComponents(coverType.AssemblyQualifiedName),0);
+            Type unitType=RequireType("Strategy.Units.UnitCombat, Assembly-CSharp");
+            IList units=(IList)unitType.GetField("All").GetValue(null);
+            object squad=null;
+            foreach(Component unit in units)
+            {
+                var candidate=unitType.GetProperty("Squad").GetValue(unit);
+                if(candidate!=null && unitType.GetProperty("Team").GetValue(unit).ToString()=="Player") { squad=candidate; break; }
+            }
+            Assert.NotNull(squad);
+            object center=interiorType.GetProperty("Center").GetValue(building);
+            Assert.IsTrue((bool)squad.GetType().GetMethod("Move").Invoke(squad,new[] { center,(object)true }));
+            Array members=(Array)squad.GetType().GetProperty("Members").GetValue(squad);
+            bool assigned=false;
+            foreach(Component member in members)
+            {
+                if(member==null)continue;
+                var position=unitType.GetProperty("SlotDestination",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(member);
+                if((bool)interiorType.GetMethod("Contains").Invoke(building,new[]{position})) assigned=true;
+            }
+            Assert.IsTrue(assigned,"At least one member has an interior slot destination.");
+
+            // Перевіряємо не лише відкритий проріз, а й реальне ігрове влучання назовні.
+            var registry=Resources.Load("GameAssetRegistry");
+            Assert.NotNull(registry);
+            var profile=registry.GetType().GetMethod("GetUnit").Invoke(registry,new object[]{"rifle_iris"});
+            var prefab=(GameObject)profile.GetType().GetProperty("Prefab").GetValue(profile);
+            Assert.IsTrue(NavMesh.SamplePosition(slot,out var insideHit,1.5f,NavMesh.AllAreas));
+            Assert.IsTrue(NavMesh.SamplePosition(slot+outward*5f,out var outsideHit,2f,NavMesh.AllAreas));
+            GameObject shooter=UnityEngine.Object.Instantiate(prefab,insideHit.position,Quaternion.LookRotation(outward));
+            GameObject target=UnityEngine.Object.Instantiate(prefab,outsideHit.position,Quaternion.LookRotation(-outward));
+            try
+            {
+                Type teamType=RequireType("Strategy.Units.TeamComponent, Assembly-CSharp");
+                Component team=target.GetComponent(teamType);
+                var enumType=teamType.GetProperty("Team").PropertyType;
+                teamType.GetMethod("SetTeam").Invoke(team,new[]{Enum.Parse(enumType,"Enemy")});
+                Component attacker=shooter.GetComponent(unitType), victim=target.GetComponent(unitType);
+                float initial=(float)unitType.GetProperty("CurrentHealth").GetValue(victim);
+                unitType.GetMethod("SetManualAttackTarget").Invoke(attacker,new object[]{target.transform});
+                float deadline=Time.time+4f;
+                while (victim!=null && (float)unitType.GetProperty("CurrentHealth").GetValue(victim)>=initial && Time.time<deadline)
+                    yield return null;
+                Assert.Less((float)unitType.GetProperty("CurrentHealth").GetValue(victim),initial,"A game shot from the window hits the outside target.");
+            }
+            finally
+            {
+                if(shooter!=null)UnityEngine.Object.Destroy(shooter);
+                if(target!=null)UnityEngine.Object.Destroy(target);
+            }
+        }
+
         private static IEnumerator LaunchWithOccupiedSlots(string mapId, int[] occupied)
         {
             yield return LoadMainMenu();
@@ -188,7 +331,12 @@ namespace Strategy.Tests
             Click((Button)GetField<IList>(controller, "_mapButtons")[index]);
             IList rows = GetField<IList>(controller, "_slotControllerDropdowns");
             for (int i = 1; i < maxPlayers; i++)
-                rows[i].GetType().GetProperty("value").SetValue(rows[i], Array.IndexOf(occupied, i) >= 0 ? 1 : 2);
+            {
+                var value=rows[i].GetType().GetProperty("value");
+                if(occupied.Length==maxPlayers && (mapId=="iron_basin" || mapId=="meridian_expanse" || mapId=="frontier_junction"))
+                    Assert.AreEqual(1,value.GetValue(rows[i]),"Default bot slot "+i);
+                value.SetValue(rows[i], Array.IndexOf(occupied, i) >= 0 ? 1 : 2);
+            }
             yield return null;
             Click(GetButton(controller, "_startOfflineButton"));
 
@@ -221,8 +369,13 @@ namespace Strategy.Tests
             }
             CollectionAssert.AreEquivalent(occupied, actual);
             object config = RequireType(MatchLaunchContextTypeName).GetProperty("CurrentConfig").GetValue(null);
-            Assert.AreEqual(occupied.Length == 3 ? "ThreePlayer" : "OneVsOne",
-                config.GetType().GetProperty("TeamMode").GetValue(config).ToString());
+            string expected=occupied.Length switch { 8=>"FourVsFour",6=>"ThreeVsThree",4=>"TwoVsTwo",3=>"ThreePlayer",_=>"OneVsOne" };
+            Assert.AreEqual(expected,config.GetType().GetProperty("TeamMode").GetValue(config).ToString());
+            if(occupied.Length>=4)
+            {
+                IList teams=(IList)config.GetType().GetProperty("Teams").GetValue(config);
+                for(int i=0;i<teams.Count;i++) Assert.AreEqual(i%2+1,teams[i].GetType().GetProperty("AllianceId").GetValue(teams[i]));
+            }
         }
 
         [UnityTest]

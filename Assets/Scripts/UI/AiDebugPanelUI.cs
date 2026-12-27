@@ -120,9 +120,10 @@ namespace Strategy.UI
 
         private void PopulateDropdowns()
         {
-            if (_teamModeDropdown != null && _teamModeDropdown.options.Count == 0)
+            if (_teamModeDropdown != null && _teamModeDropdown.options.Count < 5)
             {
-                _teamModeDropdown.AddOptions(new List<string> { "1 vs 1", "3 players", "2 vs 2" });
+                _teamModeDropdown.ClearOptions();
+                _teamModeDropdown.AddOptions(new List<string> { "1 vs 1", "3 players", "2 vs 2", "3 vs 3", "4 vs 4" });
             }
 
             if (_difficultyDropdown != null && _difficultyDropdown.options.Count == 0)
@@ -144,6 +145,8 @@ namespace Strategy.UI
                 {
                     1 => SkirmishTeamMode.ThreePlayer,
                     2 => SkirmishTeamMode.TwoVsTwo,
+                    3 => SkirmishTeamMode.ThreeVsThree,
+                    4 => SkirmishTeamMode.FourVsFour,
                     _ => SkirmishTeamMode.OneVsOne
                 }
                 : SkirmishTeamMode.OneVsOne;

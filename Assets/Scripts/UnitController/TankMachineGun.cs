@@ -108,8 +108,8 @@ namespace Strategy.Units
                 Target = null;
                 return;
             }
-            Fired?.Invoke(point);
-            Target.TakeRangedDamage(_profile.Damage);
+            bool landed = Target.TakeCoverShot(_profile.Damage, UnityEngine.Random.value);
+            Fired?.Invoke(landed ? point : point + Vector3.right * .75f);
             RegisterShot();
         }
 

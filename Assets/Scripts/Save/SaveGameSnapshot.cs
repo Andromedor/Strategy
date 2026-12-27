@@ -29,6 +29,7 @@ namespace Strategy.Save
         public List<GroundWeaponSnapshot> weapons = new();
         public List<BuildingSnapshot> buildings = new();
         public List<OutpostSnapshot> outposts = new();
+        public List<BattlefieldInteriorSnapshot> interiors = new();
 
         public MatchLaunchConfig ToLaunchConfig(Strategy.Maps.MapDefinition map)
         {
@@ -106,6 +107,13 @@ namespace Strategy.Save
     }
 
     [Serializable]
+    public struct BattlefieldInteriorSnapshot
+    {
+        public string id;
+        public float health;
+    }
+
+    [Serializable]
     public struct MagazineSnapshot
     {
         // 0 означає старе збереження без боєприпасів; 1 — порожній магазин.
@@ -125,6 +133,7 @@ namespace Strategy.Save
         public MagazineSnapshot activeMagazine, secondaryMagazine;
         public float machineGunHeat, machineGunCoolingRemaining;
         public float recoveryRemaining;
+        public float suppression, suppressionRecoveryDelay;
         public float immobilizationRemaining;
         public TeamType team;
         public SerializableVector3 position;
@@ -138,6 +147,7 @@ namespace Strategy.Save
         public string weaponId;
         public int ownerUnitIndexPlusOne;
         public MagazineSnapshot magazine;
+        public float lootRemaining;
         public SerializableVector3 position;
         public SerializableQuaternion rotation;
     }
@@ -151,6 +161,7 @@ namespace Strategy.Save
         public SerializableQuaternion rotation;
         public float currentHealth;
         public bool isUnderConstruction;
+        public float defenseCooldownRemaining;
         public float constructionElapsedSeconds;
         public float constructionDurationSeconds;
         public SerializableVector2Int originCell;

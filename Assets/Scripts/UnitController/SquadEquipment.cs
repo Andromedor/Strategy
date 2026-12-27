@@ -51,7 +51,9 @@ namespace Strategy.Units
                 !profile.Prefab.TryGetComponent(out InfantryLoadout source) || !source.Held ||
                 !ResourceManager.Instance.Spend(_squad.Team, rules.RearmCost)) return false;
             member.Loadout.CancelPickup();
-            member.Loadout.Restore(profile);
+            if (member.Loadout.Held != null && member.Loadout.Secondary == null)
+                member.Loadout.RestoreSecondary(profile);
+            else member.Loadout.Restore(profile);
             return true;
         }
 

@@ -114,10 +114,20 @@ namespace Strategy.UI
         /// <summary>Перемикає відображення на інформацію про завод, очищуючи будь-який вибір юнітів.</summary>
         private void OnSupportSelected(IReadOnlyList<GameObject> selection)
         {
-            if (selection.Count != 1 || !selection[0] || !selection[0].TryGetComponent(out SupportCenter center)) return;
-            ClearUnits();
-            _selectedObject = center;
-            RefreshObject();
+            if (selection.Count != 1 || !selection[0]) return;
+            if (selection[0].TryGetComponent(out SupportCenter center))
+            {
+                ClearUnits();
+                _selectedObject = center;
+                RefreshObject();
+            }
+            else if(selection[0].TryGetComponent(out BuildingHealth health) &&
+                (health.GetComponent<DefenseEmplacement>() || health.GetComponent<BattlefieldInterior>()))
+            {
+                ClearUnits();
+                _selectedObject=health;
+                RefreshObject();
+            }
         }
 
         private void OnFactorySelected(BuildingProduction factory)
@@ -259,6 +269,23 @@ namespace Strategy.UI
                 SetUnitCards(null);
                 return;
             }
+            if (_selectedObject is BuildingHealth defensive)
+            {
+                SetInfoTextVisible(true);
+                var team=defensive.GetComponent<TeamComponent>();
+                var occupancy=defensive.GetComponent<BuildingGridOccupancy>();
+                var tower=defensive.GetComponent<DefenseEmplacement>();
+                var shelter=defensive.GetComponent<BattlefieldInterior>();
+                string detail=tower && tower.Profile
+                    ? $"Автоматична оборона | Дальність {tower.Profile.Range:0}\nВідновлення {tower.Profile.Interval:0.#} с"
+                    : shelter ? $"Піхотне укриття | Місць: {shelter.Capacity}" : "";
+                SetText(occupancy && occupancy.BuildingData?occupancy.BuildingData.BuildingName:GetDisplayName(defensive.name),
+                    FormatOwner(team,"оборона"),FormatHealth(defensive)+"\n"+detail);
+                SetCompactRows(null);
+                SetUnitCards(null);
+                return;
+            }
+
             if (_selectedObject is BuildingProduction factory)
             {
                 SetInfoTextVisible(true);

@@ -20,5 +20,17 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/PrototypeMap_3_4Spawns.unity
     guid: 7f0c7b5e8c48f3f49ad412475667646a
+  - enabled: 1
+    path: Assets/Scenes/Battlefield_FrontierJunction.unity
+    guid: f5daf3abce2ccf94787abf60429fe3b6
+  - enabled: 1
+    path: Assets/Scenes/Battlefield_IronBasin.unity
+    guid: 0a0d15a76a60c97429627c0242b0e377
+  - enabled: 1
+    path: Assets/Scenes/Battlefield_MeridianExpanse.unity
+    guid: 79bef3f1fe6c943468e8fcdd7cf2fcd8
+  - enabled: 1
+    path: Assets/Scenes/Battlefield_MechanicsRange.unity
+    guid: 04b046e78e9660446a57ad31908bdef8
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

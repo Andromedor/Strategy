@@ -63,6 +63,14 @@ public static class GameplayPresentationSetupBuilder
         Debug.Log("GameplayPresentationSetupBuilder: validation passed.");
     }
 
+    internal static void RefreshOpenSceneMapView()
+    {
+        Bounds bounds = ResolveMapBounds();
+        var camera = GameObject.Find("MinimapCamera")?.GetComponent<Camera>();
+        EnsureMinimapCamera(camera != null && camera.targetTexture != null ? camera.targetTexture : EnsureMinimapTexture(), bounds);
+        EnsureMapBoundary(bounds, EnsureMaterial(RedMaterialPath, new Color(1f,.03f,.02f,1f)), EnsureMaterial(BlackMaterialPath, Color.black));
+    }
+
     private static void ValidateGameplayScene(string scenePath)
     {
         Require(GameObject.Find("InGamePauseMenu"), scenePath, "InGamePauseMenu");

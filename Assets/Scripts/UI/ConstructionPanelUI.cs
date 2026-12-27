@@ -39,7 +39,7 @@ namespace Strategy.UI
         {
             var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
             if (!registry || !_buildings.Contains(registry.GetBuilding("heavy_factory"))) return;
-            foreach (var id in new[] { "barracks", "ResearchCenter", "MedicalCenter" })
+            foreach (var id in new[] { "barracks", "ResearchCenter", "MedicalCenter", "DefenseInfantry", "DefenseArmour", "DefenseArea", "InfantryShelter" })
             {
                 var data = registry.GetBuilding(id);
                 if (data && !_buildings.Contains(data)) _buildings.Add(data);

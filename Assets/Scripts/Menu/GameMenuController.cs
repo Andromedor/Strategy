@@ -323,6 +323,7 @@ namespace Strategy.Menu
 
         private void RefreshMaps()
         {
+            string previousMap = _selectedMapId;
             _visibleMaps.Clear();
             if (_mapCatalog != null && UsesMapDrivenMode)
                 AddAllMaps(_visibleMaps);
@@ -353,6 +354,8 @@ namespace Strategy.Menu
                 _mapDropdown.SetValueWithoutNotify(_selectedMapIndex);
             }
 
+            if (SelectedMap != null && previousMap != SelectedMap.MapId)
+                ResetSlotsForSelectedMap();
             RefreshMapButtons();
             RefreshSpawnOptions();
         }
@@ -366,6 +369,7 @@ namespace Strategy.Menu
                 return;
             }
 
+            string previousMap = _selectedMapId;
             _selectedMapIndex = Mathf.Clamp(index, 0, _visibleMaps.Count - 1);
             _selectedMapId = SelectedMap != null ? SelectedMap.MapId : null;
             _hasManualMapSelection = true;
@@ -373,8 +377,22 @@ namespace Strategy.Menu
             if (_mapDropdown != null)
                 _mapDropdown.SetValueWithoutNotify(_selectedMapIndex);
 
+            if (previousMap != _selectedMapId) ResetSlotsForSelectedMap();
             RefreshMapButtons();
             RefreshSpawnOptions();
+        }
+
+        private void ResetSlotsForSelectedMap()
+        {
+            int active = ResolveActiveSlotCount(SelectedMap, SelectedTeamMode);
+            for (int i = 0; i < _slotControllerDropdowns.Count; i++)
+                _slotControllerDropdowns[i]?.SetValueWithoutNotify(i == 0 ? 0 : i < active ? 1 : 2);
+            ResetSlotTeamsForMode();
+            if (SelectedMap != null && _resourcesDropdown != null)
+            {
+                int preset = _startingResourcePresets.IndexOf(SelectedMap.DefaultStartingResources);
+                if (preset >= 0) _resourcesDropdown.value = preset;
+            }
         }
 
         private int FindPreferredDefaultMapIndex()
@@ -484,7 +502,7 @@ namespace Strategy.Menu
             {
                 bool visible = i < visibleSlots;
 
-                SetSlotRowActive(i, visible);
+                SetSlotRowActive(i, visible, visibleSlots);
                 SetActive(i < _slotSpawnLabels.Count ? _slotSpawnLabels[i]?.gameObject : null, visible);
                 SetActive(i < _slotControllerDropdowns.Count ? _slotControllerDropdowns[i]?.gameObject : null, visible);
 
@@ -843,6 +861,8 @@ namespace Strategy.Menu
                 _availableTeamModes = new List<SkirmishTeamMode>();
             if (_availableTeamModes.Count == 0)
                 _availableTeamModes.Add(SkirmishTeamMode.OneVsOne);
+            if (!_availableTeamModes.Contains(SkirmishTeamMode.ThreeVsThree)) _availableTeamModes.Add(SkirmishTeamMode.ThreeVsThree);
+            if (!_availableTeamModes.Contains(SkirmishTeamMode.FourVsFour)) _availableTeamModes.Add(SkirmishTeamMode.FourVsFour);
 
             if (_availableDifficulties == null)
                 _availableDifficulties = new List<AiDifficultyLevel>();
@@ -860,6 +880,8 @@ namespace Strategy.Menu
             return mode switch
             {
                 SkirmishTeamMode.TwoVsTwo => "2 vs 2",
+                SkirmishTeamMode.ThreeVsThree => "3 vs 3",
+                SkirmishTeamMode.FourVsFour => "4 vs 4",
                 SkirmishTeamMode.ThreePlayer => "3 гравці",
                 _ => "1 vs 1"
             };
@@ -954,8 +976,8 @@ namespace Strategy.Menu
 
         private static int ResolveDefaultAllianceIndex(int slotIndex, SkirmishTeamMode mode)
         {
-            if (mode == SkirmishTeamMode.TwoVsTwo)
-                return slotIndex == 0 || slotIndex == 2 ? 0 : 1;
+            if ((int)mode >= 4)
+                return slotIndex % 2;
 
             return Mathf.Clamp(slotIndex, 0, 3);
         }
@@ -980,7 +1002,7 @@ namespace Strategy.Menu
             return dropdown != null && dropdown.value == 2;
         }
 
-        private void SetSlotRowActive(int slotIndex, bool active)
+        private void SetSlotRowActive(int slotIndex, bool active, int visibleCount)
         {
             Transform row = null;
             if (slotIndex >= 0 && slotIndex < _slotSpawnLabels.Count && _slotSpawnLabels[slotIndex] != null)
@@ -988,12 +1010,22 @@ namespace Strategy.Menu
             else if (slotIndex >= 0 && slotIndex < _slotControllerDropdowns.Count && _slotControllerDropdowns[slotIndex] != null)
                 row = _slotControllerDropdowns[slotIndex].transform.parent;
 
+            if (row is RectTransform rect && row.parent != null && row.parent.name == "PlayersSection")
+            {
+                float top = .72f - slotIndex * (visibleCount > 4 ? .085f : .14f);
+                float height = visibleCount > 4 ? .073f : .105f;
+                rect.anchorMin = new Vector2(.035f, top-height);
+                rect.anchorMax = new Vector2(.965f, top);
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+            }
             if (row != null && row.gameObject.activeSelf != active)
                 row.gameObject.SetActive(active);
         }
 
         private static SkirmishTeamMode ResolveTeamModeForConfig(int activeTeamCount)
         {
+            if (activeTeamCount >= 7) return SkirmishTeamMode.FourVsFour;
+            if (activeTeamCount >= 5) return SkirmishTeamMode.ThreeVsThree;
             if (activeTeamCount >= 4)
                 return SkirmishTeamMode.TwoVsTwo;
 

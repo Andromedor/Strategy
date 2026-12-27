@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Strategy.Core;
+using Strategy.Buildings;
 using Strategy.Data;
 using UnityEngine;
 
@@ -18,7 +19,28 @@ namespace Strategy.Units
         [SerializeField, Min(.1f)] private float _reach = 1.8f;
         private readonly List<InfantryWeapon> _ownedDrops = new();
         private InfantryWeapon _secondary, _requested;
-        private float _recoverAt, _switchReadyAt;
+        private float _recoverAt, _switchReadyAt, _nextCoverCheck;
+        public CoverGrade Cover { get; private set; }
+        private float _pressure, _pressureAt, _pressureUpdated;
+        public float Suppression => Mathf.Clamp01(_pressure - Mathf.Max(0f, Time.time - Mathf.Max(_pressureUpdated, _pressureAt + 1.5f)) * .25f);
+        public float SuppressionRecoveryDelay => Mathf.Max(0f, _pressureAt + 1.5f - Time.time);
+        public bool Suppressed => Suppression >= .55f;
+        public float PressureMissChance => .25f * Suppression;
+        internal void AddPressure(float amount)
+        {
+            if (_combat.IsDead || amount <= 0f) return;
+            _pressure = Mathf.Clamp01(Suppression + amount * (Cover == CoverGrade.None ? 1f : .65f));
+            _pressureAt = _pressureUpdated = Time.time;
+            RefreshMobility(_combat);
+        }
+
+        internal void RestorePressure(float amount, float delay)
+        {
+            _pressure = Mathf.Clamp01(amount);
+            _pressureUpdated = Time.time;
+            _pressureAt = Time.time + Mathf.Clamp(delay, 0f, 1.5f) - 1.5f;
+            RefreshMobility(_combat);
+        }
         public InfantryWeapon Held => _held;
         public InfantryWeapon Secondary => _secondary;
         internal UnitCombat OwnerCombat => _combat;
@@ -30,6 +52,7 @@ namespace Strategy.Units
         public float RecoveryRemaining => Mathf.Max(0f, _recoverAt - Time.time);
         public float ImmobilizationRemaining => Mathf.Max(0f, _motor.ImmobilizedUntil - Time.time);
         public event Action Changed;
+        public event Action PickedUp;
         public event Action<bool> Hit;
 
         private void OnEnable()
@@ -48,7 +71,7 @@ namespace Strategy.Units
         }
 
         private void OnDestroy() => ClearOwnedDrops();
-        private void RefreshMobility(UnitCombat unit) => _motor.Mobility = Wounded ? .62f : 1;
+        private void RefreshMobility(UnitCombat unit) => _motor.Mobility = (Wounded ? .62f : 1f) * Mathf.Lerp(1f, .65f, Suppression);
 
         private void OnHit(float amount)
         {
@@ -107,11 +130,23 @@ namespace Strategy.Units
         {
             if (_held == null && _secondary == null && _ownedDrops.Count == 0) return;
             ClearOwnedDrops();
-            DestroyWeapon(_held);
-            DestroyWeapon(_secondary);
+            // Короткочасна ігрова здобич: лише одна наявна вогнепальна зброя, без дублювання.
+            InfantryWeapon loot = _combat.IsDead ? (IsFirearm(_held) ? _held : IsFirearm(_secondary) ? _secondary : null) : null;
+            if (_held != loot) DestroyWeapon(_held);
+            if (_secondary != loot) DestroyWeapon(_secondary);
             _held = _secondary = _requested = null;
+            if (loot != null)
+            {
+                loot.gameObject.SetActive(true);
+                loot.Place(transform.position + transform.right * .55f, transform.rotation * Quaternion.Euler(0,38,90),true);
+                loot.BeginTemporaryLoot(9f);
+            }
             Changed?.Invoke();
         }
+
+        private static bool IsFirearm(InfantryWeapon weapon) => weapon != null && weapon.Profile != null &&
+            weapon.Profile.IsInfantry && !weapon.Profile.IsMelee;
+        public bool HasFirearm => IsFirearm(_held) || IsFirearm(_secondary);
 
         private static void DestroyWeapon(InfantryWeapon item)
         {
@@ -127,6 +162,9 @@ namespace Strategy.Units
         internal bool CanScavenge(UnitData profile) =>
             profile != null && profile.IsInfantry && _secondary == null && !ContainsArm(profile.Weapon) &&
             (_combat.Role == null || _combat.Role.Skill(profile.Weapon) > 0f);
+
+        internal bool CanScavenge(InfantryWeapon item) => item != null && CanScavenge(item.Profile) &&
+            (!item.IsTemporaryLoot || (item.LootRemaining > 0f && !HasFirearm));
 
         private void OnMove(GameObject unit, Vector3 destination)
         {
@@ -144,8 +182,14 @@ namespace Strategy.Units
 
         internal void CheckPickup()
         {
+            RefreshCover();
+            if (_pressure > 0f)
+            {
+                if (Suppression <= 0f) _pressure = 0f;
+                RefreshMobility(_combat);
+            }
             if (_combat.IsDead || Staggered || _secondary != null) return;
-            if (_requested != null && (!_requested.IsDropped || !CanScavenge(_requested.Profile))) _requested = null;
+            if (_requested != null && (!_requested.IsDropped || !CanScavenge(_requested))) _requested = null;
             var item = _requested;
             if (item == null) item = InfantryWeapon.NearestEligible(transform.position, _reach, this);
             TryPickup(item);
@@ -153,7 +197,7 @@ namespace Strategy.Units
 
         public bool TryPickup(InfantryWeapon item)
         {
-            if (_combat.IsDead || Staggered || item == null || !item.IsDropped || !CanScavenge(item.Profile) ||
+            if (_combat.IsDead || Staggered || item == null || !item.IsDropped || !CanScavenge(item) ||
                 (item.LandingPoint - transform.position).sqrMagnitude > _reach * _reach) return false;
             // Підбір атомарно прибирає предмет із землі. Друга зброя лишається в запасі.
             item.MountOn(_pivot);
@@ -166,7 +210,21 @@ namespace Strategy.Units
                 _secondary.gameObject.SetActive(false);
                 Changed?.Invoke();
             }
+            PickedUp?.Invoke();
             return true;
+        }
+
+        internal void RefreshCover()
+        {
+            if (_combat.IsDead || _motor == null || _motor.CurrentSpeed > .65f)
+            {
+                Cover = CoverGrade.None;
+                _nextCoverCheck = Time.time;
+                return;
+            }
+            if (Time.time < _nextCoverCheck) return;
+            _nextCoverCheck = Time.time + .5f;
+            Cover = BattlefieldCover.At(transform.position,_combat.Team);
         }
 
         internal void SelectForTarget(Transform target)

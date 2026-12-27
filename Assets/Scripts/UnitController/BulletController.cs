@@ -17,6 +17,7 @@ namespace Strategy.Units
         private float _speed;
         private float _damage;
         private float _armourMultiplier;
+        private float _pressureMissChance;
         private Transform _target;
         private GameObject _owner;
         private TrailRenderer[] _trails;
@@ -60,6 +61,7 @@ namespace Strategy.Units
             var unit = owner == null ? null : owner.GetComponent<UnitCombat>();
             // Зброю можна змінити, поки куля в польоті.
             _shot = CombatFxProfile.Classify(unit);
+            _pressureMissChance = unit != null ? unit.PressureMissChance : 0f;
             _launch = transform.position;
             _tracer?.Apply(unit != null ? unit.WeaponData : null);
             SetTrailEmission(true);
@@ -120,9 +122,17 @@ namespace Strategy.Units
             }
 
             IDamageable damageable = other.GetComponentInParent<IDamageable>();
-
+            if (damageable is BattlefieldInterior interior && other.isTrigger &&
+                (_target == null || _target.GetComponentInParent<BattlefieldInterior>() != interior)) return;
             if (damageable == null)
+            {
+                if (other.gameObject.layer == LayerMask.NameToLayer("Obstacle"))
+                {
+                    ShowHit(other, false);
+                    ReturnToPool();
+                }
                 return;
+            }
 
             ApplyImpact(damageable, other);
             ReturnToPool();
@@ -184,6 +194,12 @@ namespace Strategy.Units
         private void ApplyImpact(IDamageable target, Collider surface)
         {
             // Множник визначає фактично уражена ціль, навіть якщо вона перехопила чужий постріл.
+            if (_pressureMissChance > 0f && Random.value < _pressureMissChance)
+            {
+                if (target is UnitCombat near) near.RegisterPressure(.12f);
+                CombatFx.InScene().Impact(transform.position + Vector3.right * .75f, Vector3.up, _shot);
+                return;
+            }
             bool vehicle = target is UnitCombat unit && unit.UnitData != null && !unit.UnitData.IsInfantry;
             if (vehicle && _shot == ShotKind.Rifle)
             {
@@ -194,6 +210,17 @@ namespace Strategy.Units
                 return;
             }
 
+            if (target is UnitCombat covered && covered.UnitData != null && covered.UnitData.IsInfantry &&
+                (_shot == ShotKind.Rifle || _shot == ShotKind.Autocannon))
+            {
+                if (covered.TakeCoverShot(_damage, Random.value)) ShowHit(surface, false);
+                else
+                {
+                    Vector3 miss = transform.position + Vector3.right * (Random.value < .5f ? -.75f : .75f);
+                    CombatFx.InScene().Impact(miss, Vector3.up, _shot);
+                }
+                return;
+            }
             ShowHit(surface, false);
             if (_shot == ShotKind.Tank && target is UnitCombat infantry && infantry.UnitData != null &&
                 infantry.UnitData.IsInfantry)
@@ -202,7 +229,11 @@ namespace Strategy.Units
                 return;
             }
             float impactDamage = vehicle ? _damage * _armourMultiplier : _damage;
-            if (target is UnitCombat victim) victim.TakeRangedDamage(impactDamage);
+            if (target is UnitCombat victim)
+            {
+                if (_shot == ShotKind.Launcher || _shot == ShotKind.Artillery) victim.TakeBlastDamage(impactDamage);
+                else victim.TakeRangedDamage(impactDamage);
+            }
             else target.TakeDamage(impactDamage);
         }
 

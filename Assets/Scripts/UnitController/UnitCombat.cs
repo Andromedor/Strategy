@@ -82,7 +82,11 @@ namespace Strategy.Units
                     armour.SmallArmsDamageScale * (1f - armour.SmallArmsRicochetChance);
             }
             else if (victim != null && victim.UnitData != null && !weapon.IsMelee)
+            {
                 damage *= 1f - victim.UnitData.PersonalArmour;
+                CoverStats stats = BattlefieldCover.Stats(victim.CurrentCover);
+                damage *= weapon.Weapon == InfantryArm.Launcher ? BattlefieldCover.BlastScale(victim.CurrentCover) : stats.DamageScale * (1f-stats.MissChance);
+            }
             var collider = target.GetComponentInParent<Collider>();
             float distance = Vector3.Distance(transform.position, collider != null
                 ? collider.ClosestPoint(transform.position) : target.position);
@@ -93,14 +97,35 @@ namespace Strategy.Units
             return damage / interval / (1f + 3f * outOfRange);
         }
 
+        public CoverGrade CurrentCover => _loadout != null ? _loadout.Cover : CoverGrade.None;
+
         internal void TakeRangedDamage(float damage) => TakeDamage(RangedDamageAfterArmour(damage));
+        internal void TakeBlastDamage(float damage)
+        {
+            _loadout?.AddPressure(.35f);
+            TakeRangedDamage(damage * BattlefieldCover.BlastScale(CurrentCover));
+        }
+
+        public float Suppression => _loadout != null ? _loadout.Suppression : 0f;
+        internal float PressureMissChance => _loadout != null ? _loadout.PressureMissChance : 0f;
+        internal void RegisterPressure(float amount) => _loadout?.AddPressure(amount);
+
+        internal bool TakeCoverShot(float damage, float roll)
+        {
+            if (IsDead) return false;
+            RegisterPressure(.12f);
+            float applied = BattlefieldCover.ResolveShot(damage, CurrentCover, roll, out bool missed);
+            if (!missed) TakeRangedDamage(applied);
+            return !missed;
+        }
 
         private float RangedDamageAfterArmour(float damage) =>
             damage * (1f - (_unitData != null ? _unitData.PersonalArmour : 0f));
 
         internal void TakeTankImpact(float damage, Vector3 direction)
         {
-            damage = RangedDamageAfterArmour(damage);
+            RegisterPressure(.4f);
+            damage = RangedDamageAfterArmour(damage * BattlefieldCover.BlastScale(CurrentCover));
             if (_loadout == null || IsDead) { TakeDamage(damage); return; }
             Vector3 displacement = Vector3.ProjectOnPlane(direction, Vector3.up).normalized * 1.8f;
             if (damage >= CurrentHealth)
@@ -477,12 +502,21 @@ namespace Strategy.Units
                     distanceSqr /= Mathf.Max(.1f, candidate.UnitData.IsInfantry ? Role.InfantryPriority : Role.ArmourPriority);
                 if (distanceSqr >= closestDistanceSqr)
                     continue;
+                if (_loadout != null && BattlefieldInterior.All.Count > 0 && WeaponData != null &&
+                    !WeaponData.IsMelee && IsSightBlocked(target)) continue;
 
                 closestDistanceSqr = distanceSqr;
                 closestTarget = target;
             }
 
             return closestTarget;
+        }
+
+        private bool IsSightBlocked(Transform target)
+        {
+            if (target.GetComponentInParent<BattlefieldInterior>() != null) return false;
+            Vector3 from = _pointPosition != null ? _pointPosition.position : transform.position + Vector3.up;
+            return Physics.Linecast(from, GetTargetPoint(target), LayerMask.GetMask("Obstacle"), QueryTriggerInteraction.Ignore);
         }
 
         private Vector3 ContactPoint(Transform target)
@@ -621,7 +655,7 @@ namespace Strategy.Units
             }
 
             var firearm = _loadout != null ? _loadout.Held : null;
-            if (firearm != null && !firearm.CanFire) yield break;
+            if (firearm != null && (!firearm.CanFire || (BattlefieldInterior.All.Count > 0 && IsSightBlocked(target)))) yield break;
             if (BulletPool.Instance == null || !BulletPool.Instance.TryGetBullet(out GameObject bullet))
                 yield break;
 
@@ -777,6 +811,8 @@ namespace Strategy.Units
             if (target.GetComponentInParent<IDamageable>() == null)
                 return false;
 
+            if (target.GetComponentInParent<BattlefieldInterior>() is { } interior)
+                return interior.CanAttack(Team) && (interior.IsOwnedStructure || _manualAttackTarget == target);
             ITeam targetTeam = target.GetComponentInParent<ITeam>();
             return targetTeam != null && TeamRelations.AreHostile(Team, targetTeam.Team);
         }

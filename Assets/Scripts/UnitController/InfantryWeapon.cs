@@ -30,6 +30,21 @@ namespace Strategy.Units
         private Vector3 _start;
         private Quaternion _rotation;
         private float _fall;
+        private float _lootExpiresAt;
+        public bool IsTemporaryLoot => _lootExpiresAt > 0f;
+        public float LootRemaining => Mathf.Max(0f, _lootExpiresAt - Time.time);
+
+        internal void BeginTemporaryLoot(float seconds)
+        {
+            CancelInvoke(nameof(ExpireLoot));
+            _lootExpiresAt = Time.time + Mathf.Max(.05f, seconds);
+            Invoke(nameof(ExpireLoot), Mathf.Max(.05f, seconds));
+        }
+
+        private void ExpireLoot()
+        {
+            if (IsDropped && IsTemporaryLoot) DestroyDropped();
+        }
         private int _rounds = -1;
         private float _reloadEndsAt, _pausedReload;
         private bool _magazinePaused;
@@ -131,7 +146,7 @@ namespace Strategy.Units
 
             void Consider(InfantryWeapon item)
             {
-                if (receiver != null && !receiver.CanScavenge(item.Profile)) return;
+                if (receiver != null && !receiver.CanScavenge(item)) return;
                 float sqr = (item.LandingPoint - point).sqrMagnitude;
                 if (sqr > distance || (sqr == distance && best != null && item._dropOrder < best._dropOrder)) return;
                 best = item;
@@ -151,6 +166,7 @@ namespace Strategy.Units
         {
             UnregisterDrop();
             SetDropOwner(null);
+            CancelInvoke(nameof(ExpireLoot));
             gameObject.SetActive(false);
             Destroy(gameObject);
         }
@@ -236,6 +252,8 @@ namespace Strategy.Units
         internal void MountOn(Transform pivot)
         {
             UnregisterDrop();
+            CancelInvoke(nameof(ExpireLoot));
+            _lootExpiresAt = 0f;
             _marker.gameObject.SetActive(false);
             enabled = false;
             transform.SetParent(pivot, false);
