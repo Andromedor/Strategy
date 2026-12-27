@@ -169,6 +169,209 @@ namespace Strategy.Tests
             yield return LaunchWithOccupiedSlots("prototype_map_2", new[] { 0, 2 });
         }
 
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator FrontierBarracksReleaseEveryBotsFirstSquad()
+        {
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 1, 2, 3 });
+            float speed = Time.timeScale, step = Time.maximumDeltaTime;
+            try
+            {
+                Time.maximumDeltaTime = .1f;
+                Time.timeScale = 8;
+                yield return new WaitForSeconds(40);
+                var production = RequireType("Strategy.Buildings.BuildingProduction, Assembly-CSharp");
+                var combat = RequireType("Strategy.Units.UnitCombat, Assembly-CSharp");
+                var team = RequireType("Strategy.Units.TeamComponent, Assembly-CSharp");
+                var ready = new System.Collections.Generic.HashSet<object>();
+                foreach (Component unit in (IList)combat.GetField("All").GetValue(null))
+                    if (combat.GetProperty("Squad").GetValue(unit) != null)
+                        ready.Add(combat.GetProperty("Team").GetValue(unit));
+                foreach (Component factory in (IList)production.GetField("All").GetValue(null))
+                {
+                    var exit = GetField<Transform>(factory, "_unitExitPoint");
+                    var side = team.GetProperty("Team").GetValue(factory.GetComponentInParent(team));
+                    Assert.IsTrue(NavMesh.SamplePosition(exit.position, out _, 1.5f, NavMesh.AllAreas),
+                        $"Вихід {side} поза NavMesh у точці {exit.position}");
+                    Assert.IsTrue(ready.Contains(side), $"З казарми {side} не вийшов загін.");
+                }
+                Assert.AreEqual(3, ready.Count);
+
+                var spawnerType = RequireType("Strategy.Core.MatchStartSpawner, Assembly-CSharp");
+                var spawner = UnityEngine.Object.FindAnyObjectByType(spawnerType);
+                var bases = (IList)spawnerType.GetProperty("SpawnedBases").GetValue(spawner);
+                var home = ((GameObject)bases[0]).transform.position;
+                // Пряма лінія перетинає штаб, повний маршрут має обійти його.
+                Assert.IsTrue(NavMesh.SamplePosition(home - Vector3.right * 10, out var from, 3, NavMesh.AllAreas));
+                Assert.IsTrue(NavMesh.SamplePosition(home + Vector3.right * 10, out var to, 3, NavMesh.AllAreas));
+                Assert.IsTrue(NavMesh.Raycast(from.position, to.position, out _, NavMesh.AllAreas));
+                var path = new NavMeshPath();
+                Assert.IsTrue(NavMesh.CalculatePath(from.position, to.position, NavMesh.AllAreas, path));
+                Assert.AreEqual(NavMeshPathStatus.PathComplete, path.status);
+            }
+            finally
+            {
+                Time.timeScale = speed;
+                Time.maximumDeltaTime = step;
+            }
+            yield return LoadMainMenu();
+        }
+
+        [UnityTest, Timeout(900000), Explicit("Повний автономний матч чотирьох ботів через меню")]
+        public IEnumerator FrontierFullMatchMedium()
+        {
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 1, 2, 3 });
+            Type Script(string name) => RequireType("Strategy." + name + ", Assembly-CSharp");
+            object Read(object obj, string key) => obj.GetType().GetProperty(key).GetValue(obj);
+            var director = UnityEngine.Object.FindAnyObjectByType(Script("AI.AiDirector"));
+            var settings = Script("Core.MatchTeamSettings").GetProperty("Active").GetValue(null);
+            var slots = (IList)Read(settings, "Teams");
+            // Передаємо локальне місце боту лише в цій сцені, зберігаємо альянс та ідентифікатор.
+            var slot = slots[0];
+            slots[0] = Activator.CreateInstance(slot.GetType(), Read(slot, "Team"), Read(slot, "AllianceId"),
+                Enum.Parse(Script("Core.TeamControllerKind"), "AI"), Read(slot, "PlayerId"));
+            director.GetType().GetMethod("SpawnControllersForMatch").Invoke(director, null);
+            var bots = (IList)Read(director, "Controllers");
+            Assert.AreEqual(4, bots.Count);
+            foreach (var bot in bots) Assert.AreEqual("Medium", Read(Read(bot, "Profile"), "Difficulty").ToString());
+
+            var economy = Script("Core.ResourceManager").GetProperty("Instance").GetValue(null);
+            var points = (IList)Script("Buildings.Outpost").GetProperty("All").GetValue(null);
+            var units = (IList)Script("Units.UnitCombat").GetField("All").GetValue(null);
+            var buildings = (IList)Script("Buildings.BuildingHealth").GetField("All").GetValue(null);
+            var teamType = Script("Units.TeamComponent");
+            var victory = UnityEngine.Object.FindAnyObjectByType(Script("Core.MatchVictorySystem"));
+            var ended = victory.GetType().GetField("_isEnded", BindingFlags.NonPublic | BindingFlags.Instance);
+            var start = Time.timeSinceLevelLoad;
+            float scale = Time.timeScale, step = Time.maximumDeltaTime;
+            float elapsed = 0, next = 0;
+            try
+            {
+                Time.maximumDeltaTime = .1f;
+                Time.timeScale = 8;
+                while (elapsed < 3600)
+                {
+                    bool done = (bool)ended.GetValue(victory);
+                    if (elapsed >= next || done)
+                    {
+                        next += 30;
+                        foreach (var bot in bots)
+                        {
+                            var side = Read(bot, "Team");
+                            var funds = economy.GetType().GetMethod("GetResource", new[] { side.GetType() }).Invoke(economy, new[] { side });
+                            int held = 0, soldiers = 0, vehicles = 0;
+                            string structures = "", orders = "";
+                            foreach (var p in points) if (Equals(Read(p, "Owner"), side)) held++;
+                            foreach (Component b in buildings)
+                            {
+                                var owner = b.GetComponentInParent(teamType);
+                                if (owner && Equals(Read(owner, "Team"), side) && !(bool)Read(b, "IsDead"))
+                                    structures += $" {b.name.Replace("(Clone)", "")}:{(float)Read(b, "CurrentHealth"):0}";
+                            }
+                            foreach (Component u in units)
+                            {
+                                if (!Equals(Read(u, "Team"), side) || (bool)Read(u, "IsDead")) continue;
+                                var squad = Read(u, "Squad");
+                                if (squad == null) vehicles++;
+                                else
+                                {
+                                    soldiers++;
+                                    if (!Equals(Read(squad, "Leader"), u)) continue;
+                                }
+                                if (orders.Length > 450) continue;
+                                var pos = u.transform.position;
+                                var nav = u.GetComponent<NavMeshAgent>();
+                                var model = ((UnityEngine.Object)Read(u, "UnitData")).name;
+                                orders += $" {(squad == null ? model : Read(squad, "Order"))}@{pos.x:0},{pos.z:0}";
+                                if (nav && nav.isOnNavMesh && nav.hasPath) orders += $">{nav.destination.x:0},{nav.destination.z:0}";
+                            }
+                            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}",
+                                $"[Frontier] {elapsed:0} {side} funds={funds} posts={held}/{points.Count} infantry={soldiers} vehicles={vehicles} {Read(bot, "LastDecision")} |{structures} |{orders}");
+                        }
+                    }
+                    if (done) break;
+                    yield return null;
+                    elapsed = Time.timeSinceLevelLoad - start;
+                }
+                Assert.IsTrue((bool)ended.GetValue(victory), "Матч не завершився за годину ігрового часу.");
+                var panel = UnityEngine.Object.FindAnyObjectByType(Script("UI.MatchResultPanelUI"));
+                if (panel && GetField<Component>(panel, "_titleText") is { } title)
+                    Debug.Log($"[FrontierResult] {elapsed:0} {Read(title, "text")}");
+            }
+            finally
+            {
+                Time.timeScale = scale;
+                Time.maximumDeltaTime = step;
+            }
+            yield return LoadMainMenu();
+        }
+
+        [UnityTest]
+        public IEnumerator FrontierMediumAlliesChooseDifferentFreePoints()
+        {
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 1, 2, 3 });
+            yield return new WaitForSeconds(2f);
+            var ai = RequireType(AiControllerTypeName);
+            var bots = (IList)RequireType("Strategy.AI.AiDirector, Assembly-CSharp").GetProperty("Controllers")
+                .GetValue(UnityEngine.Object.FindAnyObjectByType(RequireType("Strategy.AI.AiDirector, Assembly-CSharp")));
+            Assert.AreEqual(3, bots.Count);
+            object Read(object obj, string property) => obj.GetType().GetProperty(property).GetValue(obj);
+            object first = null, second = null;
+            foreach (var bot in bots)
+            {
+                Assert.AreEqual("Medium", Read(Read(bot, "Profile"), "Difficulty").ToString());
+                Assert.IsNotNull(Read(bot, "LastDecision"), Read(bot, "Team").ToString());
+                if (Read(bot, "Team").ToString() == "Enemy") first = bot;
+                if (Read(bot, "Team").ToString() == "Team4") second = bot;
+            }
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            // Обом союзникам даємо однакову початкову відстань до нейтрального прапора.
+            var points = (IList)RequireType("Strategy.Buildings.Outpost, Assembly-CSharp").GetProperty("All").GetValue(null);
+            var position = ((Component)points[0]).transform.position;
+            Assert.IsTrue(NavMesh.SamplePosition(position, out var start, 15f, NavMesh.AllAreas));
+            var combat = RequireType("Strategy.Units.UnitCombat, Assembly-CSharp");
+            var team = RequireType("Strategy.Units.TeamComponent, Assembly-CSharp");
+            var squad = RequireType("Strategy.Units.SquadController, Assembly-CSharp");
+            UnityEngine.Object Data(string name) => UnityEditor.AssetDatabase.LoadMainAssetAtPath($"Assets/Balance/{name}.asset");
+            object SpawnSquad(object bot)
+            {
+                string[] names = { "Orion", "Orion", "Iris", "Vega", "Bastion" };
+                var roster = Array.CreateInstance(combat, names.Length);
+                for (int i = 0; i < names.Length; i++)
+                {
+                    var prefab = (GameObject)Read(Data(names[i]), "Prefab");
+                    var actor = UnityEngine.Object.Instantiate(prefab, start.position, Quaternion.identity);
+                    team.GetMethod("SetTeam").Invoke(actor.GetComponent(team), new[] { Read(bot, "Team") });
+                    roster.SetValue(actor.GetComponent(combat), i);
+                }
+                return squad.GetMethod("Form").Invoke(null, new object[] { Data("Generalist"), roster });
+            }
+            var left = SpawnSquad(first);
+            var right = SpawnSquad(second);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var refresh = ai.GetMethod("RefreshWorldState", flags);
+            var capture = ai.GetMethod("TryCaptureOutpost", flags);
+            refresh.Invoke(first, null);
+            refresh.Invoke(second, null);
+            Assert.AreSame(GetField<Component>(first, "_captureTarget"), GetField<Component>(second, "_captureTarget"));
+            Assert.IsTrue((bool)capture.Invoke(first, new object[] { 3f }));
+            refresh.Invoke(second, null);
+            Assert.IsTrue((bool)capture.Invoke(second, new object[] { 3f }));
+            Assert.AreNotSame(Read(left, "Zone"), Read(right, "Zone"));
+            Assert.AreEqual("Capture", Read(left, "Order").ToString());
+            Assert.AreEqual("Capture", Read(right, "Order").ToString());
+            var abandoned = GetField<Component>(first, "_captureTarget");
+            Assert.IsTrue((bool)squad.GetMethod("Hold").Invoke(left, null));
+            refresh.Invoke(first, null);
+            var replacement = GetField<Component>(first, "_captureTarget");
+            Assert.IsNotNull(replacement);
+            Assert.AreNotSame(abandoned, replacement);
+            Assert.AreNotSame(GetField<Component>(second, "_captureTarget"), replacement);
+            yield return LoadMainMenu();
+        }
+#endif
+
         [UnityTest]
         public IEnumerator TeamMapsAndMechanicsRangeLaunch()
         {

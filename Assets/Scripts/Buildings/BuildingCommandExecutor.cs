@@ -94,6 +94,8 @@ namespace Strategy.Buildings
         {
             targetCell = preferredCell;
             int radiusLimit = Mathf.Max(0, searchRadiusCells);
+            var producer = buildingData.Prefab.GetComponent<BuildingProduction>();
+            var rotation = BuildingGridPlacementService.RotationFromSteps(rotationSteps);
 
             for (int radius = 0; radius <= radiusLimit; radius++)
             {
@@ -117,6 +119,9 @@ namespace Strategy.Buildings
                                 OccupiedCells,
                                 OccupiedCellCenters))
                         {
+                            if (producer && !producer.HasNavigableExit(BuildingGridPlacementService.GetPlacementPosition(
+                                    buildingData, candidate, rotationSteps, gridConfig), rotation))
+                                continue;
                             targetCell = candidate;
                             return true;
                         }

@@ -153,6 +153,7 @@ namespace Strategy.Units
         public float NormalizedHealth => MaxHealth <= 0f ? 0f : Mathf.Clamp01(CurrentHealth / MaxHealth);
         public bool IsDead => _health != null && _health.IsDead;
         public bool IsAiming => _aimTarget != null || _currentAttackTarget != null;
+        internal Transform ManualAttackTarget => _manualAttackTarget;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()

@@ -25,12 +25,12 @@ namespace Strategy.Data
     [CreateAssetMenu(menuName = "RTS/Research")]
     public sealed class ResearchData : ScriptableObject
     {
-        public ResearchProject OrganizationI = new("Організація I", 130, 15);
-        public ResearchProject OrganizationII = new("Організація II", 220, 24);
+        public ResearchProject OrganizationI = new("Загін до 7", 130, 15);
+        public ResearchProject OrganizationII = new("Загін до 10", 220, 24);
         public ResearchProject Infantry = new("Стрілецька зброя", 110, 12, 1.12f);
-        public ResearchProject Heavy = new("Важка зброя", 140, 15, 1.15f);
+        public ResearchProject Heavy = new("Гранатомети", 140, 15, 1.15f);
         public ResearchProject Melee = new("Ближній бій", 95, 10, 1.15f);
-        public ResearchProject CrossTraining = new("Перехресна підготовка", 150, 18);
+        public ResearchProject CrossTraining = new("Нова зброя", 150, 18);
         public UnitData[] Arsenal;
         [Min(1)] public int RearmCost = 35;
         [Min(.1f)] public float HealingPerSecond = 4;

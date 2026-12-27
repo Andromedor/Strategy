@@ -51,6 +51,13 @@ namespace Strategy.Tests
             Assert.AreEqual(4, GetPropertyValue<int>(easy, "AttackGroupSize"));
             Assert.AreEqual(6, GetPropertyValue<int>(medium, "AttackGroupSize"));
             Assert.AreEqual(8, GetPropertyValue<int>(hard, "AttackGroupSize"));
+            Assert.Less(GetPropertyValue<float>(hard, "DecisionInterval"), GetPropertyValue<float>(easy, "DecisionInterval"));
+            Assert.AreEqual(6, InvokeInt(medium, "OutpostGoal", 12, 2));
+            Assert.AreEqual(3, InvokeInt(medium, "OutpostGoal", 12, 4));
+            Assert.AreEqual(4, InvokeInt(hard, "OutpostGoal", 12, 4));
+            var mistake = profileType.GetMethod("PreferRunnerUp", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.AreEqual(true, mistake.Invoke(easy, new object[] { 4 }));
+            Assert.AreEqual(false, mistake.Invoke(hard, new object[] { 4 }));
 
             UnityEngine.Object.DestroyImmediate(easy);
             UnityEngine.Object.DestroyImmediate(medium);
@@ -361,6 +368,68 @@ namespace Strategy.Tests
 
 #if UNITY_EDITOR
         [Test]
+        public void BlockedAiHasBuildCooldownAndProducesFromActualMixedQueue()
+        {
+            var root = new GameObject("Mixed producer");
+            var profile = ScriptableObject.CreateInstance(RequireType(AiDifficultyProfileTypeName));
+            var catalog = ScriptableObject.CreateInstance(RequireType(ProductionConfigTypeName));
+            var enemy = Enum.Parse(RequireType(TeamTypeName), "Enemy");
+            var vehicle = AssetDatabase.LoadMainAssetAtPath("Assets/Balance/LightTankProduction.asset");
+            var squad = AssetDatabase.LoadMainAssetAtPath("Assets/Balance/AssaultProduction.asset");
+            try
+            {
+                var resources = root.AddComponent(RequireType(ResourceManagerTypeName));
+                InvokeVoid(resources, "SetResource", enemy, 700);
+                InvokeVoid(root.AddComponent(RequireType(TeamComponentTypeName)), "SetTeam", enemy);
+                root.AddComponent(RequireType(BuildingHealthTypeName));
+                var center = root.AddComponent(RequireType(ConstructionCenterTypeName));
+                SetField(center, "_buildRadius", 0f);
+                root.transform.position = new Vector3(1.23f, 0, 2.34f);
+                var producer = root.AddComponent(RequireType(BuildingProductionTypeName));
+                InvokeVoid(catalog, "AddItem", vehicle);
+                InvokeVoid(catalog, "AddItem", squad);
+                SetField(producer, "_unitSpawnPoint", root.transform);
+                SetField(producer, "_productionConfig", catalog);
+                var owner = new GameObject("Bot");
+                owner.transform.SetParent(root.transform);
+                owner.SetActive(false);
+                var ai = owner.AddComponent(RequireType("Strategy.AI.AiController, Assembly-CSharp"));
+                SetField(ai, "_profile", profile);
+                SetField(ai, "_buildSearchRadiusCells", 0);
+                SetField(ai, "_factoryData", AssetDatabase.LoadMainAssetAtPath("Assets/Balance/HeavyFactory.asset"));
+                var context = RequireType("Strategy.Core.GameTickContext, Assembly-CSharp");
+                InvokeVoid(producer, "AddToQueue", squad);
+                InvokeVoid(ai, "Tick", Activator.CreateInstance(context, 1L, 1f, 10f));
+                Assert.Greater(GetFieldValue<float>(ai, "_nextBuildTime"), 10f);
+                Assert.AreEqual(1, GetFieldValue<int>(ai, "_pendingSquads"));
+                Assert.AreEqual(0, GetFieldValue<int>(ai, "_pendingVehicles"));
+                Assert.AreEqual(1, InvokeInt(producer, "CountPendingWorkFor", vehicle));
+                Assert.AreEqual(700 - 145 - 80, InvokeInt(resources, "GetResource", enemy));
+                InvokeVoid(ai, "RefreshWorldState");
+                Assert.AreEqual(1, GetFieldValue<int>(ai, "_pendingVehicles"));
+                Assert.AreEqual(1, GetFieldValue<int>(ai, "_pendingSquads"));
+
+                // За однакових умов змінюється саме замовлення, а не лише значення профілю.
+                SetField(profile, "_minimumOwnedOutposts", 0);
+                var style = RequireType("Strategy.AI.AiPlayStyle, Assembly-CSharp");
+                foreach (string name in new[] { "Expansion", "Mechanized" })
+                {
+                    SetField(profile, "_style", Enum.Parse(style, name));
+                    InvokeVoid(producer, "RestoreProductionState", null, 0f, null);
+                    InvokeVoid(resources, "SetResource", enemy, 300);
+                    InvokeVoid(ai, "Tick", Activator.CreateInstance(context, 2L, 1f, 18f));
+                    Assert.AreEqual(1, InvokeInt(producer, "CountPendingWorkFor", name == "Expansion" ? squad : vehicle), name);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(catalog);
+                UnityEngine.Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
         public void AiCountsConstructionAndLimitsEachAffordableProductionQueue()
         {
             var root = new GameObject("AI production");
@@ -392,18 +461,18 @@ namespace Strategy.Tests
                 InvokeVoid(ai, "RefreshWorldState");
 
                 InvokeVoid(resources, "SetResource", enemy, 100);
-                InvokeVoid(ai, "TryProduceUnit");
+                InvokeVoid(ai, "TryProduceUnit", 0f);
                 Assert.AreEqual(100, InvokeInt(resources, "GetResource", enemy));
                 Assert.AreEqual(0, GetPropertyValue<int>(barracks, "PendingWorkCount"));
                 InvokeVoid(resources, "SetResource", enemy, 225);
-                InvokeVoid(ai, "TryProduceUnit");
+                InvokeVoid(ai, "TryProduceUnit", 0f);
                 Assert.AreEqual(80, InvokeInt(resources, "GetResource", enemy));
                 Assert.AreEqual(1, GetPropertyValue<int>(barracks, "PendingWorkCount"));
                 InvokeVoid(resources, "SetResource", enemy, 5000);
                 InvokeVoid(ai, "RefreshWorldState");
-                InvokeVoid(ai, "TryProduceUnit");
+                InvokeVoid(ai, "TryProduceUnit", 0f);
                 Assert.AreEqual(1, GetPropertyValue<int>(factory, "PendingWorkCount"));
-                for (int i = 0; i < 8; i++) InvokeVoid(ai, "TryProduceUnit");
+                for (int i = 0; i < 8; i++) InvokeVoid(ai, "TryProduceUnit", 0f);
                 Assert.AreEqual(2, GetPropertyValue<int>(factory, "PendingWorkCount"));
                 Assert.AreEqual(2, GetPropertyValue<int>(barracks, "PendingWorkCount"));
             }

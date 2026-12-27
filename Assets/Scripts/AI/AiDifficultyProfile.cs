@@ -12,6 +12,8 @@ namespace Strategy.AI
         Hard
     }
 
+    public enum AiPlayStyle { Balanced, Expansion, Mechanized }
+
     [Serializable]
     public struct AiProductionWeight
     {
@@ -27,6 +29,7 @@ namespace Strategy.AI
     {
         [Header("Identity")]
         [SerializeField] private AiDifficultyLevel _difficulty = AiDifficultyLevel.Medium;
+        [SerializeField] private AiPlayStyle _style;
 
         [Header("Decision Pace")]
         [SerializeField, Min(0.1f)] private float _decisionInterval = 1.5f;
@@ -51,6 +54,7 @@ namespace Strategy.AI
         [SerializeField] private List<AiProductionWeight> _productionWeights = new();
 
         public AiDifficultyLevel Difficulty => _difficulty;
+        public AiPlayStyle Style => _style;
         public float DecisionInterval => Mathf.Max(0.1f, _decisionInterval);
         public float AttackCooldown => Mathf.Max(0.5f, _attackCooldown);
         public float CaptureCooldown => Mathf.Max(0.5f, _captureCooldown);
@@ -66,29 +70,41 @@ namespace Strategy.AI
         public bool FocusHighValueBuildings => _focusHighValueBuildings;
         public IReadOnlyList<AiProductionWeight> ProductionWeights => _productionWeights;
 
-        public ProductionItemData SelectProductionItem(IReadOnlyList<ProductionItemData> availableItems)
+        public int OutpostGoal(int points, int players)
         {
-            if (availableItems == null || availableItems.Count == 0)
-                return null;
+            if (points <= 0 || MinimumOwnedOutposts == 0) return 0;
+            int share = Mathf.CeilToInt((float)points / Mathf.Max(2, players));
+            int extra = _difficulty == AiDifficultyLevel.Hard || _style == AiPlayStyle.Expansion ? 1 : 0;
+            return Mathf.Clamp(share + extra, Mathf.Min(points, MinimumOwnedOutposts), points);
+        }
 
-            float totalWeight = 0f;
-            for (int i = 0; i < availableItems.Count; i++)
-                totalWeight += ResolveWeight(availableItems[i]);
+        // Помилка змінює лише вибір між допустимими варіантами, не вартість і не правила черги.
+        internal bool PreferRunnerUp(int decision) => _difficulty switch
+        {
+            AiDifficultyLevel.Easy => decision % 4 == 0,
+            AiDifficultyLevel.Medium => decision % 10 == 0,
+            _ => false
+        };
 
-            if (totalWeight <= 0f)
-                return availableItems[0];
-
-            float roll = UnityEngine.Random.Range(0f, totalWeight);
-            for (int i = 0; i < availableItems.Count; i++)
+        internal float ProductionUtility(ProductionItemData item, int count, int work,
+            bool needCapture, bool shortOnVehicles, int budget)
+        {
+            float score = ResolveWeight(item);
+            if (item.Squad)
             {
-                ProductionItemData item = availableItems[i];
-                roll -= ResolveWeight(item);
-
-                if (roll <= 0f)
-                    return item;
+                if (needCapture) score *= _difficulty == AiDifficultyLevel.Easy ? 1.5f : 2.5f;
+                if (_style == AiPlayStyle.Expansion) score *= 1.6f;
+            }
+            else
+            {
+                if (shortOnVehicles) score *= 1.6f;
+                if (_style == AiPlayStyle.Mechanized) score *= 1.8f;
             }
 
-            return availableItems[availableItems.Count - 1];
+            // В умовах дефіциту перевага швидким і доступним замовленням.
+            float pressure = Mathf.Clamp01((float)item.Cost / Mathf.Max(1, budget));
+            float delay = item.ProductionTime / Mathf.Max(1f, AttackCooldown);
+            return score / ((1 + count) * (1 + work) * (1 + pressure * (1 + delay)));
         }
 
         public static AiDifficultyProfile CreateRuntimeDefault(AiDifficultyLevel difficulty)
@@ -110,10 +126,9 @@ namespace Strategy.AI
             for (int i = 0; i < _productionWeights.Count; i++)
             {
                 AiProductionWeight weight = _productionWeights[i];
-                if (weight.Item == item ||
-                    weight.Item != null &&
-                    item.UnitData != null &&
-                    weight.Item.UnitData == item.UnitData)
+                if (weight.Item == item || weight.Item && (item.Squad
+                    ? weight.Item.Squad == item.Squad
+                    : !weight.Item.Squad && item.UnitData && weight.Item.UnitData == item.UnitData))
                 {
                     return weight.Weight;
                 }

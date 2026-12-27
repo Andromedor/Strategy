@@ -42,6 +42,7 @@ namespace Strategy.UI
                 _spawnMatchButton.onClick.AddListener(SpawnMatch);
 
             AiRuntimeSettings.AiEnabledChanged += RefreshLabel;
+            AiRuntimeSettings.DecisionChanged += ShowDecision;
         }
 
         private void OnDisable()
@@ -52,6 +53,13 @@ namespace Strategy.UI
                 _spawnMatchButton.onClick.RemoveListener(SpawnMatch);
 
             AiRuntimeSettings.AiEnabledChanged -= RefreshLabel;
+            AiRuntimeSettings.DecisionChanged -= ShowDecision;
+        }
+
+        private void ShowDecision(AiController ai)
+        {
+            if (_statusText) SetStatus($"{ai.Team} · {ai.LastDecision}");
+            else if (_labelText) _labelText.text = $"AI{(int)ai.Team} · {ai.LastDecision}";
         }
 
         private void ToggleAi()

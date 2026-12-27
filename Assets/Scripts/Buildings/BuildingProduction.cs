@@ -66,6 +66,15 @@ namespace Strategy.Buildings
         internal bool CanAcceptOrders => isActiveAndEnabled && _unitSpawnPoint != null &&
                                          !BuildingConstructionState.IsConstructing(this);
 
+        internal bool HasNavigableExit(Vector3 position, Quaternion rotation)
+        {
+            Transform exit = _unitExitPoint ? _unitExitPoint : _unitSpawnPoint;
+            if (!exit) return false;
+            // Перевіряємо майбутнє положення воріт до створення будівлі та списання коштів.
+            Vector3 offset = Quaternion.Inverse(transform.rotation) * (exit.position - transform.position);
+            return NavMesh.SamplePosition(position + rotation * offset, out _, 1.5f, NavMesh.AllAreas);
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
         {

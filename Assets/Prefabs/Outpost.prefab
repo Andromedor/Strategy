@@ -289,7 +289,7 @@ NavMeshObstacle:
   m_Shape: 1
   m_Extents: {x: 1.034, y: 0.367, z: 0.34}
   m_MoveThreshold: 0.1
-  m_Carve: 0
+  m_Carve: 1
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0, z: 0}
   m_TimeToStationary: 0.5
@@ -337,7 +337,7 @@ NavMeshObstacle:
   m_Shape: 1
   m_Extents: {x: 1.034, y: 0.367, z: 0.34}
   m_MoveThreshold: 0.1
-  m_Carve: 0
+  m_Carve: 1
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0, z: 0}
   m_TimeToStationary: 0.5
@@ -1030,7 +1030,7 @@ NavMeshObstacle:
   m_Shape: 1
   m_Extents: {x: 0.36600003, y: 1.2370001, z: 0.6}
   m_MoveThreshold: 0.1
-  m_Carve: 0
+  m_Carve: 1
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0, z: 0}
   m_TimeToStationary: 0.5

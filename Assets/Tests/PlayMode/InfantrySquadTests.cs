@@ -456,10 +456,26 @@ namespace Strategy.Tests
             var buttons = panel.GetComponentsInChildren<UnityEngine.UI.Button>();
             Assert.AreEqual(6,buttons.Length);
             Assert.IsFalse(buttons[1].interactable);
+            var hint = panel.transform.Find("ResearchHint");
+            Assert.IsNotNull(hint);
+            Assert.IsTrue(hint.gameObject.activeSelf);
+            var hintText = hint.GetComponent(Type.GetType("TMPro.TextMeshProUGUI, Unity.TextMeshPro"));
+            string Hint() => (string)Get(hintText, "text");
+            var trigger = buttons[1].GetComponent<UnityEngine.EventSystems.EventTrigger>();
+            Assert.IsNotNull(trigger);
+            trigger.OnPointerEnter(null);
+            StringAssert.Contains("7 → 10", Hint());
+            StringAssert.Contains("Потрібно: Загін до 7", Hint());
+            trigger.OnPointerExit(null);
+            StringAssert.Contains("Наведіть".ToLowerInvariant(), Hint());
+            buttons[2].GetComponent<UnityEngine.EventSystems.EventTrigger>().OnPointerEnter(null);
+            StringAssert.Contains("+12%", Hint());
+            buttons[2].GetComponent<UnityEngine.EventSystems.EventTrigger>().OnPointerExit(null);
             buttons[0].onClick.Invoke();
             Assert.AreEqual(0,Get(Get(squad,"Research"),"Pending"));
             Call(input,"SelectObjects",(object)new[]{medical});
             Assert.AreEqual(0,panel.GetComponentsInChildren<UnityEngine.UI.Button>().Length);
+            Assert.IsFalse(hint.gameObject.activeSelf);
             Call(input,"SelectUnits",(object)new[]{All[2].gameObject});
             Assert.AreEqual(9,panel.GetComponentsInChildren<UnityEngine.UI.Button>().Length);
         }

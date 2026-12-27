@@ -57,6 +57,8 @@ public static partial class SquadSetup
             view.Title.fontStyle = FontStyles.Bold;
             view.Status = Text(panel, "Status", 16, 41, 390, 22, 16, accent);
             view.Detail = Text(panel, "Detail", 16, 65, 390, 22, 16, new Color(.8f,.86f,.92f));
+            view.ResearchHint = Text(panel, "ResearchHint", 16, 211, 390, 54, 16, new Color(.8f,.86f,.92f));
+            view.ResearchHint.gameObject.SetActive(false);
             view.Actions = new Button[9];
             view.Labels = new TMP_Text[9];
             for (int i = 0; i < 9; i++)

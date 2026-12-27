@@ -57,6 +57,14 @@ namespace Strategy.Buildings
             if (!_orders.Contains(squad)) _orders.Add(squad);
         }
 
+        internal bool HasAlliedOrder(TeamType team)
+        {
+            foreach (var squad in _orders)
+                if (squad.Leader && !squad.Leader.IsDead && squad.Zone == this && squad.Order == SquadOrder.Capture &&
+                    TeamRelations.AreAllied(team, squad.Team)) return true;
+            return false;
+        }
+
         internal void Leave(SquadController squad)
         {
             _orders.Remove(squad);

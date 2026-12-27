@@ -6,19 +6,21 @@ using Strategy.Units;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace Strategy.UI
 {
     public sealed class SquadPanelUI : MonoBehaviour
     {
         public GameObject Panel;
-        public TMP_Text Title, Status, Detail;
+        public TMP_Text Title, Status, Detail, ResearchHint;
         public Button[] Actions;
         public TMP_Text[] Labels;
         private readonly List<GameObject> _targets = new();
         private SquadController _squad;
         private SupportCenter _center;
         private int _member, _weapon;
+        private int _hoveredResearch = -1;
         private float _refresh, _errorUntil;
         private string _error;
         private TeamType Team => LocalPlayerContext.LocalTeam;
@@ -30,6 +32,7 @@ namespace Strategy.UI
             {
                 int index = i;
                 Actions[i].onClick.AddListener(() => Click(index));
+                if (i <= (int)Technology.CrossTraining) BindResearchHover(Actions[i], index);
             }
             Panel.SetActive(false);
         }
@@ -43,6 +46,7 @@ namespace Strategy.UI
             _squad = null;
             _center = null;
             _member = _weapon = 0;
+            _hoveredResearch = -1;
             _errorUntil = 0;
             foreach (var obj in selection)
             {
@@ -71,7 +75,8 @@ namespace Strategy.UI
             _refresh = Time.unscaledTime + .3f;
             bool show = ResourceManager.Instance && ((_center && _center.Ready(Team)) || _squad?.Leader);
             Panel.SetActive(show);
-            if (!show) return;
+            if (!show) { _hoveredResearch = -1; return; }
+            if (ResearchHint) ResearchHint.gameObject.SetActive(_center && !_center.Medical);
             if (_center) ShowFacility();
             else ShowOrders();
             if (_errorUntil > Time.unscaledTime) Status.text = _error;
@@ -92,7 +97,7 @@ namespace Strategy.UI
             Title.text = _center.Medical ? "Медичний центр" : "Дослідний центр";
             Status.text = $"HP {health.CurrentHealth:0}/{health.MaxHealth:0}";
             Detail.text = _center.Medical ? $"Лікування на базі   +{_center.Rules.HealingPerSecond:0.#} HP/с" :
-                Research.Pending < 0 ? "Виберіть дослідження" : $"Залишилось {Research.Remaining:0.0} с";
+                Research.Pending < 0 ? "Наведіть на покращення" : $"Залишилось {Research.Remaining:0.0} с";
             for (int i = 0; i < Actions.Length; i++)
             {
                 if (_center.Medical || i > (int)Technology.CrossTraining) { Action(i, null); continue; }
@@ -102,6 +107,59 @@ namespace Strategy.UI
                     $"{project.Cost}   /   {project.Seconds:0} с";
                 Action(i, project.Title + "\n" + state, Research.Available(i) && ResourceManager.Instance.Resource >= project.Cost);
             }
+            if (!_center.Medical) RefreshResearchHint();
+        }
+
+        private void BindResearchHover(Button button, int index)
+        {
+            var trigger = button.GetComponent<EventTrigger>();
+            if (!trigger) trigger = button.gameObject.AddComponent<EventTrigger>();
+            void Add(EventTriggerType type, bool enter)
+            {
+                var entry = new EventTrigger.Entry { eventID = type };
+                entry.callback.AddListener(_ =>
+                {
+                    if (enter && _center && !_center.Medical) _hoveredResearch = index;
+                    else if (!enter && _hoveredResearch == index) _hoveredResearch = -1;
+                    if (_center && !_center.Medical && ResourceManager.Instance) RefreshResearchHint();
+                });
+                trigger.triggers.Add(entry);
+            }
+            Add(EventTriggerType.PointerEnter, true);
+            Add(EventTriggerType.PointerExit, false);
+            Add(EventTriggerType.Select, true);
+            Add(EventTriggerType.Deselect, false);
+        }
+
+        private void RefreshResearchHint()
+        {
+            if (!ResearchHint || !_center || _center.Medical) return;
+            if (_hoveredResearch < 0)
+            {
+                ResearchHint.text = "Підказка: наведіть курсор на дослідження.";
+                return;
+            }
+
+            var tech = (Technology)_hoveredResearch;
+            var project = _center.Rules.Project(tech);
+            string percent = ((project.Multiplier - 1f) * 100f).ToString("0.#") + "%";
+            string description = tech switch
+            {
+                Technology.OrganizationI => "Ліміт загону: 5 → 7. Нові місця заповнюються в медцентрі на базі.",
+                Technology.OrganizationII => "Ліміт загону: 7 → 10. Нові місця заповнюються в медцентрі на базі.",
+                Technology.Infantry => $"Ігрова шкода стрілецької зброї: +{percent}.",
+                Technology.Heavy => $"Ігрова шкода гранатометів: +{percent}.",
+                Technology.Melee => $"Ігрова шкода в ближньому бою: +{percent}.",
+                Technology.CrossTraining => $"Дозволяє видавати додаткову зброю бійцям на базі. Ціна: {_center.Rules.RearmCost}.",
+                _ => string.Empty
+            };
+            string reason = Research.Has(tech) ? "Вже досліджено" :
+                Research.Pending == _hoveredResearch ? $"Готово через {Research.Remaining:0} с" :
+                tech == Technology.OrganizationII && !Research.Has(Technology.OrganizationI) ? "Потрібно: Загін до 7" :
+                Research.Pending >= 0 ? "Триває інше дослідження" :
+                ResourceManager.Instance.Resource < project.Cost ? "Недостатньо ресурсів" :
+                $"{project.Cost} ресурсів · {project.Seconds:0} с";
+            ResearchHint.text = description + "\n" + reason;
         }
 
         private void ShowOrders()
@@ -129,7 +187,7 @@ namespace Strategy.UI
                 _ => "Агресивна"
             };
             Status.text = $"{reason}   •   {order}   •   {stance}";
-            Detail.text = $"Орг. {Research.Level}   Стр.{Bonus(Technology.Infantry)}  Важ.{Bonus(Technology.Heavy)}  Ближ.{Bonus(Technology.Melee)}   Спец. {s.Equipment.Used}/{s.Data.SpecialSlots}";
+            Detail.text = $"Ліміт {s.Capacity}   Стр.{Bonus(Technology.Infantry)}  Важ.{Bonus(Technology.Heavy)}  Ближ.{Bonus(Technology.Melee)}   Спец. {s.Equipment.Used}/{s.Data.SpecialSlots}";
             if (s.Recovery.Pending > 0) Detail.text += $"   +{s.Recovery.Pending}  {s.Recovery.Remaining:0.0} с";
             Action(0, "Відступ", hasBase && (!single || !home && !s.Locked));
             Action(1, "Утримувати   H");
