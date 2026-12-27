@@ -120,6 +120,38 @@ namespace Strategy.Tests
         }
 
         [Test]
+        public void HoldKeepsDispersedGuardsAtTheirAssignedPositions()
+        {
+            var squad = Form();
+            var guard = All[1].GetComponent<NavMeshAgent>();
+            Assert.IsTrue(guard.Warp(Vector3.right * 14));
+            Assert.IsTrue((bool)Call(squad, "Hold"));
+            Call(squad, "Tick", 1f);
+            Assert.IsFalse(guard.pathPending || guard.hasPath);
+        }
+
+        [Test]
+        public void HoldingSquadLetsSoldierClearAnAlliedVehicleCorridor()
+        {
+            var squad = Form();
+            Assert.IsTrue((bool)Call(squad, "Hold"));
+            var guard = All[1].GetComponent<NavMeshAgent>();
+            var traffic = Script("Units.UnitTrafficCoordinator");
+            var coordinator = traffic.GetMethod("Ensure").Invoke(null, new object[] { guard.gameObject });
+            Assert.IsTrue(guard.Warp(guard.transform.position + Vector3.forward * 1.5f));
+            var from = guard.transform.position - Vector3.forward * 4;
+            var to = from + Vector3.forward * 8;
+            Assert.IsTrue((bool)traffic.GetMethod("RequestYieldForCorridor").Invoke(null,
+                new object[] { _root, from, to, 1.1f }));
+            Assert.IsTrue(guard.hasPath && !guard.pathPending);
+            Assert.IsTrue((bool)Get(coordinator, "IsYielding"));
+            var destination = guard.destination;
+            Assert.Greater(Vector3.Distance(guard.transform.position, destination), 2f);
+            Call(squad, "Tick", 1f);
+            Assert.Less(Vector3.Distance(guard.destination, destination), .25f);
+        }
+
+        [Test]
         public void SelectionControlGroupDeathAndOrders()
         {
             var squad = Form();

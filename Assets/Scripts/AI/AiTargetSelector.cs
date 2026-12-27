@@ -1,5 +1,6 @@
 using Strategy.Buildings;
 using Strategy.Core;
+using Strategy.Maps;
 using Strategy.Units;
 using UnityEngine;
 
@@ -19,7 +20,8 @@ namespace Strategy.AI
                     continue;
 
                 TeamComponent targetTeam = candidate.GetComponentInParent<TeamComponent>();
-                if (targetTeam == null || !TeamRelations.AreHostile(sourceTeam, targetTeam.Team))
+                if (targetTeam == null || !TeamRelations.AreHostile(sourceTeam, targetTeam.Team) ||
+                    !FogOfWar.CanSee(sourceTeam, candidate.transform.position))
                     continue;
 
                 float score = ResolveBuildingScore(candidate, focusHighValueBuildings);

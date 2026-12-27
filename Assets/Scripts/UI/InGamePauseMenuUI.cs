@@ -140,7 +140,7 @@ namespace Strategy.UI
                 return;
             }
 
-            _saveGameManager.SaveQuick();
+            _saveGameManager.SaveManual();
             RefreshSaveList();
         }
 

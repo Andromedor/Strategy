@@ -20,9 +20,10 @@ public static class InGamePauseMenuSetupBuilder
     private static readonly string[] GameplayScenes =
     {
         "Assets/Scenes/mainScene.unity",
-        "Assets/Scenes/PrototypeMap_1_2Spawns.unity",
-        "Assets/Scenes/PrototypeMap_2_3Spawns.unity",
-        "Assets/Scenes/PrototypeMap_3_4Spawns.unity"
+        "Assets/Scenes/Battlefield_FrontierJunction.unity",
+        "Assets/Scenes/Battlefield_IronBasin.unity",
+        "Assets/Scenes/Battlefield_MeridianExpanse.unity",
+        "Assets/Scenes/Battlefield_MechanicsRange.unity"
     };
 
     private static TMP_FontAsset _font;

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Strategy.Buildings;
 using Strategy.Data;
+using Strategy.Maps;
 using Strategy.Units;
 using UnityEngine;
 using UnityEngine.AI;
@@ -84,8 +85,9 @@ namespace Strategy.Core
             Transform target = command.TargetTransform;
             if (target == null || !target.gameObject.activeInHierarchy ||
                 target.GetComponentInParent<Outpost>() != null ||
-                target.GetComponentInParent<IDamageable>() == null ||
-                !IsHostileTarget(command.Team, target) || command.Targets == null)
+                target.GetComponentInParent<IDamageable>() is not Component damageable ||
+                !IsHostileTarget(command.Team, target) || command.Targets == null ||
+                !FogOfWar.CanSee(command.Team, damageable.transform.position))
                 return false;
 
             BuildCommandUnits(command);
@@ -131,7 +133,8 @@ namespace Strategy.Core
                     case PlayerCommandType.Retreat: accepted |= squad.Retreat(); break;
                     case PlayerCommandType.Reinforce: accepted |= squad.Recovery.Enqueue(); break;
                     case PlayerCommandType.Rearm: accepted |= squad.Equipment.Rearm(command.Option); break;
-                    case PlayerCommandType.Capture when command.TargetTransform:
+                    case PlayerCommandType.Capture when command.TargetTransform &&
+                        FogOfWar.CanSee(command.Team, command.TargetTransform.position):
                         accepted |= squad.Capture(command.TargetTransform.GetComponentInParent<OutpostCaptureZone>());
                         break;
                     case PlayerCommandType.Hold: accepted |= squad.Hold(); break;

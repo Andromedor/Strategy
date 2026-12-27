@@ -127,8 +127,7 @@ namespace Strategy.Units
                     (_squad.Data.Spacing * Mathf.Sqrt(i));
                 if (!UnitPathQuery.Sample(agent, candidate, strict ? .8f : 2.5f, out var hit) ||
                     (_squad.Zone && !_squad.Zone.Contains(hit.position)) ||
-                    Occupied(hit.position) || !_query.TryResolve(agent, hit.position, out var goal, true)) continue;
-                if (!agent.SetDestination(goal)) continue;
+                    Occupied(hit.position) || !_query.TrySetPath(agent, hit.position, out var goal)) continue;
                 _positions[_occupied++] = goal;
                 unit.SlotDestination = goal;
                 return true;
@@ -149,17 +148,24 @@ namespace Strategy.Units
         {
             var center = _squad.Leader.transform.position;
             float limit = _squad.Data.Cohesion;
-            bool indoors = BattlefieldInterior.FindForTeam(_squad.Goal,_squad.Team) != null;
+            // Після захоплення бійці можуть утримувати позиції далі за радіус згуртування.
+            // Підтягування до командира в цьому стані змушувало їх без кінця повертатись назад.
+            bool stationary = _squad.Order is SquadOrder.Idle or SquadOrder.Hold or SquadOrder.Reinforce;
+            bool regroup = !stationary && _squad.Order != SquadOrder.Capture &&
+                           BattlefieldInterior.FindForTeam(_squad.Goal, _squad.Team) == null;
             foreach (var unit in _squad.Members)
             {
                 if (unit == null) continue;
                 var agent = unit.Navigation;
                 if (!agent || !agent.isOnNavMesh || agent.pathPending) continue;
                 var offset = unit.transform.position - center;
-                Vector3 goal = !indoors && _squad.Order != SquadOrder.Capture && offset.sqrMagnitude > limit * limit ? center : unit.SlotDestination;
+                Vector3 goal = regroup && offset.sqrMagnitude > limit * limit ? center : unit.SlotDestination;
                 if ((goal - unit.transform.position).sqrMagnitude < 1.2f) continue;
-                if (!agent.hasPath || (agent.destination - goal).sqrMagnitude > 4f)
-                    agent.SetDestination(goal);
+                if (agent.hasPath && (agent.destination - goal).sqrMagnitude <= 4f) continue;
+                // Зберігаємо короткий маневр звільнення проїзду, поки загін не отримав наказ рухатись.
+                if (stationary && unit.TryGetComponent<UnitTrafficCoordinator>(out var traffic) &&
+                    traffic.IsClearingCorridor) continue;
+                agent.SetDestination(goal);
             }
         }
     }

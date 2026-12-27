@@ -30,6 +30,7 @@ namespace Strategy.Save
         public List<BuildingSnapshot> buildings = new();
         public List<OutpostSnapshot> outposts = new();
         public List<BattlefieldInteriorSnapshot> interiors = new();
+        public List<Strategy.Maps.FogExplorationSnapshot> fog = new();
 
         public MatchLaunchConfig ToLaunchConfig(Strategy.Maps.MapDefinition map)
         {

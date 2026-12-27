@@ -16,10 +16,15 @@ namespace Strategy.Save
     public sealed partial class SaveGameManager : MonoBehaviour
     {
         public static event Action<string> SaveStatusMessage;
+        public static event Action MatchStateRestored;
 
         [SerializeField] private GameAssetRegistry _registry;
         [SerializeField] private MapCatalog _mapCatalog;
         [SerializeField] private BuildingPlacementGridConfig _gridConfig;
+        [SerializeField, Min(0f)] private float _autoSaveIntervalSeconds = 180f;
+        private float _nextAutoSaveTime;
+        private bool _loadFailed;
+        private bool _matchEnded;
 
         private readonly List<TeamResourceAmount> _resourceBuffer = new();
         private readonly List<ProductionItemData> _queuedItemsBuffer = new();
@@ -30,10 +35,14 @@ namespace Strategy.Save
             ResolveDependencies();
         }
 
+        private void OnEnable() => MatchVictorySystem.MatchEnded += OnMatchEnded;
+        private void OnDisable() => MatchVictorySystem.MatchEnded -= OnMatchEnded;
+        private void OnMatchEnded(MatchResult _) => _matchEnded = true;
+
         private void Start()
         {
             ResolveDependencies();
-
+            _nextAutoSaveTime = Time.time + _autoSaveIntervalSeconds;
             if (MatchLaunchContext.HasPendingSaveLoad)
                 StartCoroutine(RestorePendingSave());
         }
@@ -42,28 +51,56 @@ namespace Strategy.Save
         {
             if (Keyboard.current != null && Keyboard.current.f5Key.wasPressedThisFrame)
                 SaveQuick();
+
+            var config = MatchLaunchContext.CurrentConfig;
+            if (_autoSaveIntervalSeconds <= 0 || _matchEnded || _loadFailed || !Application.isPlaying ||
+                MatchLaunchContext.HasPendingSaveLoad || config == null || !config.AllowsSaving ||
+                Time.timeScale <= 0 || Time.time < _nextAutoSaveTime)
+                return;
+
+            _nextAutoSaveTime = Time.time + _autoSaveIntervalSeconds;
+            SaveTo(SaveGameFileIO.NextAutoSavePath, "Автозбереження виконано");
         }
 
-        public void SaveQuick()
+        public void SaveQuick() => SaveTo(() => SaveGameFileIO.QuickSavePath, "Швидке збереження виконано");
+        public void SaveManual() => SaveTo(SaveGameFileIO.NewManualSavePath, "Гру збережено");
+
+        private void SaveTo(Func<string> getPath, string successMessage)
         {
             ResolveDependencies();
-
             MatchLaunchConfig config = MatchLaunchContext.CurrentConfig;
             if (config != null && !config.AllowsSaving)
             {
                 Publish("Збереження недоступне в мережевій грі");
                 return;
             }
-
+            if (_loadFailed || MatchLaunchContext.HasPendingSaveLoad)
+            {
+                Publish("Збереження недоступне: матч не завантажено");
+                return;
+            }
             if (_registry == null)
             {
                 Publish("Немає GameAssetRegistry для збереження");
                 return;
             }
 
-            SaveGameSnapshot snapshot = CaptureSnapshot();
-            SaveGameFileIO.WriteQuickSave(snapshot);
-            Publish("Гру збережено");
+            try
+            {
+                var snapshot = CaptureSnapshot();
+                if (!SaveGameFileIO.TryWrite(getPath(), snapshot, out string error))
+                {
+                    Publish("Не вдалося зберегти гру");
+                    Debug.LogWarning("SaveGameManager: " + error);
+                    return;
+                }
+                Publish(successMessage);
+            }
+            catch (Exception exception)
+            {
+                Publish("Не вдалося зберегти гру");
+                Debug.LogWarning("SaveGameManager: " + exception.Message);
+            }
         }
 
         private IEnumerator RestorePendingSave()
@@ -72,16 +109,37 @@ namespace Strategy.Save
             ResolveDependencies();
 
             string savePath = MatchLaunchContext.PendingSavePath;
-            if (!SaveGameFileIO.TryRead(savePath, out SaveGameSnapshot snapshot))
+            if (!SaveGameFileIO.TryRead(savePath, out SaveGameSnapshot snapshot, out bool usedBackup) ||
+                !TryRestoreSnapshot(snapshot))
             {
-                Publish("Не вдалося завантажити гру");
+                _loadFailed = true;
                 MatchLaunchContext.ClearPendingSaveLoad();
+                Publish("Не вдалося завантажити гру");
                 yield break;
             }
 
-            RestoreSnapshot(snapshot);
             MatchLaunchContext.ClearPendingSaveLoad();
-            Publish("Гру завантажено");
+            // У відновленому матчі деякі команди вже могли програти.
+            // Передаємо сигнал лише після закінчення відновлення світу.
+            MatchStateRestored?.Invoke();
+            Publish(usedBackup ? "Гру завантажено з резервної копії" : "Гру завантажено");
+        }
+
+        private bool TryRestoreSnapshot(SaveGameSnapshot snapshot)
+        {
+            if (_registry == null || snapshot == null ||
+                (MatchLaunchContext.CurrentConfig != null && snapshot.mapId != MatchLaunchContext.CurrentConfig.MapId))
+                return false;
+            try
+            {
+                RestoreSnapshot(snapshot);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("SaveGameManager: " + exception.Message);
+                return false;
+            }
         }
 
         private SaveGameSnapshot CaptureSnapshot()
@@ -108,6 +166,7 @@ namespace Strategy.Save
             CaptureOutposts(snapshot);
             foreach (var interior in BattlefieldInterior.All)
                 if (interior != null && !interior.IsOwnedStructure) snapshot.interiors.Add(new BattlefieldInteriorSnapshot { id = interior.name, health = interior.CurrentHealth });
+            FogOfWar.Active?.CaptureExplored(snapshot.fog);
             return snapshot;
         }
 
@@ -133,7 +192,13 @@ namespace Strategy.Save
                 }
             }
 
-            MapDefinition map = _mapCatalog != null && _mapCatalog.Maps.Count > 0 ? _mapCatalog.Maps[0] : null;
+            MapDefinition map = null;
+            if (_mapCatalog != null)
+            {
+                string scenePath = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+                foreach (var candidate in _mapCatalog.Maps)
+                    if (candidate != null && candidate.ScenePath == scenePath) { map = candidate; break; }
+            }
             SkirmishTeamMode teamMode = slots.Count switch
             {
                 >= 7 => SkirmishTeamMode.FourVsFour,
@@ -142,7 +207,7 @@ namespace Strategy.Save
                 3 => SkirmishTeamMode.ThreePlayer,
                 _ => SkirmishTeamMode.OneVsOne
             };
-            return new MatchLaunchConfig(MatchLaunchMode.OfflineBots, teamMode, map, LocalPlayerContext.LocalTeam, 0, slots);
+            return new MatchLaunchConfig(MatchLaunchMode.OfflineBots, teamMode, map, LocalPlayerContext.LocalTeam, LocalPlayerContext.LocalPlayerId, slots);
         }
 
         private void CaptureTeams(MatchLaunchConfig config, SaveGameSnapshot snapshot)
@@ -365,6 +430,7 @@ namespace Strategy.Save
                         if (interior != null && interior.name == saved.id) { interior.RestoreHealth(saved.health); break; }
             RestoreUnits(snapshot);
             RestoreCamera(snapshot);
+            FogOfWar.Active?.RestoreExplored(snapshot.fog);
         }
 
         private void ClearRuntimeObjects()

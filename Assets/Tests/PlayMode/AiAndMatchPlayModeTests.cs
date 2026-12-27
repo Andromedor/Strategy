@@ -281,6 +281,47 @@ namespace Strategy.Tests
         }
 
         [Test]
+        public void MatchVictorySystemAcceptsRestoredStateWithEliminatedTeamButWaitsForLoad()
+        {
+            Type victory = RequireType(MatchVictorySystemTypeName);
+            Type launchContext = RequireType("Strategy.Core.MatchLaunchContext, Assembly-CSharp");
+            Type saveManager = RequireType("Strategy.Save.SaveGameManager, Assembly-CSharp");
+            GameObject settings = new("Restored match teams");
+            GameObject baseObject = new("Surviving base");
+            GameObject system = new("Restored victory system");
+            try
+            {
+                launchContext.GetMethod("Clear").Invoke(null, null);
+                settings.AddComponent(RequireType(MatchTeamSettingsTypeName));
+                Component team = baseObject.AddComponent(RequireType(TeamComponentTypeName));
+                InvokeVoid(team, "SetTeam", Enum.Parse(RequireType(TeamTypeName), "Player"));
+                baseObject.AddComponent(RequireType(BuildingHealthTypeName));
+                Component component = system.AddComponent(victory);
+                SetField(component, "_startEvaluationDelay", 0f);
+                SetField(component, "_startTime", -10f);
+                launchContext.GetMethod("SetPendingSaveLoad").Invoke(null, new object[] { "test-save.json", null });
+                InvokeVoid(component, "Evaluate");
+                Assert.IsFalse(GetFieldValue<bool>(component, "_isEnded"));
+                // Сигнал виконується реальним менеджером лише після відновлення всіх об'єктів.
+                Action restored = (Action)saveManager.GetField("MatchStateRestored", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                Assert.NotNull(restored);
+                restored.Invoke();
+                InvokeVoid(component, "Evaluate");
+                Assert.IsFalse(GetFieldValue<bool>(component, "_isEnded"), "Не завершувати матч до закінчення завантаження.");
+                launchContext.GetMethod("ClearPendingSaveLoad").Invoke(null, null);
+                InvokeVoid(component, "Evaluate");
+                Assert.IsTrue(GetFieldValue<bool>(component, "_isEnded"), "Відсутність уже вибитої команди не повинна блокувати перемогу.");
+            }
+            finally
+            {
+                launchContext.GetMethod("Clear").Invoke(null, null);
+                UnityEngine.Object.DestroyImmediate(system);
+                UnityEngine.Object.DestroyImmediate(baseObject);
+                UnityEngine.Object.DestroyImmediate(settings);
+            }
+        }
+
+        [Test]
         public void DisablingPlacementManagerReleasesWorldInput()
         {
             Type placement = RequireType("Strategy.Buildings.BuildingPlacementManager, Assembly-CSharp");

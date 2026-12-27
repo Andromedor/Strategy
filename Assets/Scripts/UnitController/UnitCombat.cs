@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.AI;
 
 using Strategy.Core;
+using Strategy.Maps;
 using Strategy.Data;
 using Strategy.UI;
 namespace Strategy.Units
@@ -545,28 +546,15 @@ namespace Strategy.Units
             Vector3 attackPosition =
                 point + directionFromTarget * (AttackRange * (WeaponData.IsMelee ? .5f : .85f));
 
-            if (!TryResolveAttackDestination(attackPosition, out attackPosition))
+            if (UnitPathQuery.Sample(_agent, attackPosition, AttackPositionSampleRadius, out NavMeshHit hit))
+                attackPosition = hit.position;
+
+            if (_agent.hasPath && !_agent.isPathStale && _agent.pathStatus == NavMeshPathStatus.PathComplete &&
+                (_agent.destination - attackPosition).sqrMagnitude < .0625f)
                 return;
 
-            _agent.SetDestination(attackPosition);
-        }
-
-        /// <summary>
-        /// Прив'язує запитувану позицію атаки до NavMesh і перевіряє наявність повного або часткового
-        /// шляху; встановлює resolvedPosition на найближчу досяжну точку.
-        /// </summary>
-        private bool TryResolveAttackDestination(Vector3 requestedPosition, out Vector3 resolvedPosition)
-        {
-            resolvedPosition = requestedPosition;
-
-            if (_agent == null || !_agent.enabled || !_agent.isOnNavMesh)
-                return false;
-
-            if (UnitPathQuery.Sample(_agent, requestedPosition, AttackPositionSampleRadius, out NavMeshHit hit))
-                resolvedPosition = hit.position;
-
             _attackQuery ??= new UnitPathQuery();
-            return _attackQuery.TryResolve(_agent, resolvedPosition, out resolvedPosition);
+            _attackQuery.TrySetPath(_agent, attackPosition, out _, requireComplete: false);
         }
 
         /// <summary>
@@ -809,7 +797,8 @@ namespace Strategy.Units
             if (target == null || !target.gameObject.activeInHierarchy)
                 return false;
 
-            if (target.GetComponentInParent<IDamageable>() == null)
+            if (target.GetComponentInParent<IDamageable>() is not Component damageable ||
+                !FogOfWar.CanSee(Team, damageable.transform.position))
                 return false;
 
             if (target.GetComponentInParent<BattlefieldInterior>() is { } interior)

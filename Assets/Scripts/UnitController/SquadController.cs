@@ -1,5 +1,6 @@
 using System;
 using Strategy.Core;
+using Strategy.Maps;
 using Strategy.Buildings;
 using Strategy.Data;
 using UnityEngine;
@@ -355,6 +356,8 @@ namespace Strategy.Units
                 if (!Target || !Target.gameObject.activeInHierarchy ||
                     Target.GetComponentInParent<ITeam>() is not { } other || !TeamRelations.AreHostile(Team, other.Team))
                     Begin(SquadOrder.Idle, Leader.transform.position);
+                else if (!FogOfWar.CanSee(Team, Target.position))
+                    Move(_lastTarget, true);
                 else if (_regroup || (Target.position - _lastTarget).sqrMagnitude > 2.25f) Approach();
             }
             else if (Order == SquadOrder.AttackMove)

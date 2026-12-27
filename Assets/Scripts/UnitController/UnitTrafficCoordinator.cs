@@ -42,6 +42,7 @@ namespace Strategy.Units
         private bool _isYielding;
 
         public bool IsYielding => _isYielding;
+        internal bool IsClearingCorridor => _isYielding || Time.time < _nextYieldAllowedTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -159,7 +160,10 @@ namespace Strategy.Units
             Vector3 end = ResolveLookAheadPoint(start);
             float corridorRadius = ResolveAgentRadius() + _corridorPadding;
 
-            if (RequestYieldForCorridor(gameObject, start, end, corridorRadius))
+            // Повторні запити мають звільняти проїзд, а не продовжувати зупинку
+            // щотіку. Між паузами агент обходить союзників за допомогою NavMesh.
+            if (RequestYieldForCorridor(gameObject, start, end, corridorRadius) &&
+                (_holdUntilTime <= 0f || Time.time >= _holdUntilTime + _yieldCooldown))
                 _holdUntilTime = Time.time + _trafficCheckInterval * 1.5f;
         }
 
@@ -247,13 +251,10 @@ namespace Strategy.Units
             if (Time.time < _nextYieldAllowedTime)
                 return false;
 
-            if (!TryFindYieldDestination(from, to, corridorRadius, out Vector3 destination))
+            if (!TrySetYieldPath(from, to, corridorRadius, out Vector3 destination))
                 return false;
 
             _agent.isStopped = false;
-
-            if (!_agent.SetDestination(destination))
-                return false;
 
             _isYielding = true;
             _yieldUntilTime = Time.time + _yieldMaxDuration;
@@ -263,7 +264,7 @@ namespace Strategy.Units
             return true;
         }
 
-        private bool TryFindYieldDestination(
+        private bool TrySetYieldPath(
             Vector3 from,
             Vector3 to,
             float corridorRadius,
@@ -322,10 +323,9 @@ namespace Strategy.Units
                         continue;
 
                     _yieldQuery ??= new UnitPathQuery();
-                    if (!_yieldQuery.TryResolve(_agent, hit.position, out _, requireComplete: true))
+                    if (!_yieldQuery.TrySetPath(_agent, hit.position, out destination))
                         continue;
 
-                    destination = hit.position;
                     return true;
                 }
             }

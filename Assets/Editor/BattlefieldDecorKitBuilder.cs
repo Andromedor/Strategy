@@ -29,6 +29,9 @@ public static class BattlefieldDecorKitBuilder
         {
             Build("RuinHouse", k => Building(k, true));
             Build("Warehouse", k => Building(k, false));
+            Build("Clinic", k => Building(k, false, 1));
+            Build("Substation", k => Building(k, false, 2));
+            Build("TransitHall", k => Building(k, false, 3));
             Build("WatchTower", Tower);
             Build("CoverBarrier", Barrier);
             Build("CrateStack", Crates);
@@ -334,7 +337,7 @@ public static class BattlefieldDecorKitBuilder
         }
     }
 
-    private static void Building(Model kit, bool ruin)
+    private static void Building(Model kit, bool ruin, int variant = 0)
     {
         var walls = kit.Node(kit.Root, "Walls");
         float x = ruin ? 3.68f : 5.1f;
@@ -342,6 +345,9 @@ public static class BattlefieldDecorKitBuilder
         float gap = ruin ? 1.62f : 2.01f;
         float wall = ruin ? 3.42f : 4.18f;
         int rows = ruin ? 3 : 4;
+        if (variant == 1) (x,z,wall,rows) = (4.25f,3.5f,3.45f,3);
+        if (variant == 2) (x,z,wall,rows) = (3.8f,4.15f,3.9f,4);
+        if (variant == 3) (x,z,wall,rows) = (5.55f,3.1f,3.6f,3);
         if (!kit.Updating) FloorAndEntries(kit, x, z, gap, ruin);
         var slots = kit.Node(kit.Root, "InteriorSlots");
         int index = 0;
@@ -376,9 +382,61 @@ public static class BattlefieldDecorKitBuilder
         }
         var roof = kit.Updating ? new Geometry() : kit.Part("Roof", V(0,wall,0));
         var details = kit.Part("Details", Vector3.zero);
-        if (ruin) BrokenShell(details, roof, x, z, wall);
+        if (variant != 0) DistrictRoof(roof, x, z, wall, variant);
+        else if (ruin) BrokenShell(details, roof, x, z, wall);
         else Hangar(details, roof, x, z, wall);
         if (!kit.Updating) Rubble(kit, x, z);
+    }
+
+    private static void DistrictRoof(Geometry roof, float x, float z, float h, int variant)
+    {
+        var trim = variant == 1 ? Paint.Ivory : variant == 2 ? Paint.Copper : Paint.Teal;
+        roof.Box(Paint.Iron,0,h-.12f,0,2*x+.8f,.22f,2*z+.9f,.46f);
+        roof.Box(trim,0,h+.1f,0,2*x+.6f,.16f,2*z+.6f,.46f);
+        roof.Box(Paint.Steel,0,h+.26f,0,2*x,.08f,2*z,.3f);
+        foreach (int sign in Sides)
+        {
+            roof.Box(trim,0,h-.62f,sign*z,4.6f,.54f,.55f,.09f);
+            roof.Box(Paint.Iron,0,h-.7f,sign*(z+.62f),4.9f,.13f,1.35f,.13f);
+            roof.Box(Paint.Sky,0,h-.65f,sign*(z+1.3f),2.7f,.07f,.04f);
+        }
+        float y = h+.34f;
+        if (variant == 1)
+        {
+            roof.Rod(Paint.Iron,V(0,y,0),V(0,y+.4f,0),2.83f,2.65f,16);
+            roof.Rod(Paint.Ivory,V(0,y+.4f,0),V(0,y+.52f,0),2.53f,2.53f,16);
+            roof.Box(Paint.Teal,0,y+.52f,0,3.6f,.04f,1);
+            roof.Box(Paint.Teal,0,y+.52f,0,1,.05f,3.6f);
+            foreach (int sign in Sides)
+                for (int i=-4;i<=4;i++) roof.Box(Paint.Alloy,sign*3.45f,y,i*.65f,.77f,.26f,.52f,.04f);
+        }
+        else if (variant == 2)
+        {
+            foreach (int sign in Sides)
+            {
+                float sx = sign*1.63f;
+                roof.Box(Paint.Iron,sx,y,0,2.7f,.44f,7,.32f);
+                for(int i=-1;i<=1;i++)
+                {
+                    float cz = i*2.28f, cap = y+1.2f+(i+1)*.42f;
+                    roof.Rod(Paint.Slate,V(sx,y+.4f,cz),V(sx,cap,cz),1.06f,.9f,12);
+                    roof.Rod(Paint.Copper,V(sx,cap,cz),V(sx,cap+.2f,cz),.94f,.94f,12);
+                    roof.Rod(Paint.Void,V(sx,cap+.2f,cz),V(sx,cap+.24f,cz),.78f,.78f,12);
+                    for (int k=-2;k<=2;k++) roof.Box(Paint.Steel,sx,cap+.24f,cz+.23f*k,1.39f,.06f,.08f);
+                }
+            }
+        }
+        else
+        {
+            for (int i=-1;i<=1;i++)
+            {
+                float cx=3.6f*i;
+                roof.Box(Paint.Iron,cx,y,0,3.5f,.89f,5.8f,.09f);
+                roof.Box(Paint.Glass,cx,y+.78f,0,3.55f,.14f,5.86f,roll:16);
+                for (int j=-3;j<=3;j++) roof.Box(Paint.Alloy,cx,y+.93f,j*.92f,3.65f,.08f,.075f,roll:16);
+                roof.Box(Paint.Amber,cx+1.77f,y+1.34f,0,.11f,.07f,5.9f);
+            }
+        }
     }
 
     private static void FloorAndEntries(Model kit, float x, float z, float gap, bool ruin)

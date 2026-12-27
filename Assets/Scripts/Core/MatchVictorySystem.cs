@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Strategy.Buildings;
+using Strategy.Save;
 using Strategy.Units;
 using UnityEngine;
 
@@ -32,6 +33,7 @@ namespace Strategy.Core
             GameTickRunner.Register(this, _evaluationInterval);
             EventManager.OnBuildingDestroyed += OnBuildingDestroyed;
             MatchStartSpawner.StartingBasesSpawnCompleted += OnStartingBasesSpawnCompleted;
+            SaveGameManager.MatchStateRestored += OnMatchStateRestored;
         }
 
         private void OnDisable()
@@ -39,6 +41,7 @@ namespace Strategy.Core
             GameTickRunner.Unregister(this);
             EventManager.OnBuildingDestroyed -= OnBuildingDestroyed;
             MatchStartSpawner.StartingBasesSpawnCompleted -= OnStartingBasesSpawnCompleted;
+            SaveGameManager.MatchStateRestored -= OnMatchStateRestored;
         }
 
         public void Tick(GameTickContext context)
@@ -49,7 +52,7 @@ namespace Strategy.Core
         /// <summary>Перевіряє, чи одна зі сторін втратила всі бойові будівлі, але тільки після повного стартового спавну матчу.</summary>
         public void Evaluate()
         {
-            if (_isEnded || Time.time < _startTime + _startEvaluationDelay)
+            if (_isEnded || MatchLaunchContext.HasPendingSaveLoad || Time.time < _startTime + _startEvaluationDelay)
                 return;
 
             BuildExpectedTeams();
@@ -95,6 +98,9 @@ namespace Strategy.Core
         {
             Evaluate();
         }
+
+        // Завантажений світ уже має остаточний набір живих команд, включно з вибулими.
+        private void OnMatchStateRestored() => _hasSeenCompleteStartingState = true;
 
         private void OnStartingBasesSpawnCompleted(IReadOnlyList<GameObject> spawnedBases)
         {

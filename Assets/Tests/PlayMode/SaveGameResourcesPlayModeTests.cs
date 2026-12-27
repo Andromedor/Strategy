@@ -28,7 +28,7 @@ namespace Strategy.Tests
         public void SaveDisplayNameUsesFriendlyIndexAndLocalDate()
         {
             string path = Path.Combine(Application.temporaryCachePath, "save_display_test.json");
-            File.WriteAllText(path, "{\"savedAtUtc\":\"2026-06-12 19:24:18Z\",\"mapId\":\"main_scene\"}");
+            File.WriteAllText(path, "{\"version\":\"1\",\"savedAtUtc\":\"2026-06-12 19:24:18Z\",\"mapId\":\"main_scene\",\"teams\":[{\"team\":0},{\"team\":1}],\"resources\":[],\"buildings\":[],\"units\":[],\"outposts\":[]}");
 
             try
             {
@@ -49,6 +49,57 @@ namespace Strategy.Tests
             {
                 if (File.Exists(path))
                     File.Delete(path);
+            }
+        }
+
+        [Test]
+        public void SaveAtomicReplacementRecoversBackupAfterCorruptionAndFailedWrite()
+        {
+            Type io = RequireType(SaveGameFileIOTypeName);
+            Type snapshotType = RequireType("Strategy.Save.SaveGameSnapshot, Assembly-CSharp");
+            MethodInfo write = io.GetMethod("TryWrite", BindingFlags.Static | BindingFlags.Public);
+            MethodInfo read = io.GetMethod("TryRead", new[] { typeof(string), snapshotType.MakeByRefType(), typeof(bool).MakeByRefType() });
+            FieldInfo mapId = snapshotType.GetField("mapId");
+            object snapshot = JsonUtility.FromJson("{\"teams\":[{\"team\":0},{\"team\":1}],\"resources\":[],\"buildings\":[],\"units\":[],\"outposts\":[]}", snapshotType);
+            string root = Path.Combine(Application.temporaryCachePath, "StrategySaveTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            string path = Path.Combine(root, "slot.json");
+            try
+            {
+                mapId.SetValue(snapshot, "first");
+                Assert.IsTrue((bool)write.Invoke(null, new[] { path, snapshot, null }));
+                mapId.SetValue(snapshot, "second");
+                Assert.IsTrue((bool)write.Invoke(null, new[] { path, snapshot, null }));
+                Assert.IsTrue(File.Exists(path + ".bak"));
+                object[] args = { path, null, false };
+                Assert.IsTrue((bool)read.Invoke(null, args));
+                Assert.AreEqual("second", mapId.GetValue(args[1]));
+                Assert.IsFalse((bool)args[2]);
+
+                File.WriteAllText(path, "{\"mapId\":\"not-a-complete-save\"}");
+                args = new object[] { path, null, false };
+                Assert.IsTrue((bool)read.Invoke(null, args));
+                Assert.IsTrue((bool)args[2]);
+                Assert.AreEqual("first", mapId.GetValue(args[1]));
+
+                mapId.SetValue(snapshot, "third");
+                Assert.IsTrue((bool)write.Invoke(null, new[] { path, snapshot, null }));
+                object[] backup = { path + ".bak", null, false };
+                Assert.IsTrue((bool)read.Invoke(null, backup));
+                Assert.AreEqual("first", mapId.GetValue(backup[1]), "Не знищувати робочий backup пошкодженим файлом.");
+
+                mapId.SetValue(snapshot, null);
+                Assert.IsFalse((bool)write.Invoke(null, new[] { path, snapshot, null }));
+                args = new object[] { path, null, false };
+                Assert.IsTrue((bool)read.Invoke(null, args));
+                Assert.AreEqual("third", mapId.GetValue(args[1]));
+                Assert.AreEqual(0, Directory.GetFiles(root, "*.tmp").Length);
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+                if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+                Directory.Delete(root);
             }
         }
 

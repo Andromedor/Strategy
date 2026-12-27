@@ -15,8 +15,8 @@ namespace Strategy.Tests
     public sealed class MainMenuPlayModeSmokeTests
     {
         private const string MainMenuScenePath = "Assets/Scenes/MainMenu.unity";
-        private const string MainScenePath = "Assets/Scenes/mainScene.unity";
-        private const string MainSceneName = "mainScene";
+        private const string MainScenePath = "Assets/Scenes/Battlefield_FrontierJunction.unity";
+        private const string MainSceneName = "Battlefield_FrontierJunction";
         private const string GameMenuControllerTypeName = "Strategy.Menu.GameMenuController, Assembly-CSharp";
         private const string MatchLaunchContextTypeName = "Strategy.Core.MatchLaunchContext, Assembly-CSharp";
         private const string BuildingHealthTypeName = "Strategy.Buildings.BuildingHealth, Assembly-CSharp";
@@ -165,8 +165,8 @@ namespace Strategy.Tests
         [UnityTest]
         public IEnumerator ConfiguredMatchesUseChosenSlotsWithOpenSeats()
         {
-            yield return LaunchWithOccupiedSlots("main_scene", new[] { 0, 2, 3 });
-            yield return LaunchWithOccupiedSlots("prototype_map_2", new[] { 0, 2 });
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 2, 3 });
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 2 });
         }
 
 #if UNITY_EDITOR
@@ -581,6 +581,45 @@ namespace Strategy.Tests
             }
         }
 
+
+        [UnityTest]
+        public IEnumerator FrontierFogBootsAndUsesSharedVisionOnMinimap()
+        {
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 1, 2, 3 });
+            var type = RequireType("Strategy.Maps.FogOfWar, Assembly-CSharp");
+            var fog = (Component)type.GetProperty("Active").GetValue(null);
+            Assert.NotNull(fog);
+            type.GetMethod("Refresh").Invoke(fog, null);
+            var overlay = fog.GetComponent<MeshRenderer>();
+            Assert.NotNull(overlay);
+            Assert.IsTrue(overlay.sharedMaterial.shader.isSupported);
+            Assert.NotNull(overlay.sharedMaterial.mainTexture);
+            var mapCamera = GameObject.Find("MinimapCamera").GetComponent<Camera>();
+            Assert.IsTrue((mapCamera.cullingMask & (1 << fog.gameObject.layer)) != 0);
+            var teamType = RequireType("Strategy.Units.TeamComponent, Assembly-CSharp");
+            var local = RequireType("Strategy.Core.LocalPlayerContext, Assembly-CSharp").GetProperty("LocalTeam").GetValue(null);
+            var relations = RequireType("Strategy.Core.TeamRelations, Assembly-CSharp");
+            var all = (IList)RequireType(BuildingHealthTypeName).GetField("All").GetValue(null);
+            int visibleAllies = 0, hiddenEnemies = 0;
+            foreach (Component building in all)
+            {
+                var team = building.GetComponentInParent(teamType);
+                if (!team) continue;
+                var side = teamType.GetProperty("Team").GetValue(team);
+                bool allied = (bool)relations.GetMethod("AreAllied").Invoke(null, new[] { local, side });
+                bool visible = (bool)type.GetMethod("CanSee").Invoke(null, new[] { local, (object)building.transform.position });
+                if (allied && visible) visibleAllies++;
+                if (!allied && !visible)
+                {
+                    var renderers = building.GetComponentsInChildren<Renderer>(true);
+                    foreach (var renderer in renderers) Assert.IsTrue(renderer.forceRenderingOff);
+                    hiddenEnemies++;
+                }
+            }
+            Assert.GreaterOrEqual(visibleAllies, 2);
+            Assert.GreaterOrEqual(hiddenEnemies, 1);
+        }
+
         [UnityTest]
         public IEnumerator OfflineBotSkirmishLaunchesFromMenuAndSpawnsMatch()
         {
@@ -602,7 +641,7 @@ namespace Strategy.Tests
             for (int i = 0; i < 30; i++)
                 yield return null;
 
-            Assert.GreaterOrEqual(CountStaticList(BuildingHealthTypeName, "All"), 2, "A 1v1 bot match should spawn at least two starting bases.");
+            Assert.GreaterOrEqual(CountStaticList(BuildingHealthTypeName, "All"), 2, "A 2v2 bot match should spawn at least two starting bases.");
             Assert.GreaterOrEqual(CountActiveComponents(AiControllerTypeName), 1, "A bot match should create at least one AI controller.");
         }
 
@@ -654,7 +693,7 @@ namespace Strategy.Tests
         {
             ClearLaunchContext();
             AsyncOperation operation = SceneManager.LoadSceneAsync(MainScenePath, LoadSceneMode.Single);
-            Assert.NotNull(operation, "mainScene is not available in Build Settings.");
+            Assert.NotNull(operation, "Battlefield_FrontierJunction is not available in Build Settings.");
             while (!operation.isDone)
                 yield return null;
 

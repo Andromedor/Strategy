@@ -20,6 +20,18 @@ namespace Strategy.Units
             return NavMesh.SamplePosition(point, out hit, radius, filter);
         }
 
+        // Передаємо агенту вже перевірений маршрут. Для часткового шляху
+        // ціллю залишається остання досяжна точка замість недоступного кінця.
+        public bool TrySetPath(NavMeshAgent agent, Vector3 requested, out Vector3 destination, bool requireComplete = true)
+        {
+            if (!TryResolve(agent, requested, out destination, requireComplete))
+                return false;
+
+            return _path.status == NavMeshPathStatus.PathComplete
+                ? agent.SetPath(_path)
+                : agent.SetDestination(destination);
+        }
+
         public bool TryResolve(NavMeshAgent agent, Vector3 requested, out Vector3 destination, bool requireComplete = false)
         {
 #if UNITY_EDITOR

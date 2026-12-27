@@ -1,6 +1,7 @@
 using System;
 using Strategy.Core;
 using Strategy.Data;
+using Strategy.Maps;
 using Strategy.Presentation;
 using Strategy.Units;
 using UnityEngine;
@@ -69,6 +70,7 @@ namespace Strategy.Buildings
                 var team=hit.GetComponentInParent<TeamComponent>();
                 if(!team || !TeamRelations.AreHostile(_team.Team,team.Team))continue;
                 Transform candidate=unit ? unit.transform : building.transform;
+                if(!FogOfWar.CanSee(_team.Team,candidate.position))continue;
                 float distance=(candidate.position-transform.position).sqrMagnitude;
                 if(distance>_profile.Range*_profile.Range)continue;
                 bool infantry=unit && unit.UnitData && unit.UnitData.IsInfantry;

@@ -18,7 +18,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-public static class BattlefieldMapsBuilder
+public static partial class BattlefieldMapsBuilder
 {
     private const string Template = "Assets/Scenes/mainScene.unity";
     private const string Menu = "Assets/Scenes/MainMenu.unity";
@@ -41,7 +41,7 @@ public static class BattlefieldMapsBuilder
     }
     private static readonly Spec[] Specs =
     {
-        new("frontier_junction", "2v2 | Frontier Junction", "Battlefield_FrontierJunction", 4, 180, 132, new(.33f,.38f,.31f), 500),
+        new("frontier_junction", "2v2 | Frontier Junction", "Battlefield_FrontierJunction", 4, 180, 146, new(.33f,.38f,.31f), 500),
         new("iron_basin", "3v3 | Iron Basin", "Battlefield_IronBasin", 6, 240, 180, new(.43f,.38f,.30f), 500),
         new("meridian_expanse", "4v4 | Meridian Expanse", "Battlefield_MeridianExpanse", 8, 300, 228, new(.29f,.35f,.36f), 500),
         new("mechanics_range", "Test | Mechanics Range", "Battlefield_MechanicsRange", 2, 180, 132, new(.34f,.40f,.34f), 5000, true)
@@ -73,10 +73,7 @@ public static class BattlefieldMapsBuilder
             AppendCatalog(Require<MapCatalog>(path), definitions);
         foreach (string path in new[]{"Assets/Resources/GameAssetRegistry.asset","Assets/ScriptableObjects/Registries/GameAssetRegistry.asset"})
             AppendRegistry(Require<GameAssetRegistry>(path), definitions);
-        var scenes = EditorBuildSettings.scenes.ToList();
-        foreach(var spec in Specs)
-            if(!scenes.Any(s=>s.path==spec.Path)) scenes.Add(new EditorBuildSettingsScene(spec.Path,true));
-        EditorBuildSettings.scenes = scenes.ToArray();
+        EditorBuildSettings.scenes = new[] { Menu }.Concat(ExistingScenePaths()).Select(p => new EditorBuildSettingsScene(p,true)).ToArray();
         AssetDatabase.SaveAssets();
         ExtendMenu();
         AssetDatabase.SaveAssets();
@@ -89,6 +86,7 @@ public static class BattlefieldMapsBuilder
             throw new InvalidOperationException("Could not copy gameplay template: "+s.Path);
         Scene scene=EditorSceneManager.OpenScene(s.Path,OpenSceneMode.Single);
         GameMenuSetupBuilder.CleanupPrototypeScene();
+        RemoveNature(scene);
         var old=GameObject.Find("BattlefieldGenerated");
         if(old) Object.DestroyImmediate(old);
         foreach(var point in Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include,FindObjectsSortMode.None))
@@ -135,39 +133,15 @@ public static class BattlefieldMapsBuilder
                 if(!s.Test) AddCapture(new Vector3((side==0?-1:1)*s.Width*.25f,.05f,z),root.transform,capturePrefab,captures);
             }
             AddCapture(new Vector3(0,.05f,z),root.transform,capturePrefab,captures);
-            // Вільні під'їзди між стартовими зонами; деталі розміщені окремо від доріг.
-            for(float x=-Mathf.Floor(s.Width*.5f/12f)*12f+12f;x<=s.Width*.5f-12;x+=12f)
-                Place(x==0?"RoadCrossing":"RoadStraight",new Vector3(x,.015f,z),Quaternion.Euler(0,90,0),root.transform,null);
-            if(!s.Test)
-            {
-                float dz=(lane<lanes-1?1:-1)*Mathf.Min(18,laneSpacing*.27f);
-                foreach(int side in new[]{-1,1})
-                {
-                    Place(s.Players==6?"Warehouse":"RuinHouse",new Vector3(side*s.Width*.13f,0,z+dz),Quaternion.Euler(0,side==1?180:0,0),root.transform,decor);
-                    Place(s.Players==8?"Warehouse":"CoverBarrier",new Vector3(side*s.Width*.30f,0,z-dz),Quaternion.identity,root.transform,decor);
-                    Place(lane%2==0?"RockCluster":"TreeCluster",new Vector3(side*s.Width*.21f,0,z-dz*.8f),Quaternion.identity,root.transform,decor);
-                    Place("CrateStack",new Vector3(side*s.Width*.10f,0,z-dz*.55f),Quaternion.identity,root.transform,decor);
-                }
-            }
         }
-
-        for(float z=-Mathf.Floor(s.Depth*.5f/12f)*12f+12f;z<=s.Depth*.5f-12;z+=12f)
-            if(!captures.Any(p=>Mathf.Abs(p.z-z)<1f && Mathf.Abs(p.x)<1f))
-                Place("RoadStraight",new Vector3(0,.015f,z),Quaternion.identity,root.transform,null);
-
-        if(s.Test)
+        if (s.Test)
         {
             AddCapture(new Vector3(0,.05f,36),root.transform,capturePrefab,captures);
             AddCapture(new Vector3(0,.05f,-36),root.transform,capturePrefab,captures);
-            Place("RuinHouse",new Vector3(0,0,19),Quaternion.identity,root.transform,decor);
-            Place("Warehouse",new Vector3(0,0,-19),Quaternion.identity,root.transform,decor);
-            Place("CoverBarrier",new Vector3(18,0,22),Quaternion.identity,root.transform,decor);
-            Place("RockCluster",new Vector3(22,0,-25),Quaternion.identity,root.transform,decor);
-            Place("WatchTower",new Vector3(24,0,40),Quaternion.identity,root.transform,decor);
         }
-        else if(lanes%2==0)
-            AddCapture(new Vector3(0,.05f,0),root.transform,capturePrefab,captures);
+        else if (lanes%2==0) AddCapture(new Vector3(0,.05f,0),root.transform,capturePrefab,captures);
 
+        Populate(s,root.transform,starts,captures,decor);
         var spawner=Object.FindAnyObjectByType<MatchStartSpawner>() ?? throw new InvalidOperationException("Missing spawn system.");
         var sp=new SerializedObject(spawner);
         SetObjects(sp.FindProperty("_startPoints"),pointObjects.Cast<Object>().ToArray());
@@ -216,10 +190,10 @@ public static class BattlefieldMapsBuilder
         go.name="Relay_"+(list.Count+1);go.transform.position=at;list.Add(at);
     }
 
-    private static void Place(string name,Vector3 at,Quaternion rotation,Transform root,List<Vector3> decor)
+    private static void ConfigurePlaced(GameObject go,string name,Vector3 at,Quaternion rotation,Transform root,List<Vector3> decor)
     {
-        var go=(GameObject)PrefabUtility.InstantiatePrefab(Require<GameObject>(Kit+name+".prefab"),root);
-        go.name=name+"_"+root.childCount;
+        // Стан зруйнованих інтер'єрів у збереженнях прив'язаний до унікальної назви.
+        go.name=$"{name}_{Mathf.RoundToInt(at.x)}_{Mathf.RoundToInt(at.z)}";
         go.transform.SetPositionAndRotation(at,rotation);
         if(decor==null)return;
         decor.Add(at);
@@ -233,10 +207,18 @@ public static class BattlefieldMapsBuilder
             obstacle.shape=NavMeshObstacleShape.Box;obstacle.center=box.center;obstacle.size=box.size;
             obstacle.carving=true;obstacle.carveOnlyStationary=true;
         }
+        foreach (var trunk in go.GetComponentsInChildren<CapsuleCollider>())
+        {
+            var carve=new GameObject("Trunk");carve.transform.SetParent(trunk.transform,false);
+            var obstacle=carve.AddComponent<NavMeshObstacle>();
+            obstacle.shape=NavMeshObstacleShape.Capsule;obstacle.center=trunk.center;
+            obstacle.radius=trunk.radius;obstacle.height=trunk.height;obstacle.carving=true;
+        }
         var slots=go.transform.Find("InteriorSlots");
         if(slots==null || slots.childCount==0)return;
         var building=go.AddComponent<BattlefieldInterior>();
-        float width=name=="Warehouse"?10.2f:7.35f,depth=name=="Warehouse"?7.6f:6.1f;
+        float width=2*Mathf.Abs(go.transform.Find("Walls/East").localPosition.x);
+        float depth=2*Mathf.Abs(go.transform.Find("Walls/NorthEast").localPosition.z);
         var so=new SerializedObject(building);
         so.FindProperty("_roof").objectReferenceValue=go.transform.Find("Roof");
         so.FindProperty("_slots").objectReferenceValue=slots;
@@ -253,7 +235,7 @@ public static class BattlefieldMapsBuilder
 
     private static void ConfigureCover(GameObject go,string kind)
     {
-        CoverGrade grade = kind is "CoverBarrier" or "RockCluster" or "Warehouse" or "RuinHouse" ? CoverGrade.Heavy : CoverGrade.Light;
+        CoverGrade grade = kind is "CoverBarrier" or "RockCluster" or "Warehouse" or "RuinHouse" or "Clinic" or "Substation" or "TransitHall" ? CoverGrade.Heavy : CoverGrade.Light;
         var cover = go.GetComponent<BattlefieldCover>() ?? go.AddComponent<BattlefieldCover>();
         var so=new SerializedObject(cover);so.FindProperty("_grade").intValue=(int)grade;so.ApplyModifiedPropertiesWithoutUndo();
     }
@@ -271,7 +253,7 @@ public static class BattlefieldMapsBuilder
             foreach (Transform child in root.transform)
             {
                 string kind=child.name.Split('_')[0];
-                if(kind is not ("RuinHouse" or "Warehouse" or "WatchTower" or "CoverBarrier" or "CrateStack" or "RockCluster" or "TreeCluster"))continue;
+                if(kind is not ("RuinHouse" or "Warehouse" or "WatchTower" or "CoverBarrier" or "CrateStack" or "RockCluster" or "TreeCluster" or "Clinic" or "Substation" or "TransitHall"))continue;
                 ConfigureCover(child.gameObject,kind);
                 if(child.GetComponent<BattlefieldInterior>() is { } interior)
                 {
@@ -342,10 +324,14 @@ public static class BattlefieldMapsBuilder
                 if(x+i>=0&&x+i<size&&y+j>=0&&y+j<size)tex.SetPixel(x+i,y+j,color);
         }
         Color road=new(.18f,.21f,.23f);
-        for(float z=-s.Depth*.5f;z<s.Depth*.5f;z+=s.Depth/28f)Square(new Vector3(0,0,z),4,road);
-        for(int i=0;i<starts.Count;i+=2)for(float x=-s.Width*.5f;x<s.Width*.5f;x+=s.Width/48f)
-            Square(new Vector3(x,0,starts[i].z),3,road);
-        foreach(var p in decor)Square(p,5,new Color(.46f,.48f,.47f));
+        foreach(Transform tile in GameObject.Find("BattlefieldGenerated").transform)
+        {
+            if(!tile.name.StartsWith("Road",StringComparison.Ordinal))continue;
+            for(int i=-6;i<=6;i++)Square(tile.position+tile.forward*i,3,road);
+            if(tile.name.StartsWith("RoadCrossing",StringComparison.Ordinal))
+                for(int i=-6;i<=6;i++)Square(tile.position+tile.right*i,3,road);
+        }
+        foreach(var p in decor)Square(p,3,new Color(.46f,.48f,.47f));
         foreach(var p in captures)Square(p,4,new Color(1,.78f,.3f));
         for(int i=0;i<starts.Count;i++)Square(starts[i],6,i%2==0?Color.cyan:new Color(1,.34f,.26f));
         tex.Apply();
@@ -358,7 +344,7 @@ public static class BattlefieldMapsBuilder
 
     private static void AppendCatalog(MapCatalog catalog,List<MapDefinition> maps)
     {
-        var all = catalog.Maps.Concat(maps).Where(m=>m!=null).GroupBy(m=>m.MapId).Select(g=>g.First()).ToArray();
+        var all = maps.Where(m=>m!=null).GroupBy(m=>m.MapId).Select(g=>g.First()).ToArray();
         var so=new SerializedObject(catalog);
         SetObjects(so.FindProperty("_maps"),all.Cast<Object>().ToArray());
         so.ApplyModifiedPropertiesWithoutUndo();EditorUtility.SetDirty(catalog);
@@ -368,12 +354,6 @@ public static class BattlefieldMapsBuilder
     {
         var so=new SerializedObject(registry);var items=so.FindProperty("_maps");
         var all = new Dictionary<string,MapDefinition>();
-        for(int i=0;i<items.arraySize;i++)
-        {
-            var entry=items.GetArrayElementAtIndex(i);
-            var map=entry.FindPropertyRelative("_asset").objectReferenceValue as MapDefinition;
-            if(map!=null) all[entry.FindPropertyRelative("_id").stringValue]=map;
-        }
         foreach(var map in maps) all[map.MapId]=map;
         items.arraySize=all.Count;int index=0;
         foreach(var entry in all)
@@ -410,14 +390,17 @@ public static class BattlefieldMapsBuilder
 
         var buttons=so.FindProperty("_mapButtons");var mapLabels=so.FindProperty("_mapButtonLabels");
         var buttonTemplate=(Button)buttons.GetArrayElementAtIndex(0).objectReferenceValue;old=buttons.arraySize;
-        buttons.arraySize=mapLabels.arraySize=8;
-        for(int i=old;i<8;i++)
+        for(int i=Specs.Length;i<old;i++)
+            Object.DestroyImmediate(((Button)buttons.GetArrayElementAtIndex(i).objectReferenceValue).gameObject);
+        buttons.arraySize=mapLabels.arraySize=Specs.Length;
+        for(int i=old;i<Specs.Length;i++)
         {
             var button=Object.Instantiate(buttonTemplate,buttonTemplate.transform.parent);button.name="MapButton_"+(i+1);
             buttons.GetArrayElementAtIndex(i).objectReferenceValue=button;
             mapLabels.GetArrayElementAtIndex(i).objectReferenceValue=button.transform.Find("Label").GetComponent<TMP_Text>();
         }
-        for(int i=0;i<8;i++) PositionMapButton((RectTransform)((Button)buttons.GetArrayElementAtIndex(i).objectReferenceValue).transform,i);
+        for(int i=0;i<Specs.Length;i++) PositionMapButton((RectTransform)((Button)buttons.GetArrayElementAtIndex(i).objectReferenceValue).transform,i);
+        foreach(var label in menu.GetComponentsInChildren<TMP_Text>(true)) if(label.text=="Prototype Map") label.text=Specs[0].Title;
         var brief=GameObject.Find("CurrentContent")?.GetComponent<TMP_Text>();
         if(brief)brief.text="Карти: 1v1, 2v2, 3v3, 4v4 та полігон\nAI: Easy / Medium / Hard";
         so.ApplyModifiedPropertiesWithoutUndo();EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
@@ -430,8 +413,8 @@ public static class BattlefieldMapsBuilder
     }
     internal static void PositionMapButton(RectTransform rect,int i)
     {
-        float top=.62f-(i%4)*.13f,left=.035f+(i/4)*.475f;
-        rect.anchorMin=new Vector2(left,top-.105f);rect.anchorMax=new Vector2(left+.455f,top);rect.offsetMin=rect.offsetMax=Vector2.zero;
+        float top=.62f-i*.13f;
+        rect.anchorMin=new Vector2(.035f,top-.105f);rect.anchorMax=new Vector2(.965f,top);rect.offsetMin=rect.offsetMax=Vector2.zero;
     }
 
     private static void SetObjects(SerializedProperty list,Object[] values)

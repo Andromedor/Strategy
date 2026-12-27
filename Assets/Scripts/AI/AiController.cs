@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Strategy.Buildings;
 using Strategy.Core;
 using Strategy.Data;
+using Strategy.Maps;
 using Strategy.Units;
 using UnityEngine;
 
@@ -528,7 +529,10 @@ namespace Strategy.AI
             if (_squadObjects.Count == 0)
                 return false;
 
-            PlayerCommand command = PlayerCommand.Order(PlayerCommandType.Capture, _team, _playerId, _squadObjects, target: target.transform);
+            bool visible = FogOfWar.CanSee(_team, target.transform.position);
+            PlayerCommand command = visible
+                ? PlayerCommand.Order(PlayerCommandType.Capture, _team, _playerId, _squadObjects, target: target.transform)
+                : PlayerCommand.Order(PlayerCommandType.AttackMove, _team, _playerId, _squadObjects, position: target.transform.position);
             if (!CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute))
                 return false;
 
@@ -547,7 +551,16 @@ namespace Strategy.AI
 
             BuildingHealth target = AiTargetSelector.FindBestBuildingTarget(_team, profile.FocusHighValueBuildings);
             if (target == null)
+            {
+                if (FogOfWar.Active && FogOfWar.Active.TryFindExplorationDestination(_team, ResolveArmyOrigin(), out var destination))
+                {
+                    SelectClosestUnits(destination, profile.AttackGroupSize, _squadObjects);
+                    if (CommandDispatcher.Dispatch(PlayerCommand.Order(PlayerCommandType.AttackMove, _team, _playerId,
+                        _squadObjects, position: destination), PlayerCommandExecutor.Execute))
+                        _nextAttackTime = simulationTime + profile.AttackCooldown;
+                }
                 return;
+            }
 
             SelectClosestUnits(target.transform.position, profile.AttackGroupSize, _squadObjects);
             if (DispatchAttack(target.transform, _squadObjects, "атака"))
@@ -563,7 +576,8 @@ namespace Strategy.AI
             for (int i = 0; i < UnitCombat.All.Count; i++)
             {
                 UnitCombat candidate = UnitCombat.All[i];
-                if (candidate == null || candidate.IsDead || !TeamRelations.AreHostile(_team, candidate.Team))
+                if (candidate == null || candidate.IsDead || !TeamRelations.AreHostile(_team, candidate.Team) ||
+                    !FogOfWar.CanSee(_team, candidate.transform.position))
                     continue;
 
                 for (int b = 0; b < _ownBuildings.Count; b++)
@@ -606,10 +620,12 @@ namespace Strategy.AI
                 }
                 if (!point.TryGetComponent(out OutpostCaptureZone zone) || !zone.isActiveAndEnabled) continue;
                 points++;
-                if (!_hasSquad || !zone.CanTake(_team) || zone.HasAlliedOrder(_team) ||
-                    point.CapturingTeam.HasValue && TeamRelations.AreAllied(_team, point.CapturingTeam.Value)) continue;
+                bool visible = FogOfWar.CanSee(_team, point.transform.position);
+                if (!_hasSquad || point.Owner == _team || zone.HasAlliedOrder(_team) ||
+                    visible && (!zone.CanTake(_team) ||
+                    point.CapturingTeam.HasValue && TeamRelations.AreAllied(_team, point.CapturingTeam.Value))) continue;
                 // Після зриву наказу спершу пробуємо інший вільний прапор.
-                int priority = point.Owner.HasValue || point.IsBeingCaptured || point == _lastCaptureTarget ? 1 : 0;
+                int priority = visible && (point.Owner.HasValue || point.IsBeingCaptured) || point == _lastCaptureTarget ? 1 : 0;
                 float distance = (zone.Flag - origin).sqrMagnitude;
                 if (priority > bestPriority || priority == bestPriority && distance >= bestDistance) continue;
                 _captureTarget = point;

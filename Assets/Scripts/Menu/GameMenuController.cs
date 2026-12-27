@@ -399,7 +399,7 @@ namespace Strategy.Menu
         {
             for (int i = 0; i < _visibleMaps.Count; i++)
             {
-                if (_visibleMaps[i] != null && _visibleMaps[i].MapId == "main_scene")
+                if (_visibleMaps[i] != null && _visibleMaps[i].MapId == "frontier_junction")
                     return i;
             }
 
@@ -637,7 +637,7 @@ namespace Strategy.Menu
             MapDefinition map = _mapCatalog != null ? _mapCatalog.FindById(snapshot.mapId) : null;
             if (map == null)
             {
-                SetStatus("Save map is missing in catalog.");
+                SetStatus("Карта цього збереження більше недоступна.");
                 return;
             }
 

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Strategy.Buildings;
 using Strategy.Core;
+using Strategy.Maps;
 using Strategy.UI;
 using UnityEngine;
 using UnityEngine.AI;
@@ -219,6 +220,7 @@ namespace Strategy.Units
             }
             if (!attackMove && Physics.Raycast(ray, out var zoneHit, 1000f, LayerMask.GetMask("OutpostZone"), QueryTriggerInteraction.Collide)
                 && zoneHit.collider.GetComponentInParent<OutpostCaptureZone>() is { } zone &&
+                FogOfWar.CanSee(LocalPlayerContext.LocalTeam, zone.transform.position) &&
                 zone.CanTake(LocalPlayerContext.LocalTeam) && _selections.Exists(IsSquad))
             {
                 DispatchOrder(PlayerCommandType.Capture, target: zone.transform);
@@ -240,7 +242,8 @@ namespace Strategy.Units
             foreach (var hit in Physics.RaycastAll(ray, 1000f, LayerMask.GetMask("Building"), QueryTriggerInteraction.Collide))
             {
                 var candidate = hit.collider.GetComponentInParent<BattlefieldInterior>();
-                if (candidate == null || !candidate.CanOccupy(LocalPlayerContext.LocalTeam) || hit.distance >= closest) continue;
+                if (candidate == null || !candidate.CanOccupy(LocalPlayerContext.LocalTeam) ||
+                    !FogOfWar.CanSee(LocalPlayerContext.LocalTeam, candidate.Center) || hit.distance >= closest) continue;
                 closest = hit.distance;
                 interior = candidate;
             }
@@ -304,7 +307,8 @@ namespace Strategy.Units
             if (target == null || target.GetComponentInParent<Outpost>() != null)
                 return false;
 
-            if (target.GetComponentInParent<IDamageable>() == null)
+            if (target.GetComponentInParent<IDamageable>() is not Component damageable ||
+                !FogOfWar.CanSee(LocalPlayerContext.LocalTeam, damageable.transform.position))
                 return false;
 
             ITeam targetTeam = target.GetComponentInParent<ITeam>();

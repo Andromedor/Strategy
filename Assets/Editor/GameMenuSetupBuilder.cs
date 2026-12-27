@@ -24,13 +24,6 @@ public static class GameMenuSetupBuilder
     private const string MainScenePath = "Assets/Scenes/mainScene.unity";
     private const string MapFolder = "Assets/ScriptableObjects/Maps";
     private const string RegistryFolder = "Assets/ScriptableObjects/Registries";
-    private const string MainMapPath = MapFolder + "/MainSceneMap.asset";
-    private const string PrototypeMapOneScenePath = "Assets/Scenes/PrototypeMap_1_2Spawns.unity";
-    private const string PrototypeMapTwoScenePath = "Assets/Scenes/PrototypeMap_2_3Spawns.unity";
-    private const string PrototypeMapThreeScenePath = "Assets/Scenes/PrototypeMap_3_4Spawns.unity";
-    private const string PrototypeMapOnePath = MapFolder + "/PrototypeMap_1.asset";
-    private const string PrototypeMapTwoPath = MapFolder + "/PrototypeMap_2.asset";
-    private const string PrototypeMapThreePath = MapFolder + "/PrototypeMap_3.asset";
     private const string MapCatalogPath = MapFolder + "/MapCatalog.asset";
     private const string RegistryPath = RegistryFolder + "/GameAssetRegistry.asset";
     private const string MatchResultPanelPrefabPath = "Assets/Prefabs/UI/MatchResultPanel.prefab";
@@ -54,22 +47,13 @@ public static class GameMenuSetupBuilder
         EnsureFolder("Assets/ScriptableObjects", "Maps");
         EnsureFolder("Assets/ScriptableObjects", "Registries");
 
-        MapDefinition prototypeOne = LoadOrCreate<MapDefinition>(PrototypeMapOnePath);
-        MapDefinition prototypeTwo = LoadOrCreate<MapDefinition>(PrototypeMapTwoPath);
-        MapDefinition prototypeThree = LoadOrCreate<MapDefinition>(PrototypeMapThreePath);
-        MapDefinition mainMap = LoadOrCreate<MapDefinition>(MainMapPath);
-        ConfigureMap(prototypeOne, "prototype_map_1", "Prototype Map 1 - 2 Spawns", PrototypeMapOneScenePath, 2, new[] { SkirmishTeamMode.OneVsOne });
-        ConfigureMap(prototypeTwo, "prototype_map_2", "Prototype Map 2 - 3 Spawns", PrototypeMapTwoScenePath, 3, new[] { SkirmishTeamMode.ThreePlayer });
-        ConfigureMap(prototypeThree, "prototype_map_3", "Prototype Map 3 - 4 Spawns", PrototypeMapThreeScenePath, 4, new[] { SkirmishTeamMode.TwoVsTwo });
-        ConfigureMainMap(mainMap);
         MapCatalog catalog = LoadOrCreate<MapCatalog>(MapCatalogPath);
-        ConfigureCatalog(catalog, new[] { prototypeOne, prototypeTwo, prototypeThree, mainMap });
+        ConfigureCatalog(catalog, BattlefieldMapsBuilder.ExistingMaps().ToArray());
         GameAssetRegistry registry = LoadOrCreate<GameAssetRegistry>(RegistryPath);
-        ConfigureRegistry(registry, new[] { prototypeOne, prototypeTwo, prototypeThree, mainMap });
+        ConfigureRegistry(registry, BattlefieldMapsBuilder.ExistingMaps().ToArray());
 
         CreateMainMenuSceneV2(catalog);
         UpdateMainScene(catalog, registry);
-        EnsurePrototypeScenes();
         UpdateBuildSettings();
 
         AssetDatabase.SaveAssets();
@@ -82,9 +66,7 @@ public static class GameMenuSetupBuilder
         List<string> issues = new();
 
         ValidateMainMenuScene(issues);
-        ValidatePrototypeScene(PrototypeMapOneScenePath, issues);
-        ValidatePrototypeScene(PrototypeMapTwoScenePath, issues);
-        ValidatePrototypeScene(PrototypeMapThreeScenePath, issues);
+        foreach (var path in BattlefieldMapsBuilder.ExistingScenePaths()) ValidatePrototypeScene(path, issues);
 
         if (issues.Count > 0)
             throw new System.InvalidOperationException("Game menu setup validation failed:\n" + string.Join("\n", issues));
@@ -92,41 +74,11 @@ public static class GameMenuSetupBuilder
         Debug.Log("Game menu setup validation passed.");
     }
 
-    private static void ConfigureMainMap(MapDefinition map)
-    {
-        ConfigureMap(
-            map,
-            "main_scene",
-            "Main Battlefield",
-            MainScenePath,
-            4,
-            new[] { SkirmishTeamMode.OneVsOne, SkirmishTeamMode.TwoVsTwo });
-    }
-
-    private static void ConfigureMap(
-        MapDefinition map,
-        string mapId,
-        string displayName,
-        string scenePath,
-        int maxPlayers,
-        IReadOnlyList<SkirmishTeamMode> supportedModes)
-    {
-        SerializedObject serialized = new(map);
-        SetString(serialized, "_mapId", mapId);
-        SetString(serialized, "_displayName", displayName);
-        SetString(serialized, "_scenePath", scenePath);
-        SetInt(serialized, "_maxPlayers", maxPlayers);
-        SetInt(serialized, "_defaultStartingResources", 500);
-        SetSupportedModes(serialized.FindProperty("_supportedModes"), supportedModes);
-        serialized.ApplyModifiedPropertiesWithoutUndo();
-        EditorUtility.SetDirty(map);
-    }
-
     private static void ConfigureCatalog(MapCatalog catalog, IReadOnlyList<MapDefinition> mapsToRegister)
     {
         SerializedObject serialized = new(catalog);
         SerializedProperty maps = serialized.FindProperty("_maps");
-        var allMaps = mapsToRegister.Concat(BattlefieldMapsBuilder.ExistingMaps()).Distinct().ToArray();
+        var allMaps = mapsToRegister.Distinct().ToArray();
         maps.arraySize = allMaps.Length;
         for (int i = 0; i < allMaps.Length; i++)
             maps.GetArrayElementAtIndex(i).objectReferenceValue = allMaps[i];
@@ -137,7 +89,7 @@ public static class GameMenuSetupBuilder
     private static void ConfigureRegistry(GameAssetRegistry registry, IReadOnlyList<MapDefinition> maps)
     {
         SerializedObject serialized = new(registry);
-        SetRegistryArray(serialized.FindProperty("_maps"), maps.Concat(BattlefieldMapsBuilder.ExistingMaps())
+        SetRegistryArray(serialized.FindProperty("_maps"), maps
             .Distinct().Select(m => (m.MapId, (Object)m)).ToArray());
         SetRegistryArray(serialized.FindProperty("_buildings"), new[]
         {
@@ -460,7 +412,7 @@ public static class GameMenuSetupBuilder
         briefing.color = new Color(0.88f, 0.96f, 1f, 0.95f);
         SetPreferredHeight(briefing.gameObject, 150f);
         TMP_Text currentContent = CreateText(mainBriefing.transform, "CurrentContent",
-            "Доступні карти: Prototype 1/2/3, Main Battlefield\nРежими: 1 vs 1, 3 гравці, 2 vs 2\nAI: Easy / Medium / Hard по кожному слоту",
+            "Доступні карти: Frontier Junction, Iron Basin, Meridian Expanse, Mechanics Range\nРежими: 1 vs 1, 2 vs 2, 3 vs 3, 4 vs 4\nAI: Easy / Medium / Hard по кожному слоту",
             17f,
             TextAlignmentOptions.Left);
         currentContent.color = new Color(0.70f, 0.94f, 1f, 0.96f);
@@ -502,7 +454,7 @@ public static class GameMenuSetupBuilder
         GameObject mapSection = CreateWindowPanel(setupWindow.transform, "MapSection", 0.535f, 0.64f, 0.975f, 0.88f);
         CreateAnchoredText(mapSection.transform, "MapHeader", "КАРТА", 15f, TextAlignmentOptions.Left, 0.035f, 0.82f, 0.96f, 0.955f);
         Image mapPreview = CreateAnchoredPreviewImage(mapSection.transform, "MapPreview", _backgroundSprite, 0.035f, 0.38f, 0.965f, 0.78f);
-        TMP_Text mapPreviewTitle = CreateAnchoredText(mapSection.transform, "MapPreviewTitle", "Prototype Map", 14f, TextAlignmentOptions.Left, 0.035f, 0.20f, 0.965f, 0.35f);
+        TMP_Text mapPreviewTitle = CreateAnchoredText(mapSection.transform, "MapPreviewTitle", "Frontier Junction", 14f, TextAlignmentOptions.Left, 0.035f, 0.20f, 0.965f, 0.35f);
         mapPreviewTitle.fontStyle = FontStyles.Bold;
         TMP_Text mapPreviewDetails = CreateAnchoredText(mapSection.transform, "MapPreviewDetails", string.Empty, 11f, TextAlignmentOptions.Left, 0.035f, 0.035f, 0.965f, 0.18f);
         mapPreviewDetails.color = new Color(0.82f, 0.93f, 1f, 0.9f);
@@ -510,7 +462,7 @@ public static class GameMenuSetupBuilder
         GameObject mapListSection = CreateWindowPanel(setupWindow.transform, "MapListSection", 0.535f, 0.37f, 0.975f, 0.62f);
         CreateAnchoredText(mapListSection.transform, "MapListHeader", "ОБЕРИ КАРТУ", 14f, TextAlignmentOptions.Left, 0.035f, 0.84f, 0.96f, 0.96f);
         TMP_Dropdown mapDropdown = CreateAnchoredDropdown(mapListSection.transform, "MapDropdown", 0.035f, 0.67f, 0.965f, 0.80f);
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < catalog.Maps.Count; i++)
             CreateMapRowButtonFixed(mapListSection.transform, i, mapButtons, mapButtonLabels);
 
         GameObject optionsSection = CreateWindowPanel(setupWindow.transform, "OptionsSection", 0.535f, 0.17f, 0.975f, 0.35f);
@@ -812,10 +764,8 @@ public static class GameMenuSetupBuilder
         List<Button> buttons,
         List<TMP_Text> labels)
     {
-        float top = 0.62f - (index % 4) * 0.13f;
-        float bottom = top - 0.105f;
-        float left = 0.035f + (index / 4) * 0.475f;
-        Button button = CreateAnchoredButton(parent, "MapButton_" + (index + 1), "Map", left, bottom, left + 0.455f, top);
+        Button button = CreateAnchoredButton(parent, "MapButton_" + (index + 1), "Map", 0, 0, 1, 1);
+        BattlefieldMapsBuilder.PositionMapButton((RectTransform)button.transform, index);
         TMP_Text label = button.transform.Find("Label").GetComponent<TMP_Text>();
         label.fontSize = 11f;
         label.alignment = TextAlignmentOptions.Left;
@@ -883,55 +833,6 @@ public static class GameMenuSetupBuilder
         ConfigureCompactText(label, Mathf.Max(8f, fontSize - 2f), fontSize);
         SetPreferredSize(label.gameObject, width, 18f);
         return label;
-    }
-
-    private static void EnsurePrototypeScenes()
-    {
-        EnsurePrototypeScene(PrototypeMapOneScenePath, 2, new[] { 2 }, 1);
-        EnsurePrototypeScene(PrototypeMapTwoScenePath, 3, new[] { 3 }, 2);
-        EnsurePrototypeScene(PrototypeMapThreeScenePath, 4, new[] { 2, 4 }, 3);
-    }
-
-    private static void EnsurePrototypeScene(string scenePath, int activeSpawns, IReadOnlyList<int> enabledPlayerCounts, int variant)
-    {
-        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) == null)
-            AssetDatabase.CopyAsset(MainScenePath, scenePath);
-
-        Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
-        ConfigurePrototypeStartPoints(activeSpawns, enabledPlayerCounts);
-        CleanupPrototypeScene();
-        RebuildSceneNavMesh();
-        EditorSceneManager.SaveScene(scene);
-    }
-
-    private static void ConfigurePrototypeStartPoints(int activeSpawns, IReadOnlyList<int> enabledPlayerCounts)
-    {
-        PlayerStartPoint[] points = SceneObjectQuery.FindAll<PlayerStartPoint>(FindObjectsInactive.Include);
-        System.Array.Sort(points, (first, second) => first.SlotIndex.CompareTo(second.SlotIndex));
-
-        for (int i = 0; i < points.Length; i++)
-        {
-            PlayerStartPoint point = points[i];
-            if (point == null)
-                continue;
-
-            point.gameObject.SetActive(i < activeSpawns);
-
-            SerializedObject serialized = new(point);
-            SetInt(serialized, "_slotIndex", i);
-            SetIntArray(serialized, "_enabledForPlayerCounts", enabledPlayerCounts);
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-
-            Vector3 position = point.transform.position;
-            if (!Mathf.Approximately(position.y, StartPointGroundYOffset))
-            {
-                position.y = StartPointGroundYOffset;
-                point.transform.position = position;
-                EditorUtility.SetDirty(point.transform);
-            }
-
-            EditorUtility.SetDirty(point);
-        }
     }
 
     internal static void CleanupPrototypeScene()
@@ -1102,8 +1003,7 @@ public static class GameMenuSetupBuilder
 
     private static void UpdateBuildSettings()
     {
-        var paths = new[] { MainMenuScenePath, MainScenePath, PrototypeMapOneScenePath,
-            PrototypeMapTwoScenePath, PrototypeMapThreeScenePath }.Concat(BattlefieldMapsBuilder.ExistingScenePaths());
+        var paths = new[] { MainMenuScenePath }.Concat(BattlefieldMapsBuilder.ExistingScenePaths());
         EditorBuildSettings.scenes = paths.Distinct().Select(p=>new EditorBuildSettingsScene(p,true)).ToArray();
     }
 

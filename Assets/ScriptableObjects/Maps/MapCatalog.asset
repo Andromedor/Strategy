@@ -13,11 +13,7 @@ MonoBehaviour:
   m_Name: MapCatalog
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Maps.MapCatalog
   _maps:
-  - {fileID: 11400000, guid: 81b257ac79a02cb46a1988a813117f57, type: 2}
-  - {fileID: 11400000, guid: 9fa5bf93cf2aa544b8a9c1a7a70909fe, type: 2}
-  - {fileID: 11400000, guid: 06a2dac3364e55f44b74ff61e51c994e, type: 2}
-  - {fileID: 11400000, guid: c45c4d57842bb2148b0adcbab2f91a73, type: 2}
-  - {fileID: 11400000, guid: 61f35b05dae1c974cbb82aaac7cbc281, type: 2}
   - {fileID: 11400000, guid: 43f2fa286fdc24a40a3b2cbd57dd5217, type: 2}
   - {fileID: 11400000, guid: 87b784bc72eafe649a8530c8a15b0130, type: 2}
   - {fileID: 11400000, guid: fa0c62d707a2d6044bc20e26981b892f, type: 2}
+  - {fileID: 11400000, guid: 61f35b05dae1c974cbb82aaac7cbc281, type: 2}
