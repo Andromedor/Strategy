@@ -163,6 +163,74 @@ namespace Strategy.Tests
         }
 
         [UnityTest]
+        public IEnumerator MapStartMarkerChangesActualLocalSpawnWithoutDuplicateSlots()
+        {
+            yield return LoadMainMenu();
+            Component controller = FindMenuController();
+            Click(GetButton(controller, "_skirmishButton"));
+            Click(GetButton(controller, "_offlineBotsButton"));
+            yield return null;
+
+            Image preview = GetField<Image>(controller, "_mapPreviewImage");
+            Button fourth = preview.transform.Find("StartPosition_4").GetComponent<Button>();
+            Canvas.ForceUpdateCanvases();
+            RectTransform markerRect = (RectTransform)fourth.transform;
+            Assert.Greater(markerRect.rect.width, 0f);
+            Assert.Greater(markerRect.rect.height, 0f);
+            var canvas = preview.canvas;
+            Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(
+                canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera,
+                markerRect.TransformPoint(markerRect.rect.center));
+            var pointer = new PointerEventData(EventSystem.current) { position = screenPoint, button = PointerEventData.InputButton.Left };
+            var hits = new System.Collections.Generic.List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointer, hits);
+            Assert.IsTrue(hits.Count > 0 && hits[0].gameObject == fourth.gameObject, "The start marker must be clickable through the real UI.");
+            ExecuteEvents.Execute(fourth.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+            yield return null;
+            MethodInfo build = controller.GetType().GetMethod("BuildConfig", BindingFlags.Instance | BindingFlags.NonPublic);
+            object mode = Enum.Parse(build.GetParameters()[0].ParameterType, "OfflineBots");
+            object config = build.Invoke(controller, new[] { mode });
+            IList slots = (IList)config.GetType().GetProperty("Teams").GetValue(config);
+            Assert.AreEqual(4, slots.Count);
+            var spawns = new System.Collections.Generic.HashSet<int>();
+            foreach (object slot in slots)
+                Assert.IsTrue(spawns.Add((int)slot.GetType().GetProperty("SpawnSlotIndex").GetValue(slot)));
+            Assert.AreEqual(3, slots[0].GetType().GetProperty("SpawnSlotIndex").GetValue(slots[0]));
+            Assert.AreEqual(0, slots[3].GetType().GetProperty("SpawnSlotIndex").GetValue(slots[3]));
+
+            // Вільний слот теж можна вибрати: він не створює зайвого бота.
+            IList rows = GetField<IList>(controller, "_slotControllerDropdowns");
+            var dropdownValue = rows[3].GetType().GetProperty("value");
+            dropdownValue.SetValue(rows[3], 2);
+            config = build.Invoke(controller, new[] { mode });
+            slots = (IList)config.GetType().GetProperty("Teams").GetValue(config);
+            Assert.AreEqual(3, slots.Count);
+            Assert.AreEqual(3, slots[0].GetType().GetProperty("SpawnSlotIndex").GetValue(slots[0]));
+            dropdownValue.SetValue(rows[3], 1);
+
+            Click(GetButton(controller, "_startOfflineButton"));
+            float deadline = Time.realtimeSinceStartup + 25f;
+            while (SceneManager.GetActiveScene().name != MainSceneName && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.AreEqual(MainSceneName, SceneManager.GetActiveScene().name);
+            for (int i = 0; i < 10; i++) yield return null;
+
+            Type spawnerType = RequireType("Strategy.Core.MatchStartSpawner, Assembly-CSharp");
+            Component spawner = GameObject.Find("Match Systems").GetComponent(spawnerType);
+            IList bases = (IList)spawnerType.GetProperty("SpawnedBases").GetValue(spawner);
+            Assert.AreEqual(4, bases.Count);
+            Type pointType = RequireType("Strategy.Core.PlayerStartPoint, Assembly-CSharp");
+            IList points = (IList)pointType.GetField("All").GetValue(null);
+            foreach (Behaviour point in points)
+            {
+                if ((int)pointType.GetProperty("SlotIndex").GetValue(point) != 3) continue;
+                Assert.Less(Vector3.Distance(((GameObject)bases[0]).transform.position, point.transform.position), 8f);
+                yield break;
+            }
+            Assert.Fail("Selected start point was not found.");
+        }
+
+        [UnityTest]
         public IEnumerator ConfiguredMatchesUseChosenSlotsWithOpenSeats()
         {
             yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 2, 3 });
@@ -440,6 +508,81 @@ namespace Strategy.Tests
             yield return LoadMainMenu();
         }
 #endif
+
+        [UnityTest]
+        public IEnumerator FieldRainStaysInWorldSpaceWhenCameraMoves()
+        {
+            yield return LaunchWithOccupiedSlots("mechanics_range",new[]{0,1});
+            if(!SystemInfo.supportsComputeShaders)Assert.Ignore("GPU effect requires a graphics device.");
+            var camera=UnityEngine.Camera.main;
+            Assert.NotNull(camera);
+            Type fieldType=RequireType("Strategy.Presentation.FieldEffects, Assembly-CSharp");
+            var field=camera.GetComponent(fieldType);
+            Assert.NotNull(field);
+            Type rainType=RequireType("Strategy.Weather.Rain, Assembly-CSharp");
+            var rain=(Component)UnityEngine.Object.FindAnyObjectByType(rainType);
+            Assert.NotNull(rain);
+            var renderer=(MeshRenderer)fieldType.GetField("_worldRain",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(field);
+            Assert.NotNull(renderer);
+            Assert.IsNull(renderer.transform.parent,"Rain must not be attached to the camera.");
+            Assert.IsFalse(renderer.enabled,"Rain draw call should be disabled while dry.");
+
+            var controller=camera.GetComponent(RequireType("Strategy.Camera.CameraController, Assembly-CSharp")) as Behaviour;
+            bool wasEnabled=controller && controller.enabled;
+            if(controller)controller.enabled=false;
+            var previous=camera.transform.position;
+            var rotation=camera.transform.rotation;
+            float fov=camera.fieldOfView;
+            var apply=rainType.GetMethod("Apply");
+            var block=new MaterialPropertyBlock();
+            try
+            {
+                apply.Invoke(rain,new object[]{1f});
+                yield return null;
+                yield return null;
+                Assert.IsTrue(renderer.enabled);
+                var worldBounds=renderer.bounds;
+                var rainPosition=renderer.transform.position;
+                var rainRotation=renderer.transform.rotation;
+                var mesh=renderer.GetComponent<MeshFilter>().sharedMesh;
+                Assert.NotNull(mesh);
+                Assert.LessOrEqual(mesh.vertexCount,8192*8);
+                Assert.Greater(mesh.vertexCount,0);
+                renderer.GetPropertyBlock(block);
+                var grid=block.GetVector("_RainGrid");
+                var layer=block.GetVector("_RainLayer");
+                Assert.Greater(grid.z,0f);
+                Assert.Greater(layer.y,0f);
+                Assert.AreEqual(1f,block.GetFloat("_Rain"),.001f);
+                camera.transform.SetPositionAndRotation(previous+new Vector3(32,7,-24),Quaternion.Euler(51,90,0));
+                camera.fieldOfView=35f;
+                yield return null;
+                yield return null;
+                renderer.GetPropertyBlock(block);
+                Assert.AreEqual(rainPosition,renderer.transform.position);
+                Assert.AreEqual(rainRotation,renderer.transform.rotation);
+                Assert.AreEqual(worldBounds,renderer.bounds);
+                Assert.AreSame(mesh,renderer.GetComponent<MeshFilter>().sharedMesh);
+                Assert.AreEqual(grid,block.GetVector("_RainGrid"));
+                Assert.AreEqual(layer,block.GetVector("_RainLayer"));
+                apply.Invoke(rain,new object[]{.25f});
+                yield return null;
+                yield return null;
+                renderer.GetPropertyBlock(block);
+                Assert.AreEqual(.25f,block.GetFloat("_Rain"),.001f);
+                apply.Invoke(rain,new object[]{0f});
+                yield return null;
+                yield return null;
+                Assert.IsFalse(renderer.enabled);
+            }
+            finally
+            {
+                camera.transform.SetPositionAndRotation(previous,rotation);
+                camera.fieldOfView=fov;
+                if(controller)controller.enabled=wasEnabled;
+                apply.Invoke(rain,new object[]{0f});
+            }
+        }
 
         [UnityTest]
         public IEnumerator FieldRainAndCraterRemainReadable()

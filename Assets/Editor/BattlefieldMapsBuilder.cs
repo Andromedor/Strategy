@@ -58,7 +58,7 @@ public static partial class BattlefieldMapsBuilder
         foreach (var spec in Specs)
         {
             BuildScene(spec, out var starts, out var captures, out var decor);
-            RegisterMap(spec, CreatePreview(spec, starts, captures, decor));
+            RegisterMap(spec, CreatePreview(spec, starts, captures, decor), starts);
             AssetDatabase.SaveAssets();
         }
         RegisterExistingMaps();
@@ -299,7 +299,7 @@ public static partial class BattlefieldMapsBuilder
         }
     }
 
-    private static MapDefinition RegisterMap(Spec s,Sprite preview)
+    private static MapDefinition RegisterMap(Spec s,Sprite preview,List<Vector3> starts)
     {
         string path=MapDir+s.Scene+".asset";
         var map=AssetDatabase.LoadAssetAtPath<MapDefinition>(path);
@@ -309,7 +309,20 @@ public static partial class BattlefieldMapsBuilder
         so.FindProperty("_scenePath").stringValue=s.Path;so.FindProperty("_preview").objectReferenceValue=preview;
         so.FindProperty("_maxPlayers").intValue=s.Players;so.FindProperty("_defaultStartingResources").intValue=s.Resources;
         var modes=so.FindProperty("_supportedModes");modes.arraySize=1;modes.GetArrayElementAtIndex(0).intValue=(int)s.Mode;
-        so.ApplyModifiedPropertiesWithoutUndo();return map;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        StorePreviewStartPositions(map,s,starts);
+        return map;
+    }
+
+    private static void StorePreviewStartPositions(MapDefinition map, Spec s, List<Vector3> starts)
+    {
+        if (!map) return;
+        var so = new SerializedObject(map);
+        var positions = so.FindProperty("_previewStartPositions");
+        positions.arraySize = starts.Count;
+        for (int i = 0; i < starts.Count; i++)
+            positions.GetArrayElementAtIndex(i).vector2Value = new Vector2(starts[i].x / s.Width + .5f, starts[i].z / s.Depth + .5f);
+        so.ApplyModifiedPropertiesWithoutUndo();
     }
 
     private static Sprite CreatePreview(Spec s,List<Vector3> starts,List<Vector3> captures,List<Vector3> decor)
@@ -346,6 +359,7 @@ public static partial class BattlefieldMapsBuilder
         AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
         var importer=(TextureImporter)AssetImporter.GetAtPath(path);importer.textureType=TextureImporterType.Sprite;
         importer.spriteImportMode=SpriteImportMode.Single;importer.mipmapEnabled=false;importer.SaveAndReimport();
+        StorePreviewStartPositions(AssetDatabase.LoadAssetAtPath<MapDefinition>(MapDir+s.Scene+".asset"),s,starts);
         return Require<Sprite>(path);
     }
 

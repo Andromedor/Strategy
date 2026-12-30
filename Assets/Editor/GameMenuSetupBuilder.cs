@@ -452,9 +452,9 @@ public static class GameMenuSetupBuilder
             CreateSlotRowFixed(playersSection.transform, i, slotSpawnLabels, slotControllerDropdowns, slotTeamDropdowns, slotDifficultyDropdowns);
 
         GameObject mapSection = CreateWindowPanel(setupWindow.transform, "MapSection", 0.535f, 0.64f, 0.975f, 0.88f);
-        CreateAnchoredText(mapSection.transform, "MapHeader", "КАРТА", 15f, TextAlignmentOptions.Left, 0.035f, 0.82f, 0.96f, 0.955f);
-        Image mapPreview = CreateAnchoredPreviewImage(mapSection.transform, "MapPreview", _backgroundSprite, 0.035f, 0.38f, 0.965f, 0.78f);
-        TMP_Text mapPreviewTitle = CreateAnchoredText(mapSection.transform, "MapPreviewTitle", "Frontier Junction", 14f, TextAlignmentOptions.Left, 0.035f, 0.20f, 0.965f, 0.35f);
+        CreateAnchoredText(mapSection.transform, "MapHeader", "КАРТА", 15f, TextAlignmentOptions.Left, 0.035f, 0.82f, 0.20f, 0.955f);
+        Image mapPreview = CreateAnchoredPreviewImage(mapSection.transform, "MapPreview", _backgroundSprite, 0.035f, 0.20f, 0.965f, 0.78f);
+        TMP_Text mapPreviewTitle = CreateAnchoredText(mapSection.transform, "MapPreviewTitle", "Frontier Junction", 14f, TextAlignmentOptions.Left, 0.22f, 0.82f, 0.965f, 0.955f);
         mapPreviewTitle.fontStyle = FontStyles.Bold;
         TMP_Text mapPreviewDetails = CreateAnchoredText(mapSection.transform, "MapPreviewDetails", string.Empty, 11f, TextAlignmentOptions.Left, 0.035f, 0.035f, 0.965f, 0.18f);
         mapPreviewDetails.color = new Color(0.82f, 0.93f, 1f, 0.9f);

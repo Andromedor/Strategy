@@ -16,6 +16,11 @@ MonoBehaviour:
   _displayName: 2v2 | Frontier Junction
   _scenePath: Assets/Scenes/Battlefield_FrontierJunction.unity
   _preview: {fileID: 21300000, guid: 408200d6699df9d44bdd1fa153575ad9, type: 3}
+  _previewStartPositions:
+  - {x: 0.100000001, y: 0.171232879}
+  - {x: 0.899999976, y: 0.171232879}
+  - {x: 0.100000001, y: 0.828767121}
+  - {x: 0.899999976, y: 0.828767121}
   _maxPlayers: 4
   _supportedModes: 04000000i
   _defaultStartingResources: 500

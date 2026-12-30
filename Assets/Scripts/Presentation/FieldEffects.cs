@@ -18,18 +18,19 @@ namespace Strategy.Presentation
         [SerializeField] Renderer _soil;
         [SerializeField] Mesh _fogSurface;
         [SerializeField] Rain _weather;
-        const int Capacity=768, RainCards=640;
+        const int Capacity=768, MaxRainDrops=8192;
+        const float RainCellSize=3f, RainCeiling=19f;
         readonly HashSet<Vector2Int> _asphalt=new();
         readonly Vector4[] _seeds=new Vector4[Capacity*3];
         readonly Light[] _lights=new Light[6];
         readonly float[] _scores=new float[6];
         readonly Vector3[] _origins=new Vector3[6], _directions=new Vector3[6];
         readonly Transform[] _vehicles=new Transform[6];
-        MaterialPropertyBlock _groundBlock, _particles;
+        MaterialPropertyBlock _groundBlock, _particles, _rainParticles;
         readonly MaterialPropertyBlock[] _cones=new MaterialPropertyBlock[6];
         readonly MeshRenderer[] _shafts=new MeshRenderer[6];
-        Mesh _sprayMesh, _spotMesh;
-        MeshRenderer _spray;
+        Mesh _sprayMesh, _spotMesh, _rainMesh;
+        MeshRenderer _spray, _worldRain;
         GraphicsBuffer _buffer;
         UnityEngine.Camera _view;
         Texture _visibility;
@@ -48,25 +49,30 @@ namespace Strategy.Presentation
         public int LightCount {get;private set;}
 #endif
         // Одна статична сітка на весь бюджет. Z вершини — індекс команди в буфері GPU.
-        static Mesh Cards(int count)
+        static Mesh Cards(int count,int first=0)
         {
             var v=new Vector3[count*4];var indices=new int[count*6];
             for(int i=0;i<count;i++)
             {
                 int a=i*4,b=i*6;
-                v[a]=new Vector3(-1,-1,i); v[a+1]=new Vector3(1,-1,i);
-                v[a+2]=new Vector3(1,1,i); v[a+3]=new Vector3(-1,1,i);
+                v[a]=new Vector3(-1,-1,i+first); v[a+1]=new Vector3(1,-1,i+first);
+                v[a+2]=new Vector3(1,1,i+first); v[a+3]=new Vector3(-1,1,i+first);
                 indices[b]=a;indices[b+1]=a+1;indices[b+2]=a+2;
                 indices[b+3]=a;indices[b+4]=a+2;indices[b+5]=a+3;
             }
-            return new Mesh { name="Atmosphere", vertices=v,triangles=indices,
+            return new Mesh { name="Atmosphere", indexFormat=v.Length>65535?IndexFormat.UInt32:IndexFormat.UInt16, vertices=v,triangles=indices,
                 bounds=new Bounds(Vector3.zero,Vector3.one*240) };
         }
 
-        MeshRenderer Batch(Material material,Mesh mesh)
+        MeshRenderer Batch(Material material,Mesh mesh,bool worldSpace=false)
         {
-            var obj=new GameObject(material.name){hideFlags=HideFlags.DontSave,layer=1};
-            obj.transform.SetParent(transform,false);
+            var obj=new GameObject(worldSpace?"WorldRain":material.name){hideFlags=HideFlags.DontSave,layer=1};
+            if(worldSpace)
+            {
+                if(obj.scene!=gameObject.scene && gameObject.scene.isLoaded)
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(obj,gameObject.scene);
+            }
+            else obj.transform.SetParent(transform,false);
             obj.AddComponent<MeshFilter>().sharedMesh=mesh;
             var renderer=obj.AddComponent<MeshRenderer>();
             renderer.sharedMaterial=material;
@@ -74,6 +80,39 @@ namespace Strategy.Presentation
             renderer.receiveShadows=false;
             renderer.enabled=false;
             return renderer;
+        }
+
+        // Дощ займає сталий об'єм карти. Камера не визначає ані його позиції, ані розміру.
+        void CreateWorldRain()
+        {
+            if(!_soil)return;
+            Bounds ground=GroundBounds;
+            Bounds field=ground;
+            if(PlayableMapBounds.TryGetBounds(out Bounds playable))field=playable;
+            float cell=Mathf.Max(RainCellSize,Mathf.Sqrt(field.size.x*field.size.z/MaxRainDrops));
+            int columns=Mathf.Max(1,Mathf.CeilToInt(field.size.x/cell));
+            int rows=Mathf.Max(1,Mathf.CeilToInt(field.size.z/cell));
+            while(columns*rows>MaxRainDrops)
+            {
+                cell*=1.025f;
+                columns=Mathf.Max(1,Mathf.CeilToInt(field.size.x/cell));
+                rows=Mathf.Max(1,Mathf.CeilToInt(field.size.z/cell));
+            }
+
+            // Дві взаємно перпендикулярні вузькі стрічки на краплю, а не спрайт-площина до камери.
+            _rainMesh=Cards(columns*rows*2,Capacity);
+            _rainMesh.name="World rain streaks";
+            float bottom=ground.min.y-.35f, top=ground.max.y+RainCeiling;
+            var volume=new Bounds();
+            volume.SetMinMax(new Vector3(field.min.x-8,bottom-1,field.min.z-8),
+                new Vector3(field.min.x+columns*cell+8,top+1,field.min.z+rows*cell+8));
+            _rainMesh.bounds=new Bounds(Vector3.zero,volume.size);
+            _worldRain=Batch(_aerosol,_rainMesh,true);
+            _worldRain.transform.position=volume.center;
+            _rainParticles=new MaterialPropertyBlock();
+            _rainParticles.SetBuffer("_Spawn",_buffer);
+            _rainParticles.SetVector("_RainGrid",new Vector4(field.min.x,field.min.z,cell,columns));
+            _rainParticles.SetVector("_RainLayer",new Vector4(bottom,top-bottom,0,0));
         }
 
         void OnEnable()
@@ -88,9 +127,10 @@ namespace Strategy.Presentation
             _buffer=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity*3,16);
             _changed=true;
             _particles.SetBuffer("_Spawn",_buffer);
-            _sprayMesh=Cards(Capacity+RainCards);
+            _sprayMesh=Cards(Capacity);
             _spotMesh=Cards(1);
             _spray=Batch(_aerosol,_sprayMesh);
+            CreateWorldRain();
             for(int i=0;i<_lights.Length;i++)
             {
                 var obj=new GameObject("Field spot"){hideFlags=HideFlags.DontSave};
@@ -109,6 +149,8 @@ namespace Strategy.Presentation
             foreach(var shaft in _shafts)if(shaft)Destroy(shaft.gameObject);
             if(_spray)Destroy(_spray.gameObject);
             if(_sprayMesh)Destroy(_sprayMesh);
+            if(_worldRain){_worldRain.enabled=false;Destroy(_worldRain.gameObject);}
+            if(_rainMesh)Destroy(_rainMesh);
             if(_spotMesh)Destroy(_spotMesh);
             if(_soil)_soil.SetPropertyBlock(null);
         }
@@ -239,18 +281,19 @@ namespace Strategy.Presentation
             _particles.SetVector("_Field",new Vector4(bounds.min.x,bounds.min.z,1/bounds.size.x,1/bounds.size.z));
             _particles.SetFloat("_Masked",_visibility?1:0);
             _particles.SetFloat("_Clock",Time.timeSinceLevelLoad);
-            _particles.SetFloat("_Rain",wet);
-            _particles.SetFloat("_RainCount",_quality>0?RainCards:360);
-            // Світовий об'єм дощу прив'язаний до області, яку бачить камера.
-            float groundY=bounds.center.y;
-            float height=Mathf.Max(10,transform.position.y-groundY);
-            float distance=height/Mathf.Max(.2f,-transform.forward.y);
-            Vector3 focus=transform.position+transform.forward*distance;
-            float extent=Mathf.Clamp(distance*Mathf.Tan(_view.fieldOfView*Mathf.Deg2Rad*.5f)*Mathf.Max(1,_view.aspect)*1.35f,16,180);
-            _particles.SetVector("_RainOrigin",new Vector4(focus.x,groundY,focus.z,extent));
-            _particles.SetFloat("_RainHeight",Mathf.Max(19,height*1.32f));
-            _spray.enabled=Time.timeSinceLevelLoad<_till || wet>.0001f;
+            _spray.enabled=Time.timeSinceLevelLoad<_till;
             if(_spray.enabled)_spray.SetPropertyBlock(_particles);
+            if(_worldRain)
+            {
+                _worldRain.enabled=wet>.0001f;
+                if(_worldRain.enabled)
+                {
+                    _rainParticles.SetFloat("_Clock",Time.timeSinceLevelLoad);
+                    _rainParticles.SetFloat("_Rain",wet);
+                    _rainParticles.SetFloat("_RainDensity",_quality>0?1f:.62f);
+                    _worldRain.SetPropertyBlock(_rainParticles);
+                }
+            }
             for(int i=0;i<_lights.Length;i++)
             {
                 var spot=_lights[i];

@@ -16,6 +16,15 @@ MonoBehaviour:
   _displayName: 4v4 | Meridian Expanse
   _scenePath: Assets/Scenes/Battlefield_MeridianExpanse.unity
   _preview: {fileID: 21300000, guid: 4f41e122a1c146143a44b476881bf4a2, type: 3}
+  _previewStartPositions:
+  - {x: 0.0599999987, y: 0.131578952}
+  - {x: 0.939999998, y: 0.131578952}
+  - {x: 0.0599999987, y: 0.394736856}
+  - {x: 0.939999998, y: 0.394736856}
+  - {x: 0.0599999987, y: 0.605263174}
+  - {x: 0.939999998, y: 0.605263174}
+  - {x: 0.0599999987, y: 0.868421078}
+  - {x: 0.939999998, y: 0.868421078}
   _maxPlayers: 8
   _supportedModes: 08000000i
   _defaultStartingResources: 500

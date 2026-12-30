@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Strategy.Data;
+using Strategy.Maps;
 using Strategy.Units;
 using UnityEngine;
 
@@ -221,6 +222,7 @@ namespace Strategy.Buildings
             Quaternion rotation = RotationFromSteps(rotationSteps);
             Vector3 boxCenter = placementPosition + rotation * buildingData.CheckBoxOffset;
             GameObject ignoredOwner = ignoredPreviewRoot != null ? ignoredPreviewRoot.gameObject : null;
+            bool boxInsideMap = IsBuildingFootprintWithinMapBounds(buildingData, placementPosition, rotation);
             bool isValidPlacement = true;
 
             for (int i = 0; i < occupiedCells.Count; i++)
@@ -231,6 +233,8 @@ namespace Strategy.Buildings
                     : CellToWorld(cell, config);
 
                 bool isInvalid =
+                    !boxInsideMap ||
+                    !IsCellWithinMapBounds(cellCenter, config) ||
                     IsReservedByOther(cell, ignoredOwner) ||
                     !IsInsideFriendlyBuildArea(cellCenter, team) ||
                     IsCellBlocked(
@@ -249,6 +253,28 @@ namespace Strategy.Buildings
             }
 
             return isValidPlacement;
+        }
+
+        public static bool IsCellWithinMapBounds(Vector3 center, BuildingPlacementGridConfig config)
+        {
+            float halfSize = ResolveCellSize(config) * 0.5f;
+            return PlayableMapBounds.ContainsXZ(center, halfSize, halfSize);
+        }
+
+        public static bool IsBuildingFootprintWithinMapBounds(
+            BuildingData buildingData, Vector3 position, Quaternion rotation)
+        {
+            if (buildingData == null)
+                return false;
+
+            Vector3 center = position + rotation * buildingData.CheckBoxOffset;
+            Vector3 size = buildingData.CheckBoxSize;
+            Vector3 xAxis = rotation * Vector3.right * (Mathf.Abs(size.x) * 0.5f);
+            Vector3 yAxis = rotation * Vector3.up * (Mathf.Abs(size.y) * 0.5f);
+            Vector3 zAxis = rotation * Vector3.forward * (Mathf.Abs(size.z) * 0.5f);
+            return PlayableMapBounds.ContainsXZ(center,
+                Mathf.Abs(xAxis.x) + Mathf.Abs(yAxis.x) + Mathf.Abs(zAxis.x),
+                Mathf.Abs(xAxis.z) + Mathf.Abs(yAxis.z) + Mathf.Abs(zAxis.z));
         }
 
         public static bool IsCellBlocked(

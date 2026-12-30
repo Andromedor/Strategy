@@ -1,8 +1,11 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 
 namespace Strategy.Tests
 {
@@ -107,6 +110,77 @@ namespace Strategy.Tests
                 UnityEngine.Object.DestroyImmediate(buildingData);
                 UnityEngine.Object.DestroyImmediate(gridConfig);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator BuildAreaAndFootprintStayInsideMapBoundary()
+        {
+            Scene previous = SceneManager.GetActiveScene();
+            Scene map = SceneManager.CreateScene("BuildingBoundaryFixture");
+            SceneManager.SetActiveScene(map);
+            GameObject boundary = new("MapBoundary");
+            GameObject border = new("RedBorder");
+            border.transform.SetParent(boundary.transform);
+            LineRenderer line = border.AddComponent<LineRenderer>();
+            line.positionCount = 4;
+            line.SetPositions(new[]
+            {
+                new Vector3(-12f, 0f, -12f), new Vector3(11.5f, 0f, -12f),
+                new Vector3(11.5f, 0f, 12f), new Vector3(-12f, 0f, 12f)
+            });
+
+            ScriptableObject data = CreateBuildingData(Vector2Int.one, Vector3.one, Vector3.zero);
+            ScriptableObject config = CreateGridConfig(5f);
+            GameObject center = new("Construction Center");
+            center.SetActive(false);
+            center.transform.position = new Vector3(9f, 0f, 0f);
+            center.AddComponent(_teamComponentType);
+            Component constructionCenter = center.AddComponent(_constructionCenterType);
+            SetField(constructionCenter, "_buildRadius", 25f);
+            GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            visual.transform.SetParent(center.transform, false);
+            visual.transform.localRotation = Quaternion.Euler(0, 37f, 0);
+            SetField(constructionCenter, "_buildAreaVisual", visual);
+            center.SetActive(true);
+            AsyncOperation unload = null;
+
+            try
+            {
+                Assert.IsTrue(CanPlace(data, config, new Vector2Int(1, 0)));
+                Assert.IsFalse(CanPlace(data, config, new Vector2Int(2, 0)), "A cell center is inside but its footprint crosses the red border.");
+                Assert.IsFalse(CanPlace(data, config, new Vector2Int(3, 0)));
+                Assert.IsFalse(InvokeStatic<bool>("IsCellWithinMapBounds", new Vector3(10f, 0f, 0f), config));
+
+                SetField(data, "_checkBoxSize", new Vector3(4f, 4f, 9f));
+                SetField(data, "_checkBoxOffset", new Vector3(0f, 0f, 4f));
+                Assert.IsTrue(InvokeStatic<bool>("IsBuildingFootprintWithinMapBounds", data, new Vector3(5f, 0f, 0f), Quaternion.identity));
+                Assert.IsFalse(InvokeStatic<bool>("IsBuildingFootprintWithinMapBounds", data, new Vector3(5f, 0f, 0f), Quaternion.Euler(0f, 90f, 0f)));
+
+                InvokeInstanceVoid(constructionCenter, "ShowBuildArea");
+                Assert.IsTrue(visual.activeSelf);
+                Vector3[] clipped = visual.GetComponent<MeshFilter>().sharedMesh.vertices;
+                Assert.GreaterOrEqual(clipped.Length, 3);
+                foreach (Vector3 vertex in clipped)
+                {
+                    Vector3 point = visual.transform.TransformPoint(vertex);
+                    Assert.LessOrEqual(point.x, 11.501f);
+                    Assert.GreaterOrEqual(point.x, -12.001f);
+                    Assert.LessOrEqual(point.z, 12.001f);
+                    Assert.GreaterOrEqual(point.z, -12.001f);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(center);
+                UnityEngine.Object.DestroyImmediate(boundary);
+                UnityEngine.Object.DestroyImmediate(data);
+                UnityEngine.Object.DestroyImmediate(config);
+                SceneManager.SetActiveScene(previous);
+                unload = SceneManager.UnloadSceneAsync(map);
+            }
+
+            if (unload != null)
+                yield return unload;
         }
 
         [Test]

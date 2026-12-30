@@ -314,7 +314,9 @@ namespace Strategy.Buildings
                 return;
             }
 
-            if (!IsInsideAnyConstructionArea(_previewObject.transform.position))
+            if (!IsInsideAnyConstructionArea(_previewObject.transform.position) ||
+                !BuildingGridPlacementService.IsBuildingFootprintWithinMapBounds(
+                    _currentBuildingData, _previewObject.transform.position, _previewObject.transform.rotation))
             {
                 _isValidPlacement = false;
                 return;
@@ -518,7 +520,8 @@ namespace Strategy.Buildings
             for (int i = 0; i < _gridMarkers.Count; i++)
             {
                 GridMarkerState marker = _gridMarkers[i];
-                bool visible = i < _gridCellCenterBuffer.Count;
+                bool visible = i < _gridCellCenterBuffer.Count &&
+                    BuildingGridPlacementService.IsCellWithinMapBounds(_gridCellCenterBuffer[i], _gridConfig);
                 marker.GameObject.SetActive(visible);
 
                 if (!visible)
@@ -567,7 +570,8 @@ namespace Strategy.Buildings
 
                         Vector3 cellCenter = BuildingGridPlacementService.CellToWorld(cell, _gridConfig);
                         // Клітинка поза радіусом одного центру може бути в зоні сусіднього.
-                        if (center.IsInsideBuildArea(cellCenter) && _visitedBuildAreaCells.Add(cell))
+                        if (BuildingGridPlacementService.IsCellWithinMapBounds(cellCenter, _gridConfig) &&
+                            center.IsInsideBuildArea(cellCenter) && _visitedBuildAreaCells.Add(cell))
                             _buildAreaGridCellCenters.Add(cellCenter);
                     }
                 }

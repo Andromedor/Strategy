@@ -16,6 +16,9 @@ MonoBehaviour:
   _displayName: Test | Mechanics Range
   _scenePath: Assets/Scenes/Battlefield_MechanicsRange.unity
   _preview: {fileID: 21300000, guid: 307d121ab2da54e429ef9b07e5e5e0f9, type: 3}
+  _previewStartPositions:
+  - {x: 0.100000001, y: 0.5}
+  - {x: 0.899999976, y: 0.5}
   _maxPlayers: 2
   _supportedModes: 02000000i
   _defaultStartingResources: 5000

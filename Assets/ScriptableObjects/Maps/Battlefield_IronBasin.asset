@@ -16,6 +16,13 @@ MonoBehaviour:
   _displayName: 3v3 | Iron Basin
   _scenePath: Assets/Scenes/Battlefield_IronBasin.unity
   _preview: {fileID: 21300000, guid: e1d2a142561d30f47a9ffbd4d521a242, type: 3}
+  _previewStartPositions:
+  - {x: 0.075000003, y: 0.166666672}
+  - {x: 0.925000012, y: 0.166666672}
+  - {x: 0.075000003, y: 0.5}
+  - {x: 0.925000012, y: 0.5}
+  - {x: 0.075000003, y: 0.833333313}
+  - {x: 0.925000012, y: 0.833333313}
   _maxPlayers: 6
   _supportedModes: 06000000i
   _defaultStartingResources: 500

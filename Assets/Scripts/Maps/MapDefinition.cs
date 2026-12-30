@@ -11,6 +11,7 @@ namespace Strategy.Maps
         [SerializeField] private string _displayName;
         [SerializeField] private string _scenePath;
         [SerializeField] private Sprite _preview;
+        [SerializeField] private List<Vector2> _previewStartPositions = new();
         [SerializeField, Min(2)] private int _maxPlayers = 4;
         [SerializeField] private List<SkirmishTeamMode> _supportedModes = new()
         {
@@ -23,6 +24,8 @@ namespace Strategy.Maps
         public string DisplayName => string.IsNullOrWhiteSpace(_displayName) ? name : _displayName;
         public string ScenePath => _scenePath;
         public Sprite Preview => _preview;
+        // Координати стартів на мініатюрі (0..1), у порядку SlotIndex.
+        public IReadOnlyList<Vector2> PreviewStartPositions => _previewStartPositions;
         public int MaxPlayers => Mathf.Max(2, _maxPlayers);
         public IReadOnlyList<SkirmishTeamMode> SupportedModes => _supportedModes;
         public int DefaultStartingResources => Mathf.Max(0, _defaultStartingResources);

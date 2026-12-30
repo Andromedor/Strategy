@@ -113,6 +113,8 @@ namespace Strategy.Menu
         private readonly List<Resolution> _resolutions = new();
         private MatchLaunchMode _activeSetupMode = MatchLaunchMode.OfflineBots;
         private int _selectedMapIndex;
+        private int _localSpawnIndex;
+        private readonly List<Button> _spawnMarkerButtons = new();
         private string _selectedMapId;
         private bool _hasManualMapSelection;
         private MatchLaunchConfig _pendingOnlineHostConfig;
@@ -179,7 +181,7 @@ namespace Strategy.Menu
             if (_mapDropdown != null)
                 _mapDropdown.onValueChanged.AddListener(SelectMap);
             if (_localSpawnDropdown != null)
-                _localSpawnDropdown.onValueChanged.AddListener(_ => RefreshSlotSummary());
+                _localSpawnDropdown.onValueChanged.AddListener(SelectLocalSpawn);
             if (_difficultyDropdown != null)
                 _difficultyDropdown.onValueChanged.AddListener(_ => RefreshSlotRows());
             if (_resourcesDropdown != null)
@@ -384,6 +386,7 @@ namespace Strategy.Menu
 
         private void ResetSlotsForSelectedMap()
         {
+            _localSpawnIndex = 0;
             int active = ResolveActiveSlotCount(SelectedMap, SelectedTeamMode);
             for (int i = 0; i < _slotControllerDropdowns.Count; i++)
                 _slotControllerDropdowns[i]?.SetValueWithoutNotify(i == 0 ? 0 : i < active ? 1 : 2);
@@ -466,6 +469,7 @@ namespace Strategy.Menu
                     options.Add("Spawn " + (i + 1));
                 _localSpawnDropdown.AddOptions(options);
                 _localSpawnDropdown.interactable = options.Count > 0;
+                _localSpawnDropdown.SetValueWithoutNotify(_localSpawnIndex);
             }
 
             RefreshMapPreview();
@@ -493,6 +497,89 @@ namespace Strategy.Menu
             }
         }
 
+        private void SelectLocalSpawn(int index)
+        {
+            if (SelectedMap == null || index < 0 || index >= ResolveVisibleSlotCount(SelectedMap))
+                return;
+
+            _localSpawnIndex = index;
+            _localSpawnDropdown?.SetValueWithoutNotify(index);
+            RefreshSlotRows();
+        }
+
+        // Гравець залишається у першому рядку; при виборі іншої точки
+        // міняються лише фізичні стартові позиції, а не налаштування сторін.
+        private int ResolveSpawnIndex(int rowIndex)
+        {
+            if (rowIndex == 0) return _localSpawnIndex;
+            return rowIndex == _localSpawnIndex ? 0 : rowIndex;
+        }
+
+        private void RefreshSpawnMarkers()
+        {
+            MapDefinition map = SelectedMap;
+            if (_mapPreviewImage == null) return;
+            int count = map != null && map.Preview != null && map.PreviewStartPositions?.Count == map.MaxPlayers
+                ? Mathf.Min(map.MaxPlayers, 8) : 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                int slot = i;
+                if (i >= _spawnMarkerButtons.Count)
+                {
+                    // Динамічні мітки даних: повторно використовуються при зміні карти.
+                    GameObject marker = new($"StartPosition_{i + 1}", typeof(RectTransform), typeof(Image), typeof(Button));
+                    marker.transform.SetParent(_mapPreviewImage.transform, false);
+                    Button button = marker.GetComponent<Button>();
+                    button.targetGraphic = marker.GetComponent<Image>();
+                    button.onClick.AddListener(() => SelectLocalSpawn(slot));
+                    _spawnMarkerButtons.Add(button);
+
+                    if (_mapPreviewTitleText != null)
+                    {
+                        GameObject labelObject = new("Number", typeof(RectTransform), typeof(TextMeshProUGUI));
+                        labelObject.transform.SetParent(marker.transform, false);
+                        var label = labelObject.GetComponent<TextMeshProUGUI>();
+                        label.font = _mapPreviewTitleText.font;
+                        label.fontStyle = FontStyles.Bold;
+                        label.alignment = TextAlignmentOptions.Center;
+                        label.enableAutoSizing = true;
+                        label.fontSizeMin = 6f;
+                        label.fontSizeMax = 12f;
+                        label.raycastTarget = false;
+                        label.text = (i + 1).ToString();
+                        label.rectTransform.anchorMin = Vector2.zero;
+                        label.rectTransform.anchorMax = Vector2.one;
+                        label.rectTransform.offsetMin = label.rectTransform.offsetMax = Vector2.zero;
+                    }
+                }
+
+                Button markerButton = _spawnMarkerButtons[i];
+                RectTransform rt = (RectTransform)markerButton.transform;
+                Vector2 position = map.PreviewStartPositions[i];
+                Vector2 extent = new(.034f, .115f);
+                rt.anchorMin = position - extent;
+                rt.anchorMax = position + extent;
+                rt.offsetMin = rt.offsetMax = Vector2.zero;
+                markerButton.gameObject.SetActive(true);
+
+                int row = ResolveSpawnIndex(i); // перестановка між 0 та вибраною точкою є симетричною
+                Color markerColor = row == 0 ? new Color(.12f, .8f, .98f) :
+                    IsSlotOpen(row) ? new Color(.35f, .40f, .44f) :
+                    ResolveAllianceId(row, SelectedTeamMode) == ResolveAllianceId(0, SelectedTeamMode)
+                        ? new Color(.22f, .55f, .38f) : new Color(.68f, .24f, .19f);
+                markerButton.targetGraphic.color = markerColor;
+                TMP_Text number = markerButton.GetComponentInChildren<TMP_Text>(true);
+                if (number != null) number.color = row == 0 ? new Color(.035f, .09f, .12f) : Color.white;
+            }
+
+            for (int i = count; i < _spawnMarkerButtons.Count; i++)
+                _spawnMarkerButtons[i].gameObject.SetActive(false);
+
+            if (_mapPreviewDetailsText != null && count > 0)
+                _mapPreviewDetailsText.text = $"Твій старт: №{_localSpawnIndex + 1} · натисни точку\nГравців: {map.MaxPlayers} · {FormatSupportedModes(map)}";
+        }
+
         private void RefreshSlotRows()
         {
             MapDefinition map = SelectedMap;
@@ -507,7 +594,7 @@ namespace Strategy.Menu
                 SetActive(i < _slotControllerDropdowns.Count ? _slotControllerDropdowns[i]?.gameObject : null, visible);
 
                 if (i < _slotSpawnLabels.Count && _slotSpawnLabels[i] != null)
-                    _slotSpawnLabels[i].text = "Spawn " + (i + 1);
+                    _slotSpawnLabels[i].text = "Точка " + (ResolveSpawnIndex(i) + 1);
 
                 TMP_Dropdown controller = i < _slotControllerDropdowns.Count ? _slotControllerDropdowns[i] : null;
                 TMP_Dropdown team = i < _slotTeamDropdowns.Count ? _slotTeamDropdowns[i] : null;
@@ -544,6 +631,7 @@ namespace Strategy.Menu
 
         private void RefreshSlotSummary()
         {
+            RefreshSpawnMarkers();
             if (_slotSummaryText == null)
                 return;
 
@@ -739,7 +827,7 @@ namespace Strategy.Menu
                     ResolveAllianceId(i, SelectedTeamMode),
                     controller,
                     i,
-                    i,
+                    ResolveSpawnIndex(i),
                     playerName,
                     difficulty,
                     resources));
