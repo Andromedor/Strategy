@@ -5,6 +5,7 @@ using Strategy.Buildings;
 
 namespace Strategy.Presentation
 {
+    [DefaultExecutionOrder(-50)]
     public sealed class RifleGait : MonoBehaviour
     {
         [SerializeField] private Transform _torso;
@@ -80,8 +81,26 @@ namespace Strategy.Presentation
             _combat.AttackStarted += OnAttack;
         }
 
+        private float _low, _duck;
+        private Quaternion _aimYaw, _aimPitch;
+        private bool _posed;
+
+        // Перед наведенням знімаємо лише нахил попередньої пози. Напрям пострілу
+        // належить UnitCombat, а руки прив'язуються до оновлених хватів зброї.
+        private void Update() => RestoreAim();
+
+        private void RestoreAim()
+        {
+            if (!_posed) return;
+            _torso.localRotation = _aimYaw;
+            _gear.Pivot.localRotation = _aimPitch;
+            _posed = false;
+        }
+
         private void OnDisable()
         {
+            RestoreAim();
+            _low = _duck = 0;
             _gear.Hit -= OnHit;
             _gear.Changed -= ResetAttack;
             _gear.PickedUp -= OnPickup;
@@ -156,6 +175,8 @@ namespace Strategy.Presentation
             _pressurePose = Mathf.MoveTowards(_pressurePose, Mathf.InverseLerp(.25f, 1f, _gear.Suppression), dt * 3.2f);
             _pickupTime = Mathf.MoveTowards(_pickupTime, 1f, dt / .55f);
             _switchPose = Mathf.MoveTowards(_switchPose, _gear.Switching ? 1f : 0f, dt * 9f);
+            _low = Mathf.MoveTowards(_low, _gear.Low ? 1f : 0f, dt * (_gear.Low ? 3.4f : 2.3f));
+            _duck = Mathf.MoveTowards(_duck, _gear.Posture == InfantryPosture.Crouching ? 1f : 0f, dt * 4f);
             UpdateLook(dt);
             float desiredCover = _gear.Cover switch { CoverGrade.Light => .11f, CoverGrade.Heavy => .23f, CoverGrade.Interior => .055f, _ => 0f };
             _coverPose = Mathf.MoveTowards(_coverPose, desiredCover, dt * .65f);
@@ -231,6 +252,19 @@ namespace Strategy.Presentation
                 _groundOffset + bob - .035f - .025f * Mathf.Abs(shift) - crouch * .36f -
                 .043f * limp - guard*.057f - lunge*.036f - _coverPose - pressure*.16f - pickup*.13f,
                 -.07f * hurt + lunge*.109f + _run*.045f + pickup*.035f);
+            float prone = Mathf.SmoothStep(0, 1, _low);
+            offset.y -= .12f * _duck;
+            var facing = _torso.localRotation;
+            var proneOffset = facing * new Vector3(sway * .04f, _groundOffset - .73f + .015f * Mathf.Abs(sway), -.25f);
+            offset = Vector3.Lerp(offset, proneOffset, prone);
+            if (prone > 0)
+            {
+                _aimYaw = facing;
+                _aimPitch = _gear.Pivot.localRotation;
+                _posed = true;
+                _torso.localRotation = facing * Quaternion.Euler(68f * prone, 0, 0);
+                _gear.Pivot.localRotation = Quaternion.Euler(-68f * prone, 0, 0) * _aimPitch;
+            }
             _torso.localPosition = _rest + offset + Vector3.up * (.009f * breath * (1f + _run));
             if (!complete) return;
             _fabric?.Update(_poseDelta,_speed,_travel,_turn.Lean,_stride,_pressurePose);
@@ -239,6 +273,8 @@ namespace Strategy.Presentation
             _head.localRotation = Quaternion.Euler(12 * limp + 21 * crouch - hurt * 19 + 2 * breath + _coverPose * 23f +
                 pressure * 20f + pickup * 18f + _headPitch,
                 sway * 4 + _lookYaw + (1f - _ready) * lean * 13f, hurt * 9 + _ready * 4 - lean * 5);
+            _head.localRotation = Quaternion.Slerp(_head.localRotation, Quaternion.Euler(-61 + breath, _lookYaw, 4), prone);
+            _coat.localRotation = Quaternion.Slerp(_coat.localRotation, facing * Quaternion.Euler(77, 0, sway * 6), prone);
             if (_ties != null) _ties.localRotation = Quaternion.Euler(15*_stride+hurt*19, 7*sway, 6*sway+breath*3);
             float reloadRemaining = weapon != null ? weapon.ReloadRemaining : 0f;
             float reload = reloadRemaining > 0f
@@ -262,6 +298,15 @@ namespace Strategy.Presentation
                 sole += _travel * (swing * strideReach);
                 _contacts[i].Adjust(transform, ref sole, phase, stride, _detail, _groundOffset, _groundMask, _poseDelta);
                 float toe = lift * (12 - 32 * swing);
+                if (prone > 0)
+                {
+                    float push = .5f + .5f * side * sway;
+                    var crawlHip = facing * new Vector3(side * .105f, _groundOffset + .20f, -.24f);
+                    _hips[i].localPosition = Vector3.Lerp(_hips[i].localPosition, crawlHip, prone);
+                    sole = Vector3.Lerp(sole, facing * new Vector3(side * (.21f + push * stride * .15f),
+                        _groundOffset + .115f, -1.03f + push * stride * .36f), prone);
+                    planted = Quaternion.Slerp(planted, facing * Quaternion.Euler(82f, 0, -side * 70f), prone);
+                }
                 SolveLeg(_hips[i],_knees[i],_feet[i],transform.TransformPoint(sole),transform.rotation*planted,
                     side*(9+7*guard),toe + turnLift*14 + (i==1?38:0)*crouch);
                 if (i == 0 && _combat && _combat.Squad != null && _combat.Squad.Zone && _combat.Squad.Zone.Raising == _combat)
@@ -346,6 +391,9 @@ namespace Strategy.Presentation
             pitch += transition * 24f + _pressurePose * 5f;
             pos.y -= transition * .10f;
             pos.z -= transition * .06f;
+            pitch = Mathf.Lerp(pitch, pitch * .18f, _low);
+            yaw *= 1f - _low;
+            pos.y += _low * .055f;
             weapon.transform.SetLocalPositionAndRotation(pos, Quaternion.Euler(pitch,yaw,transition * 6f));
             // Спершу повертаємо до доступної зони обидва хвати, потім розраховуємо лікті.
             ClampReach(weapon.transform,weapon.LeftGrip,_sleeves[0]);

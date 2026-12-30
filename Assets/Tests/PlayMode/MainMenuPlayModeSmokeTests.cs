@@ -372,6 +372,186 @@ namespace Strategy.Tests
         }
 #endif
 
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator FrontierVehiclesBypassNarrowPassageWhileInfantryCanCrawlThrough()
+        {
+            yield return LaunchWithOccupiedSlots("frontier_junction", new[]{0,1,2,3});
+            NavMeshAgent Place(string id, Vector3 position)
+            {
+                var data = UnityEditor.AssetDatabase.LoadMainAssetAtPath($"Assets/Balance/{id}.asset");
+                var prefab = (GameObject)data.GetType().GetProperty("Prefab").GetValue(data);
+                Assert.IsTrue(NavMesh.SamplePosition(position, out var hit, 2f, NavMesh.AllAreas));
+                var unit = UnityEngine.Object.Instantiate(prefab, hit.position, Quaternion.identity);
+                return unit.GetComponent<NavMeshAgent>();
+            }
+
+            // Між вежею та залом є прохід завширшки 3,2 м. У матчі два танки
+            // тут понад пів хвилини намагалися обійти один одного.
+            var throat = new Vector3(64.5f,0,-20.6f);
+            var first = Place("MeadleTank",new Vector3(60,0,-16));
+            var second = Place("MeadleTank",new Vector3(67,0,-10));
+            var foot = Place("Iris",new Vector3(64.5f,0,-18));
+            Assert.IsFalse(NavMesh.SamplePosition(throat,out _,.25f,first.areaMask));
+            Assert.IsTrue(NavMesh.SamplePosition(throat,out var through,.25f,foot.areaMask));
+            var gear = foot.GetComponent(RequireType("Strategy.Units.InfantryLoadout, Assembly-CSharp"));
+            gear.GetType().GetMethod("RestorePressure",BindingFlags.NonPublic | BindingFlags.Instance)
+                .Invoke(gear,new object[]{1f,1.5f});
+            // Наказ має дійти до UnitCombat, щоб автоматична атака не скасувала рух.
+            var command = RequireType("Strategy.Core.PlayerCommand, Assembly-CSharp").GetMethod("MoveUnits");
+            var execute = RequireType("Strategy.Core.PlayerCommandExecutor, Assembly-CSharp").GetMethod("Execute");
+            var local = RequireType("Strategy.Core.LocalPlayerContext, Assembly-CSharp").GetProperty("LocalTeam").GetValue(null);
+            void Move(NavMeshAgent agent, Vector3 destination)
+            {
+                var move = command.Invoke(null,new object[]{local,0,new[]{agent.gameObject},destination});
+                Assert.IsTrue((bool)execute.Invoke(null,new[]{move}));
+            }
+            Move(foot,through.position);
+            var goal = new Vector3(62.48f,0,-25.63f);
+            var otherGoal = new Vector3(68.8f,0,-26.1f);
+            Move(first,goal);
+            Move(second,otherGoal);
+            float start = Time.time, scale = Time.timeScale;
+            bool crawling = false, crossed = false;
+            try
+            {
+                Time.timeScale = 3;
+                float arrival = -1f, otherArrival = -1f;
+                var posture = gear.GetType().GetProperty("Posture");
+                while (Time.time-start < 20f)
+                {
+                    yield return null;
+                    crawling |= posture.GetValue(gear).ToString()=="Crawling";
+                    crossed |= Vector3.Distance(foot.transform.position,through.position)<.65f;
+                    // Після прибуття перша машина може звільнити дорогу другій.
+                    // Обидві мають самостійно дістатись цілі за відведений час.
+                    if (arrival < 0 && Vector3.Distance(first.transform.position,goal) < 2.4f)
+                        arrival = Time.time-start;
+                    if (otherArrival < 0 && Vector3.Distance(second.transform.position,otherGoal) < 2.4f)
+                        otherArrival = Time.time-start;
+                    if (crossed && arrival >= 0 && otherArrival >= 0) break;
+                }
+                Assert.IsTrue(crawling && crossed, $"Crawling={crawling} crossed={crossed}");
+                Assert.GreaterOrEqual(arrival,0f,$"First tank stopped at {first.transform.position}");
+                Assert.GreaterOrEqual(otherArrival,0f,$"Second tank stopped at {second.transform.position}");
+                Debug.Log($"[Passage] Arrival times {arrival:F1}s and {otherArrival:F1}s. Infantry crawled through.");
+            }
+            finally { Time.timeScale = scale; }
+            yield return LoadMainMenu();
+        }
+#endif
+
+        [UnityTest]
+        public IEnumerator FieldRainAndCraterRemainReadable()
+        {
+            yield return LaunchWithOccupiedSlots("mechanics_range", new[]{0,1});
+            if (!SystemInfo.supportsComputeShaders) Assert.Ignore("GPU effect requires a graphics device.");
+            var camera=UnityEngine.Camera.main;
+            Assert.NotNull(camera);
+            Type fieldType=RequireType("Strategy.Presentation.FieldEffects, Assembly-CSharp");
+            Component field=camera.GetComponent(fieldType);
+            Assert.NotNull(field);
+            Type rainType=RequireType("Strategy.Weather.Rain, Assembly-CSharp");
+            Component rain=(Component)UnityEngine.Object.FindAnyObjectByType(rainType);
+            Assert.NotNull(rain);
+            Type units=RequireType("Strategy.Units.UnitCombat, Assembly-CSharp");
+            Component infantry=null;
+            foreach(Component unit in (IList)units.GetField("All").GetValue(null))
+            {
+                if(unit && units.GetProperty("Team").GetValue(unit).ToString()=="Player") { infantry=unit; break; }
+            }
+            Assert.NotNull(infantry);
+            Vector3 center=infantry.transform.position;
+            Assert.IsTrue(Physics.Raycast(center+Vector3.up*6+Vector3.right*2,Vector3.down,out var hit,12,LayerMask.GetMask("Ground")));
+            var controller=camera.GetComponent(RequireType("Strategy.Camera.CameraController, Assembly-CSharp")) as Behaviour;
+            bool wasEnabled=controller && controller.enabled;
+            if(controller)controller.enabled=false;
+            var previous=camera.transform.position;
+            var rotation=camera.transform.rotation;
+            try
+            {
+                camera.transform.rotation=Quaternion.Euler(48,0,0);
+                camera.transform.position=hit.point-camera.transform.forward*16;
+                rainType.GetMethod("Apply").Invoke(rain,new object[]{1f});
+                Assert.LessOrEqual(RenderSettings.fogDensity,.007f);
+                Type fogType=RequireType("Strategy.Maps.FogOfWar, Assembly-CSharp");
+                Component fog=(Component)fogType.GetProperty("Active").GetValue(null);
+                Assert.NotNull(fog);
+                fogType.GetMethod("Refresh").Invoke(fog,null);
+                object local=RequireType("Strategy.Core.LocalPlayerContext, Assembly-CSharp").GetProperty("LocalTeam").GetValue(null);
+                Assert.IsTrue((bool)fogType.GetMethod("CanSee").Invoke(null,new[]{local,(object)hit.point}),"The test's impact point must be in local vision.");
+                Assert.NotNull(fieldType.GetField("_buffer",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(field),"GPU effects are initialized.");
+                var terrainType=RequireType("Strategy.Maps.BattlefieldTerrain, Assembly-CSharp");
+                var terrain=(Component)terrainType.GetProperty("Active").GetValue(null);
+                Assert.NotNull(terrain);
+                var strike=terrainType.GetMethod("CanStrike");
+                bool made=false;
+                Vector3 site=default;
+                for (int radius=3; radius<=17 && !made; radius+=2)
+                for (int angle=0; angle<360 && !made; angle+=30)
+                {
+                    Vector3 candidate=center+Quaternion.Euler(0,angle,0)*Vector3.right*radius;
+                    if(!Physics.Raycast(candidate+Vector3.up*6,Vector3.down,out var soil,12,LayerMask.GetMask("Ground")) ||
+                        soil.collider.gameObject!=terrain.gameObject) continue;
+                    site=soil.point;
+                    made=(bool)strike.Invoke(terrain,new object[]{site,true});
+                }
+                Assert.IsTrue(made,"No deformable soil near the squad");
+                camera.transform.position=site-camera.transform.forward*13;
+                var projectile=RequireType("Strategy.Units.ArtilleryProjectile, Assembly-CSharp");
+                var origin=site+Vector3.up*4;
+                var shell=projectile.GetMethod("Create").Invoke(null,new object[]{origin});
+                projectile.GetMethod("Initialize").Invoke(shell,new object[]{
+                    origin,site,1f,.12f,null,null,null,false,0f,.25f,1f,1f,1f,1f});
+                yield return new WaitForSeconds(.65f);
+                var ground=terrain.GetComponent<MeshCollider>();
+                Assert.IsTrue(ground.Raycast(new Ray(site+Vector3.up*3,Vector3.down),out var bowl,6));
+                Assert.Less(bowl.point.y,site.y-.29f);
+                Assert.AreSame(ground.sharedMesh,terrain.GetComponent<MeshFilter>().sharedMesh);
+                var sites=new System.Collections.Generic.List<Vector4>();
+                terrainType.GetMethod("Capture").Invoke(terrain,new object[]{sites});
+                Assert.IsNotEmpty(sites);
+                terrainType.GetMethod("Restore").Invoke(terrain,new object[]{null});
+                terrainType.GetMethod("Restore").Invoke(terrain,new object[]{sites});
+                yield return new WaitForSeconds(1.5f);
+                Assert.IsTrue(ground.Raycast(new Ray(site+Vector3.up*3,Vector3.down),out var restored,6));
+                Assert.AreEqual(bowl.point.y,restored.point.y,.02f);
+                Assert.IsTrue(NavMesh.SamplePosition(restored.point,out var nav,.4f,NavMesh.AllAreas));
+                var cover=RequireType("Strategy.Buildings.BattlefieldCover, Assembly-CSharp");
+                Assert.AreEqual("Light",cover.GetMethod("At",BindingFlags.Static|BindingFlags.NonPublic)
+                    .Invoke(null,new object[]{restored.point,null}).ToString());
+                var directory=Path.Combine(Application.dataPath,"..","Logs");
+                var originalTarget=camera.targetTexture;
+                var originalActive=RenderTexture.active;
+                var frame=RenderTexture.GetTemporary(1280,720,24,RenderTextureFormat.ARGB32);
+                var picture=new Texture2D(1280,720,TextureFormat.RGB24,false);
+                try
+                {
+                    camera.targetTexture=frame;
+                    camera.Render();
+                    RenderTexture.active=frame;
+                    picture.ReadPixels(new Rect(0,0,1280,720),0,0);
+                    picture.Apply();
+                    File.WriteAllBytes(Path.Combine(directory,"WeatherAndCrater.png"),picture.EncodeToPNG());
+                }
+                finally
+                {
+                    camera.targetTexture=originalTarget;
+                    RenderTexture.active=originalActive;
+                    RenderTexture.ReleaseTemporary(frame);
+                    UnityEngine.Object.Destroy(picture);
+                }
+                yield return null;
+                yield return null;
+            }
+            finally
+            {
+                camera.transform.SetPositionAndRotation(previous,rotation);
+                if(controller)controller.enabled=wasEnabled;
+                rainType.GetMethod("Apply").Invoke(rain,new object[]{0f});
+            }
+        }
+
         [UnityTest]
         public IEnumerator TeamMapsAndMechanicsRangeLaunch()
         {
@@ -394,9 +574,15 @@ namespace Strategy.Tests
             var path=new NavMeshPath();
             Assert.IsTrue(NavMesh.CalculatePath(outer.position,inner.position,NavMesh.AllAreas,path));
             Assert.AreEqual(NavMeshPathStatus.PathComplete,path.status);
+            int area = NavMesh.GetAreaFromName("InfantryInterior");
+            Assert.Greater(area, 0);
+            int vehicles = NavMesh.AllAreas & ~(1 << area);
+            Assert.IsFalse(NavMesh.SamplePosition(inner.position,out _,.15f,vehicles));
             type.GetMethod("TakeDamage").Invoke(building,new object[]{1000f});
             Assert.IsTrue((bool)type.GetProperty("IsDestroyed").GetValue(building));
             Assert.IsTrue(building.transform.Find("DestroyedVisual").gameObject.activeSelf);
+            yield return new WaitForSeconds(2.5f);
+            Assert.IsTrue(NavMesh.SamplePosition(inner.position,out _,.35f,vehicles));
         }
 
         [UnityTest]

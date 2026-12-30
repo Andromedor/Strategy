@@ -81,16 +81,7 @@ namespace Strategy.Tests
             var barrel = (Transform)Field(gun, "_barrel");
             Assert.IsNull(friendly.GetComponent(gun.GetType()));
             Assert.IsNull(scout.GetComponent(gun.GetType()));
-            var poolRoot = new GameObject("Test pool");
-            poolRoot.transform.SetParent(_scene.transform);
-            poolRoot.SetActive(false);
-            var pool = poolRoot.AddComponent(Script("Units.BulletPool"));
-            var config = new SerializedObject(pool);
-            config.FindProperty("_poolSize").intValue = 1;
-            config.FindProperty("bulletPrefab").objectReferenceValue =
-                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bullet.prefab");
-            config.ApplyModifiedPropertiesWithoutUndo();
-            poolRoot.SetActive(true);
+            var pool = CreateTestPool();
             var ammo = (GameObject)Call(pool, "GetBullet");
             Call(pool, "ReturnBullet", ammo);
             try
@@ -827,6 +818,11 @@ namespace Strategy.Tests
             var gear=Gear(unit);
             gear.GetType().GetMethod("RefreshCover",flags).Invoke(gear,null);
             Assert.AreEqual("Heavy",Read(gear,"Cover").ToString());
+            var presenter = unit.GetComponent(Script("Units.UnitHealthBarPresenter"));
+            var shield = (SpriteRenderer)Field(presenter, "_coverIndicator");
+            Assert.NotNull(shield, "Missing prefab cover badge");
+            yield return null;
+            Assert.IsTrue(shield.enabled, "Covered friendly soldier should have a shield");
             var combat=Combat(unit);
             var hit=combat.GetType().GetMethod("TakeCoverShot",flags);
             Assert.IsFalse((bool)hit.Invoke(combat,new object[]{10f,.10f}));
@@ -838,6 +834,74 @@ namespace Strategy.Tests
             yield return new WaitForSeconds(.45f);
             var gait=unit.GetComponent(Script("Presentation.RifleGait"));
             Assert.Greater((float)gait.GetType().GetField("_coverPose",flags).GetValue(gait),.1f);
+            Team(unit, 1);
+            yield return null;
+            Assert.IsFalse(shield.enabled, "Enemy cover state must not be exposed");
+            Team(unit, 0);
+            decoration.SetActive(false);
+            gear.GetType().GetField("_nextCoverCheck", flags).SetValue(gear, 0f);
+            gear.GetType().GetMethod("RefreshCover", flags).Invoke(gear, null);
+            yield return null;
+            Assert.IsFalse(shield.enabled, "Badge should hide after leaving cover");
+        }
+
+        private Component CreateTestPool()
+        {
+            var poolRoot = new GameObject("Test pool");
+            poolRoot.transform.SetParent(_scene.transform);
+            poolRoot.SetActive(false);
+            var pool = poolRoot.AddComponent(Script("Units.BulletPool"));
+            var config = new SerializedObject(pool);
+            config.FindProperty("_poolSize").intValue = 1;
+            config.FindProperty("bulletPrefab").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bullet.prefab");
+            config.ApplyModifiedPropertiesWithoutUndo();
+            poolRoot.SetActive(true);
+            return pool;
+        }
+
+        [UnityTest]
+        public IEnumerator ProneRiflemanFiresAndAllModelsLowerTheirMuzzle()
+        {
+            var profiles = new[] { "Iris", "Orion", "Lyra", "Vega", "Atlas", "Bastion" };
+            var soldiers = profiles.Select(Spawn).ToArray();
+            var target = Spawn("LightTank");
+            Team(target, 1);
+            target.transform.position = Vector3.forward * 10;
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic;
+            for (int i=0; i<soldiers.Length; i++)
+            {
+                var soldier = soldiers[i];
+                Team(soldier, 0);
+                soldier.transform.position = Vector3.right * i * 3;
+                var gear = Gear(soldier);
+                gear.GetType().GetMethod("RestorePressure",flags).Invoke(gear,new object[]{1f,1.5f});
+            }
+            var pool = CreateTestPool();
+            var bullet = (GameObject)Call(pool, "GetBullet");
+            Call(pool, "ReturnBullet", bullet);
+            try
+            {
+                var shooter = Combat(soldiers[0]);
+                Call(shooter, "SetManualAttackTarget", target.transform);
+                yield return new WaitForSeconds(.55f);
+                foreach (var soldier in soldiers)
+                {
+                    var gear = Gear(soldier);
+                    Assert.AreEqual("Prone", Read(gear, "Posture").ToString(), soldier.name);
+                    var muzzle = (Transform)Field(gear, "_muzzle");
+                    Assert.That(muzzle.position.y, Is.InRange(.03f, .98f), soldier.name);
+                }
+                var rifle = (Component)Read(Gear(soldiers[0]), "Held");
+                var rounds = (int)Read(rifle, "RoundsRemaining");
+                var shot = (IEnumerator)shooter.GetType().GetMethod("FireAtTarget",flags)
+                    .Invoke(shooter, new object[]{target.transform});
+                shot.MoveNext();
+                Assert.AreEqual(rounds-1, Read(rifle,"RoundsRemaining"));
+                Assert.AreEqual("Prone", Read(Gear(soldiers[0]),"Posture").ToString());
+            }
+            finally { if (bullet) Object.DestroyImmediate(bullet); }
         }
 
         [UnityTest]
@@ -850,6 +914,7 @@ namespace Strategy.Tests
             var hit = combat.GetType().GetMethod("TakeCoverShot", flags);
             for (int i = 0; i < 6; i++) hit.Invoke(combat, new object[]{.01f,.95f});
             Assert.IsTrue((bool)Read(gear,"Suppressed"));
+            Assert.AreEqual("Prone",Read(gear,"Posture").ToString());
             float pressure = (float)Read(gear,"Suppression");
             Assert.Greater(pressure,.55f);
             Assert.Greater((float)Read(gear,"PressureMissChance"),.1f);
@@ -861,6 +926,7 @@ namespace Strategy.Tests
             Assert.Less((float)Read(gear,"Suppression"),.05f);
             // Ізольований тест не створює GameTickRunner; викликаємо той самий крок симуляції.
             gear.GetType().GetMethod("CheckPickup",flags).Invoke(gear,null);
+            Assert.AreEqual("Standing",Read(gear,"Posture").ToString());
             Assert.AreEqual(1f,(float)Read(motor,"Mobility"),.05f);
         }
 

@@ -62,6 +62,11 @@ namespace Strategy.Units
             if (_agent == null)
                 _agent = GetComponent<NavMeshAgent>();
 
+            if (TryGetComponent<UnitCombat>(out var combat) && combat.UnitData && !combat.UnitData.IsInfantry)
+            {
+                int interior = NavMesh.GetAreaFromName(Maps.BattlefieldTerrain.InteriorArea);
+                if (interior >= 0) _agent.areaMask &= ~(1 << interior);
+            }
             _trafficCoordinator = UnitTrafficCoordinator.Ensure(gameObject);
             Suspension = GetComponent<VehicleSuspension>();
             ApplyAgentTuning();

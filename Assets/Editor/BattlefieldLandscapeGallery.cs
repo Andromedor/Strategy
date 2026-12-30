@@ -30,14 +30,18 @@ public static partial class BattlefieldMapsBuilder
                 var houses=root.GetComponentsInChildren<BattlefieldInterior>();
                 var target=houses.OrderBy(b=>b.name.StartsWith(new[]{"Clinic","Substation","TransitHall","Warehouse"}[i])?0:1)
                     .ThenBy(b=>b.transform.position.sqrMagnitude).Select(b=>b.transform.position).FirstOrDefault();
+                if(HasRiver(s))target=new Vector3(RiverCenter(12),0,12);
                 var y=(3-i)*(h+edge);
                 cam.orthographic=true;
                 cam.orthographicSize=Mathf.Max(s.Depth,s.Width*h/w)*.54f;
                 cam.transform.SetPositionAndRotation(Vector3.up*260,Quaternion.Euler(90,0,0));
+                bool fog=RenderSettings.fog;
+                RenderSettings.fog=false;
                 Draw(w,0);
+                RenderSettings.fog=fog;
                 cam.orthographic=false;
                 cam.transform.rotation=Quaternion.Euler(40,target.x>0?-32:32,0);
-                cam.transform.position=target-cam.transform.forward*26;
+                cam.transform.position=target-cam.transform.forward*(HasRiver(s)?33:26);
                 Draw(detail,w+edge);
                 void Draw(int width,int x)
                 {

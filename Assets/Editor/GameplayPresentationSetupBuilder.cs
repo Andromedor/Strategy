@@ -214,6 +214,8 @@ public static class GameplayPresentationSetupBuilder
         camera.depth = -20f;
         camera.allowHDR = false;
         camera.allowMSAA = false;
+        int uiLayer = LayerMask.NameToLayer("UI");
+        if (uiLayer >= 0) camera.cullingMask &= ~(1 << uiLayer);
         return camera;
     }
 

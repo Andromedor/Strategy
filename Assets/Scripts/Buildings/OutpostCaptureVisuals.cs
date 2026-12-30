@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Strategy.Units;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -22,6 +23,8 @@ namespace Strategy.Buildings
         [SerializeField] private Outpost _outpost;
         [SerializeField] private Renderer _flag;
         private MaterialPropertyBlock _flagColor;
+        private static Mesh _captureBannerMesh;
+        private bool _hasFactionBanner;
         [SerializeField] private Renderer _captureZoneRenderer;
 
         [Header("Progress Circle")]
@@ -53,6 +56,7 @@ namespace Strategy.Buildings
         {
             _flagColor = new MaterialPropertyBlock();
             ResolveReferences();
+            ConfigureFactionBanner();
             CreateCircle();
             HideCircle();
             RestoreCaptureZoneColor();
@@ -71,15 +75,23 @@ namespace Strategy.Buildings
 
             if (_flag)
             {
-                float rise = _outpost.IsBeingCaptured ? _outpost.CaptureProgress : _outpost.Owner.HasValue ? 1 : 0;
+                bool capturing = _outpost.IsBeingCaptured;
+                TeamType? team = capturing ? _outpost.CapturingTeam : _outpost.Owner;
+                float rise = capturing ? _outpost.CaptureProgress : team.HasValue ? 1f : 0f;
                 var p = _flag.transform.localPosition;
-                p.y = 1.4f + 3.6f * rise;
+                // Зберігаємо вихідні координати полотна для емблеми його шейдера.
+                p.y = _hasFactionBanner ? 1.25f + 3.35f * rise - 3.44f * _flag.transform.localScale.y
+                    : 1.4f + 3.6f * rise;
                 _flag.transform.localPosition = p;
-                Color color = _outpost.CapturingTeam.HasValue
-                    ? _outpost.GetColorForTeam(_outpost.CapturingTeam.Value) : _outpost.CurrentZoneColor;
-                color.a = 1;
-                _flagColor.SetColor(BaseColorProperty, color);
-                _flag.SetPropertyBlock(_flagColor);
+                _flag.enabled = team.HasValue;
+                if (team.HasValue)
+                {
+                    Color color = _outpost.GetColorForTeam(team.Value);
+                    color.a = 1;
+                    _flag.GetPropertyBlock(_flagColor);
+                    _flagColor.SetColor(_hasFactionBanner ? "_Livery" : BaseColorProperty, color);
+                    _flag.SetPropertyBlock(_flagColor);
+                }
             }
 
             if (!_outpost.IsBeingCaptured || _outpost.CapturingTeam == null)
@@ -96,6 +108,56 @@ namespace Strategy.Buildings
             BlinkCaptureZone(capturingTeam);
         }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetFlagMesh()
+        {
+            if (_captureBannerMesh) Destroy(_captureBannerMesh);
+            _captureBannerMesh = null;
+        }
+
+        private void ConfigureFactionBanner()
+        {
+            // Старий Standard містить стовп і саме оригінальне анімоване полотно.
+            // Відокремлюємо лише його трикутники один раз для всіх форпостів.
+            var standard = transform.Find("Frame/Standard");
+            if (!_flag || !standard || !standard.TryGetComponent(out MeshFilter source) ||
+                !standard.TryGetComponent(out MeshRenderer roof) ||
+                !_flag.TryGetComponent(out MeshFilter target) || !source.sharedMesh)
+                return;
+
+            if (!_captureBannerMesh)
+            {
+                var original = source.sharedMesh;
+                var colors = original.colors32;
+                if (colors.Length != original.vertexCount) return;
+                var indices = original.triangles;
+                var cloth = new List<int>(indices.Length);
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    int a = indices[i], b = indices[i+1], c = indices[i+2];
+                    // Колірний канал alpha < 0.15 позначає тканину Team;
+                    // решта матеріалів Standard належить тільки стовпу.
+                    if (colors[a].a < 38 && colors[b].a < 38 && colors[c].a < 38)
+                    {
+                        cloth.Add(a); cloth.Add(b); cloth.Add(c);
+                    }
+                }
+                if (cloth.Count == 0) return;
+                _captureBannerMesh = Instantiate(original);
+                _captureBannerMesh.name = "Faction Capture Banner";
+                _captureBannerMesh.hideFlags = HideFlags.HideAndDontSave;
+                _captureBannerMesh.SetTriangles(cloth, 0);
+            }
+
+            target.sharedMesh = _captureBannerMesh;
+            _flag.sharedMaterial = roof.sharedMaterial;
+            _flag.transform.localScale = Vector3.one * .65f;
+            _flag.transform.localRotation = Quaternion.identity;
+            _flag.transform.localPosition = new Vector3(6f, 1.25f - 3.44f * .65f, -12f);
+            roof.enabled = false;
+            _hasFactionBanner = true;
+            _flag.enabled = false;
+        }
         private void OnValidate()
         {
             _circleRadius = Mathf.Max(0.1f, _circleRadius);

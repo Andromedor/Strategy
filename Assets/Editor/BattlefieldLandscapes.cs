@@ -234,6 +234,7 @@ public static partial class BattlefieldMapsBuilder
                 if(z>0)layout.Road(side*axis,-z,true,false);
             }
         // Залишаємо смуги підходу від баз до прапорів і прохід у центрі.
+        if(HasRiver(s))layout.Reserve(Rect.MinMaxRect(12.3f,-s.Depth*.5f,26f,s.Depth*.5f));
         foreach(var start in starts)layout.Reserve(Area(new Vector3(0,0,start.z),s.Width/2,3.5f));
         layout.Reserve(Area(Vector3.zero,3.5f,s.Depth/2));
         int ridges=0;
@@ -255,6 +256,8 @@ public static partial class BattlefieldMapsBuilder
             bool rock=(i+s.Players)%3==0 || s.Players==6 && i%2==0;
             layout.Pair(rock?"RockCluster":"TreeCluster", (rock?.55f:.64f)+.06f*(i%5),37*i,1.65f);
         }
+        FieldMaterials.Prepare();
+        DressField(s,root,starts,points);
         Debug.Log($"[Map] {s.Scene} ridge pairs={ridges} objects={decor.Count}");
     }
 
@@ -277,7 +280,7 @@ public static partial class BattlefieldMapsBuilder
             var root=GameObject.Find("BattlefieldGenerated").transform;
             foreach(var t in root.Cast<Transform>().ToArray())
                 if(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t.gameObject)?.StartsWith(Kit,StringComparison.Ordinal)==true ||
-                   t.name.StartsWith("Ridge_",StringComparison.Ordinal))Object.DestroyImmediate(t.gameObject);
+                   t.name.StartsWith("Ridge_",StringComparison.Ordinal) || t.name=="RiverLandscape")Object.DestroyImmediate(t.gameObject);
             var starts=Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include)
                 .OrderBy(p=>p.SlotIndex).Select(p=>p.transform.position).ToList();
             var points=Object.FindObjectsByType<Outpost>(FindObjectsInactive.Include)
@@ -315,6 +318,7 @@ public static partial class BattlefieldMapsBuilder
             var parent=GameObject.Find("BattlefieldGenerated");
             if(!parent){errors.Add(id+" missing root");continue;}
             Physics.SyncTransforms();
+            CheckRoads(parent.transform,errors);
             var starts=Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include);
             var zones=Object.FindObjectsByType<OutpostCaptureZone>(FindObjectsInactive.Include);
             if(starts.Select(p=>p.SlotIndex).Distinct().Count()!=spec.Players || starts.Length!=spec.Players || zones.Length==0)
@@ -345,7 +349,7 @@ public static partial class BattlefieldMapsBuilder
                 Route(start.transform.position,zone.Flag,zone.name);
             foreach(Transform child in parent.transform)
             {
-                if(child.GetComponent<Outpost>() || child.GetComponent<PlayerStartPoint>())continue;
+                if(child.GetComponent<Outpost>() || child.GetComponent<PlayerStartPoint>() || child.name=="RiverLandscape")continue;
                 bool road=child.name.StartsWith("Road",StringComparison.Ordinal);
                 var rect=Pad(Footprint(child.gameObject),-.01f);
                 if(road)roads++;
@@ -367,6 +371,7 @@ public static partial class BattlefieldMapsBuilder
                         errors.Add(id+" flat hill "+child.name);
                 }
             }
+            if(HasRiver(spec))CheckRiver(parent.transform,errors);
             Debug.Log($"[Audit] {id} legacy={Nature(scene).Count()} starts={starts.Length} flags={zones.Length} roads={roads} houses={houses} hills={ridges} paths={paths} checked={used.Count}");
             if(ridges==0 || houses<2 || roads==0) errors.Add(id+" incomplete");
         }

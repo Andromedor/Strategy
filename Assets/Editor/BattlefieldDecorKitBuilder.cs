@@ -39,13 +39,29 @@ public static class BattlefieldDecorKitBuilder
             Build("TreeCluster", Trees);
             Build("RoadStraight", k => Road(k, false), true);
             Build("RoadCrossing", k => Road(k, true), true);
+            Build("RoadTee", k => Road(k, true, true), true);
+            Build("RoadEnd", Terminal, true);
+            Build("RoadExit", k => Road(k, false), true);
         }
         finally { EditorSceneManager.ClosePreviewScene(preview); }
 
         void Build(string id, Action<Model> draw, bool road = false)
         {
             string path = $"{Prefabs}/{id}.prefab";
-            if (File.Exists(path)) return;
+            if (File.Exists(path))
+            {
+                if (road || id == "RockCluster")
+                {
+                    var mesh = AssetDatabase.LoadAssetAtPath<Mesh>($"{Art}/{id}.asset");
+                    var existing = new GameObject(id);
+                    SceneManager.MoveGameObjectToScene(existing, preview);
+                    var updated = new Model(existing);
+                    draw(updated);
+                    updated.Body.Write(mesh, Vector3.zero);
+                    EditorUtility.SetDirty(mesh);
+                }
+                return;
+            }
             var root = new GameObject(id) { layer = road ? 0 : obstacle };
             SceneManager.MoveGameObjectToScene(root, preview);
             var model = new Model(root);
@@ -268,6 +284,7 @@ public static class BattlefieldDecorKitBuilder
             surface.SetUVs(0, uv);
             surface.SetTriangles(faces, 0);
             surface.RecalculateNormals();
+            surface.RecalculateTangents();
             surface.RecalculateBounds();
         }
 
@@ -752,7 +769,16 @@ public static class BattlefieldDecorKitBuilder
         var p = kit.Body;
         kit.Solid(-.98f,.08f,3.05f,2.12f,3.22f);
         kit.Solid(1.43f,-.14f,1.87f,1.23f,2.48f);
-        Boulder(p,V(-1.09f,0,.18f),V(1.96f,2.84f,1.94f),4);
+        // Кілька нахилених пластів з осипом замість гладкої брили.
+        for (int i=0;i<6;i++)
+        {
+            float h=2.65f-i*.32f;
+            float x=-1.68f+i*.29f;
+            p.Box(i%2==0?Paint.Shale:Paint.Coal,x,-.07f,.15f,.65f,h,2.67f-i*.12f,.22f,
+                yaw:9+i*3,taper:.81f,roll:-9,pitch:8);
+            p.Box(i%2==0?Paint.Granite:Paint.Sandstone,x+.08f*h,h-.21f,.33f,.61f,.23f,2.19f-i*.1f,.19f,
+                yaw:9+i*3,taper:.78f,roll:-9,pitch:8);
+        }
         Boulder(p,V(1.29f,0,-.51f),V(1.68f,1.85f,1.39f),13);
         Boulder(p,V(1.17f,0,1.09f),V(1.16f,1.04f,.97f),20);
         for (int i=0; i<11; i++)
@@ -841,7 +867,7 @@ public static class BattlefieldDecorKitBuilder
     }
 
     // Проїзна частина завширшки 8 м, узбіччя по 2 м. Стики обох типів плит збігаються.
-    private static void Road(Model kit, bool crossing)
+    private static void Road(Model kit, bool crossing, bool tee=false, bool endCap=false)
     {
         var p = kit.Body;
         p.Box(Paint.Asphalt,0,0,0,12,.036f,12);
@@ -854,6 +880,11 @@ public static class BattlefieldDecorKitBuilder
                 for (int i=0;i<2;i++)
                     p.Box(Paint.Amber,0,.036f,side*(1.5f+i*3),.108f,.013f,1.64f);
                 p.Box(Paint.Patch,side*2.34f,.036f,side*2.41f,1.72f,.007f,2.41f,.23f,yaw:side*3);
+                if (endCap)
+                {
+                    p.Box(Paint.Line,side*1.85f,.037f,-4.61f,3.43f,.009f,.21f);
+                    p.Box(Paint.Iron,side*5,.105f,-4.7f,.76f,.07f,.85f,.07f);
+                }
                 for (int i=0;i<5;i++)
                     p.Box(Paint.Coal,side*3.94f,.041f,side*3+(i-2)*.126f,.113f,.012f,.069f);
             }
@@ -865,20 +896,77 @@ public static class BattlefieldDecorKitBuilder
                     p.Box(Paint.Line,side*3.67f,.036f,end*5,.095f,.013f,2);
                     p.Box(Paint.Line,side*5,.036f,end*3.67f,2,.013f,.095f);
                 }
-                p.Box(Paint.Line,side*1.81f,.036f,side*5.31f,3.24f,.013f,.158f);
+                if (!tee || side>0)
+                    p.Box(Paint.Line,side*1.81f,.036f,side*5.31f,3.24f,.013f,.158f);
                 p.Box(Paint.Line,-side*5.31f,.036f,side*1.81f,.158f,.013f,3.24f);
                 for (int i=-4;i<=4;i++)
                 {
-                    p.Box(Paint.Line,i*.788f,.036f,side*4.49f,.36f,.013f,.86f);
+                    if (!tee || side>0) p.Box(Paint.Line,i*.788f,.036f,side*4.49f,.36f,.013f,.86f);
                     p.Box(Paint.Line,side*4.49f,.036f,i*.788f,.86f,.013f,.36f);
                 }
             }
+        }
+        if (tee)
+        {
+            for (int j=-3;j<=3;j+=2)
+            {
+                p.Box(Paint.Paving,j,.036f,-5,1.97f,.066f,1.97f,.04f);
+                p.Box(Paint.Cement,j,.102f,-4.14f,1.96f,.047f,.23f);
+            }
+            p.Box(Paint.Line,0,.036f,-3.67f,8,.013f,.095f);
+        }
+        var rng=new System.Random(crossing ? 708 : 81);
+        float cx=-2.95f,cz=.6f;
+        for(int i=0;i<11;i++)
+        {
+            float a=(float)rng.NextDouble()*1.42f-.7f;
+            float dx=.32f*Cos(a), dz=.32f*Sin(a);
+            p.Box(Paint.Void,cx+dx*.5f,.044f,cz+dz*.5f,.36f,.003f,.032f,yaw:-a*Rad2Deg);
+            if(i%3==1) p.Box(Paint.Void,cx,.044f,cz+.16f,.025f,.003f,.37f,yaw:23);
+            cx+=dx;cz+=dz;
         }
         if (!crossing) return;
         p.Rod(Paint.Iron,V(0,.036f,0),V(0,.055f,0),.62f,sides:12);
         p.Rod(Paint.Steel,V(0,.055f,0),V(0,.069f,0),.51f,sides:12);
         for (int i=-2; i<=2; i++)
             p.Box(Paint.Iron,0,.069f,.139f*i,.72f,.011f,.056f);
+    }
+
+    // A real paved turning head, with curbs along the rounded back.
+    private static void Terminal(Model kit)
+    {
+        var p=kit.Body;
+        p.Box(Paint.Asphalt,0,0,2.7f,12,.036f,6.6f);
+        p.Box(Paint.Asphalt,0,0,-2.7f,10.4f,.036f,5.5f,1.3f);
+        foreach(int side in Sides)
+        {
+            p.Box(Paint.Line,side*3.67f,.036f,2.7f,.095f,.013f,6.6f);
+            for(int i=0;i<3;i++)Pavement(p,side,i*2+1);
+            p.Box(Paint.Amber,0,.036f,side>0?4.7f:1.7f,.108f,.013f,1.6f);
+            p.Box(Paint.Cement,side*5.19f,.036f,-2.0f,.23f,.12f,3.8f);
+            p.Box(Paint.Cement,side*4.55f,.036f,-4.51f,.23f,.12f,1.65f,.025f,yaw:side*46);
+            p.Box(Paint.Amber,side*2.12f,.046f,-4.1f,.16f,.012f,1.5f,yaw:side*40);
+            p.Box(Paint.Iron,side*2.85f,.045f,-4.96f,.19f,.72f,.19f,.035f);
+            p.Box(Paint.Amber,side*2.85f,.57f,-4.96f,.21f,.12f,.21f,.04f);
+        }
+        p.Box(Paint.Cement,0,.036f,-5.38f,7.75f,.12f,.24f,.04f);
+        p.Box(Paint.Line,0,.042f,-.42f,7.45f,.012f,.19f);
+        p.Box(Paint.Patch,-1.8f,.037f,-2.82f,2.7f,.006f,1.25f,.22f,yaw:11);
+    }
+
+    internal static Mesh StreetLamp()
+    {
+        return Asset("StreetLamp.asset",()=>
+        {
+            var g=new Geometry();
+            g.Box(Paint.Iron,0,0,0,.45f,.68f,.45f,.09f,taper:.74f);
+            g.Box(Paint.Amber,0,.42f,0,.39f,.09f,.39f,.08f);
+            g.Box(Paint.Steel,0,.64f,0,.21f,3.51f,.22f,.03f,taper:.65f);
+            g.Box(Paint.Slate,-.56f,4.11f,0,1.43f,.19f,.37f,.07f);
+            g.Box(Paint.Sky,-.91f,4.02f,0,.7f,.1f,.31f,.05f);
+            g.Box(Paint.Iron,-.31f,3.79f,0,.79f,.09f,.12f,roll:-45);
+            var mesh=new Mesh();g.Write(mesh,Vector3.zero);return mesh;
+        });
     }
 
     private static void Pavement(Geometry p, int side, float z)

@@ -18,7 +18,7 @@ namespace Strategy.Buildings
         private static int _active;
         [SerializeField] private CoverGrade _grade=CoverGrade.Light;
         public CoverGrade Grade=>_grade;
-        internal static bool HasCover => _active > 0 || BattlefieldInterior.All.Count > 0;
+        internal static bool HasCover => Maps.BattlefieldTerrain.Active || _active > 0 || BattlefieldInterior.All.Count > 0;
         private void OnEnable()=>_active++;
         private void OnDisable()=>_active=Mathf.Max(0,_active-1);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -45,10 +45,11 @@ namespace Strategy.Buildings
         internal static CoverGrade At(Vector3 point, TeamType? team=null)
         {
             if((team.HasValue?BattlefieldInterior.FindForTeam(point,team.Value):BattlefieldInterior.FindAt(point))!=null)return CoverGrade.Interior;
-            if(_active<=0)return CoverGrade.None;
+            var terrain = Maps.BattlefieldTerrain.Active;
+            var best = terrain && terrain.ProvidesCover(point) ? CoverGrade.Light : CoverGrade.None;
+            if(_active<=0)return best;
             int count=Physics.OverlapSphereNonAlloc(point+Vector3.up*.75f,1.8f,Nearby,
                 LayerMask.GetMask("Obstacle"),QueryTriggerInteraction.Ignore);
-            CoverGrade best=CoverGrade.None;
             for(int i=0;i<count;i++)
             {
                 var hit=Nearby[i];Nearby[i]=null;

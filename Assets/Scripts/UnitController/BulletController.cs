@@ -126,6 +126,14 @@ namespace Strategy.Units
                 (_target == null || _target.GetComponentInParent<BattlefieldInterior>() != interior)) return;
             if (damageable == null)
             {
+                if ((_shot == ShotKind.Tank || _shot == ShotKind.Launcher) && Maps.BattlefieldTerrain.Active &&
+                    other.gameObject == Maps.BattlefieldTerrain.Active.gameObject)
+                {
+                    Maps.BattlefieldTerrain.Active.Strike(transform.position, false);
+                    ShowHit(other, false);
+                    ReturnToPool();
+                    return;
+                }
                 if (other.gameObject.layer == LayerMask.NameToLayer("Obstacle"))
                 {
                     ShowHit(other, false);

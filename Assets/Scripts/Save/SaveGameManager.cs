@@ -164,6 +164,7 @@ namespace Strategy.Save
             CaptureUnits(snapshot);
             CaptureResearch(snapshot);
             CaptureOutposts(snapshot);
+            if (BattlefieldTerrain.Active) BattlefieldTerrain.Active.Capture(snapshot.craters);
             foreach (var interior in BattlefieldInterior.All)
                 if (interior != null && !interior.IsOwnedStructure) snapshot.interiors.Add(new BattlefieldInteriorSnapshot { id = interior.name, health = interior.CurrentHealth });
             FogOfWar.Active?.CaptureExplored(snapshot.fog);
@@ -424,6 +425,7 @@ namespace Strategy.Save
             RestoreBuildings(snapshot);
             RestoreResearch(snapshot);
             RestoreOutposts(snapshot);
+            if (BattlefieldTerrain.Active) BattlefieldTerrain.Active.Restore(snapshot.craters);
             if (snapshot.interiors != null)
                 foreach (var saved in snapshot.interiors)
                     foreach (var interior in BattlefieldInterior.All)

@@ -42,6 +42,9 @@ namespace Strategy.Units
         private readonly List<GameObject> _commandTargetBuffer = new();
         private UnitPathQuery _moveQuery;
         private UnityEngine.Camera _camera;
+        private int _outpostZoneMask;
+        private Texture2D _captureCursor;
+        private bool _captureCursorActive;
         private Vector3 _startPoint;
         private Vector2 _dragStartScreenPoint;
         private Vector2 _dragCurrentScreenPoint;
@@ -81,6 +84,7 @@ namespace Strategy.Units
         private void Awake()
         {
             _camera = GetComponent<UnityEngine.Camera>();
+            _outpostZoneMask = LayerMask.GetMask("OutpostZone");
             _selections ??= new List<GameObject>();
 
             if (_destinationBlockerMask.value == 0)
@@ -98,6 +102,7 @@ namespace Strategy.Units
             EventManager.OnUnitDestroyed -= RemoveDestroyedSelection;
             EventManager.OnBuildingDestroyed -= RemoveDestroyedSelection;
             HideSelectionVisual();
+            SetCaptureCursor(false);
             _isSelectionPressActive = false;
             _isSelectionDragActive = false;
         }
@@ -105,7 +110,10 @@ namespace Strategy.Units
         private void Update()
         {
             if (Mouse.current == null)
+            {
+                SetCaptureCursor(false);
                 return;
+            }
 
             if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame && _selections.Count > 0)
                 DispatchOrder(PlayerCommandType.Hold);
@@ -122,6 +130,7 @@ namespace Strategy.Units
 
             if (Mouse.current.leftButton.wasReleasedThisFrame)
                 EndSelection();
+            UpdateCaptureCursor();
         }
 
         /// <summary>Копіює поточний живий вибір у наданий список, не відкриваючи внутрішню колекцію для змін ззовні.</summary>
@@ -218,10 +227,7 @@ namespace Strategy.Units
                 else if (!interior.IsOwnedStructure) DispatchAttackCommand(interior.transform);
                 return;
             }
-            if (!attackMove && Physics.Raycast(ray, out var zoneHit, 1000f, LayerMask.GetMask("OutpostZone"), QueryTriggerInteraction.Collide)
-                && zoneHit.collider.GetComponentInParent<OutpostCaptureZone>() is { } zone &&
-                FogOfWar.CanSee(LocalPlayerContext.LocalTeam, zone.transform.position) &&
-                zone.CanTake(LocalPlayerContext.LocalTeam) && _selections.Exists(IsSquad))
+            if (!attackMove && TryRaycastCaptureZone(ray, out var zone))
             {
                 DispatchOrder(PlayerCommandType.Capture, target: zone.transform);
                 return;
@@ -235,6 +241,86 @@ namespace Strategy.Units
             }
         }
 
+        // Та сама перевірка для підказки курсора і фактичної команди захоплення.
+        private bool TryRaycastCaptureZone(Ray ray, out OutpostCaptureZone zone)
+        {
+            zone = null;
+            if (!_selections.Exists(IsSquad) ||
+                !Physics.Raycast(ray, out var hit, 1000f, _outpostZoneMask, QueryTriggerInteraction.Collide))
+                return false;
+            zone = hit.collider.GetComponentInParent<OutpostCaptureZone>();
+            return zone && FogOfWar.CanSee(LocalPlayerContext.LocalTeam, zone.transform.position) &&
+                zone.CanTake(LocalPlayerContext.LocalTeam);
+        }
+
+        private void UpdateCaptureCursor()
+        {
+            bool attackMove = Keyboard.current != null && Keyboard.current.aKey.isPressed;
+            bool show = Application.isFocused && !attackMove && !_isSelectionPressActive &&
+                !BuildingPlacementManager.ConsumesWorldClick && !IsPointerOverUi() &&
+                _camera && _camera.pixelRect.Contains(Mouse.current.position.ReadValue()) &&
+                TryCreateMouseRay(out var ray) && TryRaycastCaptureZone(ray, out _) &&
+                !TryRaycastAttackTarget(ray, out _) && !TryRaycastInterior(ray, out _);
+            SetCaptureCursor(show);
+        }
+
+        private void SetCaptureCursor(bool show)
+        {
+            if (_captureCursorActive == show) return;
+            _captureCursorActive = show;
+            if (show)
+            {
+                if (!_captureCursor) _captureCursor = CreateCaptureCursor();
+                Cursor.SetCursor(_captureCursor, new Vector2(1,1), CursorMode.Auto);
+            }
+            else Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) SetCaptureCursor(false);
+        }
+
+        private void OnDestroy()
+        {
+            SetCaptureCursor(false);
+            if (_captureCursor) Destroy(_captureCursor);
+        }
+
+        private static Texture2D CreateCaptureCursor()
+        {
+            const int size = 32;
+            var pixels = new Color32[size*size];
+            var outline = new Color32(16,24,30,255);
+            var white = new Color32(244,249,250,255);
+            var cyan = new Color32(91,231,222,255);
+            void Fill(Color32 color, params Vector2[] polygon)
+            {
+                for(int y=0;y<size;y++)
+                for(int x=0;x<size;x++)
+                {
+                    bool inside=false;
+                    for(int i=0,j=polygon.Length-1;i<polygon.Length;j=i++)
+                    {
+                        var a=polygon[i]; var b=polygon[j];
+                        if ((a.y>y+.5f)!=(b.y>y+.5f) &&
+                            x+.5f<(b.x-a.x)*(y+.5f-a.y)/(b.y-a.y)+a.x) inside=!inside;
+                    }
+                    if(inside) pixels[(size-1-y)*size+x]=color;
+                }
+            }
+            // Оригінальна контурна іконка: стрілка та бірюзовий прапор.
+            Fill(outline,new(17,4),new(30,4),new(30,17),new(20,17),new(20,29),new(17,29));
+            Fill(white,new(18,5),new(19,5),new(19,28),new(18,28));
+            Fill(cyan,new(20,5),new(29,5),new(29,15),new(20,15));
+            Fill(outline,new(1,0),new(1,23),new(7,17),new(12,26),new(16,24),new(11,15),new(19,15));
+            Fill(white,new(2,3),new(2,20),new(7,15),new(12,24),new(14,23),new(9,14),new(16,14));
+            var texture=new Texture2D(size,size,TextureFormat.RGBA32,false);
+            texture.name="Capture Cursor";
+            texture.SetPixels32(pixels);
+            texture.Apply(false,false);
+            return texture;
+        }
         private static bool TryRaycastInterior(Ray ray, out BattlefieldInterior interior)
         {
             interior = null;

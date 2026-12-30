@@ -9,6 +9,7 @@ namespace Strategy.Presentation
         private CombatFxProfile _profile;
         private BurstPool _jets, _fragments;
         private ImpactParticles _particles;
+        private FieldEffects _field;
         private readonly Light[] _lights = new Light[6];
         private readonly float[] _litAt = new float[6];
         private int _nextLight;
@@ -33,6 +34,7 @@ namespace Strategy.Presentation
             _jets = new BurstPool(transform, _profile.muzzleJets, .2f, 24);
             _fragments = new BurstPool(transform, _profile.hotFragments, .8f, 40);
             _particles = new ImpactParticles(transform, _profile);
+            if (UnityEngine.Camera.main is { } camera) camera.TryGetComponent(out _field);
             enabled = false;
         }
 
@@ -80,10 +82,15 @@ namespace Strategy.Presentation
 
         internal void Impact(Vector3 point, Vector3 normal, ShotKind kind)
         {
+            if (!Strategy.Maps.FogOfWar.CanSee(LocalPlayerContext.LocalTeam, point)) return;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
 #endif
             var style = _profile.Style(kind);
+            if (_field && normal.y > .45f && kind != ShotKind.Rifle &&
+                Physics.Raycast(point + Vector3.up * .4f, Vector3.down, out var ground, .95f,
+                    LayerMask.GetMask("Ground"), QueryTriggerInteraction.Ignore))
+                _field.GroundHit(ground.point, style.impactScale);
             if (IsSmall(point, style.impactScale))
             {
                 _particles.SmallImpact(point, normal, style);

@@ -29,6 +29,7 @@ namespace Strategy.Save
         public List<GroundWeaponSnapshot> weapons = new();
         public List<BuildingSnapshot> buildings = new();
         public List<OutpostSnapshot> outposts = new();
+        public List<Vector4> craters = new();
         public List<BattlefieldInteriorSnapshot> interiors = new();
         public List<Strategy.Maps.FogExplorationSnapshot> fog = new();
 

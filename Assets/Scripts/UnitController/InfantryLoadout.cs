@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace Strategy.Units
 {
+    public enum InfantryPosture { Standing, Crouching, Prone, Crawling }
+
     [DisallowMultipleComponent]
     public sealed class InfantryLoadout : MonoBehaviour
     {
@@ -24,6 +26,10 @@ namespace Strategy.Units
         private float _pressure, _pressureAt, _pressureUpdated;
         public float Suppression => Mathf.Clamp01(_pressure - Mathf.Max(0f, Time.time - Mathf.Max(_pressureUpdated, _pressureAt + 1.5f)) * .25f);
         public float SuppressionRecoveryDelay => Mathf.Max(0f, _pressureAt + 1.5f - Time.time);
+        public InfantryPosture Posture { get; private set; }
+        internal bool Low => Posture is InfantryPosture.Prone or InfantryPosture.Crawling;
+        private float _nextShelter;
+        private UnitPathQuery _shelterPath;
         public bool Suppressed => Suppression >= .55f;
         public float PressureMissChance => .25f * Suppression;
         internal void AddPressure(float amount)
@@ -41,6 +47,7 @@ namespace Strategy.Units
             _pressureAt = Time.time + Mathf.Clamp(delay, 0f, 1.5f) - 1.5f;
             RefreshMobility(_combat);
         }
+        internal Transform Pivot => _pivot;
         public InfantryWeapon Held => _held;
         public InfantryWeapon Secondary => _secondary;
         internal UnitCombat OwnerCombat => _combat;
@@ -71,7 +78,50 @@ namespace Strategy.Units
         }
 
         private void OnDestroy() => ClearOwnedDrops();
-        private void RefreshMobility(UnitCombat unit) => _motor.Mobility = (Wounded ? .62f : 1f) * Mathf.Lerp(1f, .65f, Suppression);
+        private void RefreshMobility(UnitCombat unit)
+        {
+            var squad = unit.Squad;
+            bool moving = _motor.CurrentVelocity.sqrMagnitude > .12f;
+            bool canLie = !Staggered && !unit.IsDead && !_requested &&
+                (squad == null || (!squad.Locked && squad.Carrier != unit)) &&
+                !(unit.IsAiming && unit.WeaponData && unit.WeaponData.IsMelee) &&
+                Cover != CoverGrade.Interior;
+            float pressure = Suppression;
+            Posture = canLie && pressure >= .55f
+                ? moving ? InfantryPosture.Crawling : InfantryPosture.Prone
+                : !moving && (pressure > .2f || Cover != CoverGrade.None)
+                    ? InfantryPosture.Crouching : InfantryPosture.Standing;
+            _motor.Mobility = (Wounded ? .62f : 1f) * (Low ? .24f : Mathf.Lerp(1f, .65f, pressure));
+        }
+
+        private void SeekShelter()
+        {
+            var squad = _combat.Squad;
+            if (!Low || Cover != CoverGrade.None || Time.time < _nextShelter || squad == null ||
+                squad.Stance != SquadStance.Aggressive ||
+                (squad.Order != SquadOrder.Idle && squad.Order != SquadOrder.AttackMove && squad.Order != SquadOrder.Attack)) return;
+            var agent = _combat.Navigation;
+            if (!agent || !agent.isOnNavMesh || agent.pathPending || agent.hasPath) return;
+            _nextShelter = Time.time + 1.6f;
+            // Шукаємо лише коротке зміщення від свого місця, без зміни наказу загону.
+            var origin = transform.position;
+            for (int i = 0; i < 8; i++)
+            {
+                var candidate = origin + Quaternion.Euler(0, 45 * i, 0) * Vector3.forward * 2.45f;
+                if (!UnitPathQuery.Sample(agent, candidate, .65f, out var hit) ||
+                    BattlefieldCover.At(hit.position, _combat.Team) is not (CoverGrade.Light or CoverGrade.Heavy) ||
+                    agent.Raycast(hit.position, out _)) continue;
+                bool occupied = false;
+                foreach (var member in squad.Members)
+                    if (member && member != _combat && (member.SlotDestination - hit.position).sqrMagnitude < 1f)
+                    { occupied = true; break; }
+                if (occupied) continue;
+                _shelterPath ??= new UnitPathQuery();
+                if (!_shelterPath.TrySetPath(agent, hit.position, out var goal)) continue;
+                _combat.SlotDestination = goal;
+                return;
+            }
+        }
 
         private void OnHit(float amount)
         {
@@ -183,11 +233,8 @@ namespace Strategy.Units
         internal void CheckPickup()
         {
             RefreshCover();
-            if (_pressure > 0f)
-            {
-                if (Suppression <= 0f) _pressure = 0f;
-                RefreshMobility(_combat);
-            }
+            RefreshMobility(_combat);
+            SeekShelter();
             if (_combat.IsDead || Staggered || _secondary != null) return;
             if (_requested != null && (!_requested.IsDropped || !CanScavenge(_requested))) _requested = null;
             var item = _requested;
@@ -216,7 +263,7 @@ namespace Strategy.Units
 
         internal void RefreshCover()
         {
-            if (_combat.IsDead || _motor == null || _motor.CurrentSpeed > .65f)
+            if (_combat.IsDead || _motor == null || _motor.CurrentVelocity.sqrMagnitude > .65f * .65f)
             {
                 Cover = CoverGrade.None;
                 _nextCoverCheck = Time.time;

@@ -116,7 +116,7 @@ namespace Strategy.Units
             if (IsDead) return false;
             RegisterPressure(.12f);
             float applied = BattlefieldCover.ResolveShot(damage, CurrentCover, roll, out bool missed);
-            if (!missed) TakeRangedDamage(applied);
+            if (!missed) TakeRangedDamage(applied * (_loadout && _loadout.Low ? .88f : 1f));
             return !missed;
         }
 

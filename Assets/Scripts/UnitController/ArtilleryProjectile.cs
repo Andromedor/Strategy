@@ -128,6 +128,7 @@ namespace Strategy.Units
         private void Detonate()
         {
             enabled = false;
+            if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.Strike(_impactPoint, true);
             CombatFx.InScene().Impact(_impactPoint, Vector3.up, ShotKind.Artillery);
             ApplyDamage();
             Destroy(gameObject);

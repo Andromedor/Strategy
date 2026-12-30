@@ -5,6 +5,9 @@ Shader "Strategy/Porcelain"
         [MainColor] _BaseColor ("Tint", Color) = (1,1,1,1)
         _Livery ("Team", Color) = (.1,.9,.5,1)
         _Damage ("Damage", Range(0,1)) = 0
+        _Coating ("Paint albedo", 2D) = "white" {}
+        _Relief ("Paint normal RGB", 2D) = "bump" {}
+        _Finish ("Metal AO wear smoothness", 2D) = "white" {}
         _Blood ("Blood", Range(0,1)) = 0
         [HideInInspector] _ClothMotion ("Cloth motion", Vector) = (0,0,0,0)
     }
@@ -15,6 +18,10 @@ Shader "Strategy/Porcelain"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        TEXTURE2D(_Coating); SAMPLER(sampler_Coating);
+        TEXTURE2D(_Relief);
+        TEXTURE2D(_Finish);
+        float _FieldRain;
         // Одна сітка може належати різним командам і мати різні пошкодження в одному виклику малювання.
         UNITY_INSTANCING_BUFFER_START(Appearance)
             UNITY_DEFINE_INSTANCED_PROP(float4, _BaseColor)
@@ -168,7 +175,7 @@ Shader "Strategy/Porcelain"
                 half3 col = base * light;
                 col *= max(.23h,1.h-1.16h*i.shade);
                 col += (.009h+.061h*metal)*spec + (.019h+.09h*metal)*rim*half3(.82h,.9h,1.h);
-                col += base*lamp*.66h;
+                col += (base*4.5h+.18h)*lamp*(1+.6h*_FieldRain);
                 if(i.info.x < 0 && metal > .5h)
                 {
                     // Сатинована броня замість дзеркального пластикового блиску.
@@ -224,6 +231,18 @@ Shader "Strategy/Porcelain"
                 if (i.info.x == 0 && lamp < .1)
                 {
                     float2 uv = i.local.xz + i.local.y*float2(.47,.83);
+                    half4 finish=SAMPLE_TEXTURE2D(_Finish,sampler_Coating,uv*.43);
+                    half3 coat=base*SAMPLE_TEXTURE2D(_Coating,sampler_Coating,uv*.43).rgb;
+                    half2 slope=SAMPLE_TEXTURE2D(_Relief,sampler_Coating,uv*.43).rg*2-1;
+                    half3 tangent=normalize(cross(abs(n.y)>.94h?half3(0,0,1):half3(0,1,0),n));
+                    half3 relief=normalize(n+tangent*slope.x+cross(n,tangent)*slope.y);
+                    half smoothness=saturate(finish.a+.23h*_FieldRain);
+                    half metallic=finish.r*(.16h+.69h*metal);
+                    BRDFData brdf=InitializeBRDFData(coat,metallic,half3(.04,.04,.04),smoothness,1.h,false,false);
+                    half3 diffuse=SampleSH(relief)*brdf.diffuse*finish.g;
+                    half3 direct=LightingPhysicallyBased(brdf,sun,relief,view,true,false);
+                    col=lerp(col,(diffuse+direct+coat*.17h)*(1-.48h*i.shade),.65h);
+                    col+=finish.b*metal*.08h;
                     float oxide = Noise(uv*3.3)*.62 + Noise(uv*15)*.38;
                     float chips = Noise(uv*52);
                     float2 border = min(i.edge.xy, i.edge.zw-i.edge.xy);

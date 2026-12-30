@@ -186,11 +186,30 @@ namespace Strategy.Tests
         {
             var squad = Form();
             var point = Spawn("Outpost", new Vector3(12,0,12));
+            var banner = point.transform.Find("Banner").GetComponent<MeshRenderer>();
+            var oldStandard = point.transform.Find("Frame/Standard").GetComponent<MeshRenderer>();
+            Assert.IsFalse(oldStandard.enabled, "No duplicate flag on the building.");
+            Assert.AreEqual(oldStandard.sharedMaterial, banner.sharedMaterial, "The original faction material is reused.");
+            Assert.AreEqual("Faction Capture Banner", banner.GetComponent<MeshFilter>().sharedMesh.name);
+            Assert.IsFalse(banner.enabled, "Neutral point has no faction flag yet.");
+            float restingFlagHeight = banner.transform.localPosition.y;
             var zone = point.GetComponent(Script("Buildings.OutpostCaptureZone"));
             var post = point.GetComponent(Script("Buildings.Outpost"));
             var tank = Spawn("LightTank", new Vector3(15,0,5));
             Assert.IsFalse(Order("Capture", new[] { tank }, target: point.transform));
             var actors = new[] { All[0].gameObject };
+            var input = _root.AddComponent(Script("Units.UnitCommandController"));
+            var captureCollider=point.GetComponentsInChildren<Collider>()
+                .First(c=>c.gameObject.layer==LayerMask.NameToLayer("OutpostZone"));
+            Physics.SyncTransforms();
+            var hoverRay=new Ray(captureCollider.bounds.center+Vector3.up*25,Vector3.down);
+            Call(input,"SelectUnits",(object)new[]{tank});
+            Assert.IsFalse((bool)Call(input,"TryRaycastCaptureZone",new object[]{hoverRay,null}),"A tank cannot show the capture cursor.");
+            Call(input,"SelectUnits",(object)actors);
+            var hoverArgs=new object[]{hoverRay,null};
+            Assert.IsTrue((bool)Call(input,"TryRaycastCaptureZone",hoverArgs),"A selected infantry squad can show the capture cursor.");
+            Assert.AreSame(zone,hoverArgs[1]);
+            Call(input,"ClearSelection");
             Assert.IsTrue(Order("Capture", actors, target: point.transform));
             var flag = (Vector3)Get(zone, "Flag");
             var carrier = (Component)Get(squad, "Carrier");
@@ -200,6 +219,14 @@ namespace Strategy.Tests
             yield return new WaitForSeconds(.12f);
             Assert.AreSame(carrier, Get(zone, "Raising"));
             Assert.Greater((float)Get(post, "CaptureProgress"), 0);
+            yield return null;
+            Assert.IsTrue(banner.enabled, "Faction flag appears during capture.");
+            Assert.Greater(banner.transform.localPosition.y, restingFlagHeight, "Flag rises with progress.");
+            var propertyBlock = new MaterialPropertyBlock();
+            banner.GetPropertyBlock(propertyBlock);
+            Color expected = (Color)Call(post, "GetColorForTeam", Get(post, "CapturingTeam"));
+            expected.a = 1f;
+            Assert.Less(Vector4.Distance((Vector4)expected,(Vector4)propertyBlock.GetColor("_Livery")),.001f);
             var hostile = Spawn("LightTank", new Vector3(15,0,-4), 1);
             yield return new WaitForSeconds(.1f);
             float pause = (float)Get(post, "CaptureProgress");

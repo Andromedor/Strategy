@@ -323,12 +323,19 @@ public static partial class BattlefieldMapsBuilder
             for(int j=-radius;j<=radius;j++)for(int i=-radius;i<=radius;i++)
                 if(x+i>=0&&x+i<size&&y+j>=0&&y+j<size)tex.SetPixel(x+i,y+j,color);
         }
+        if(HasRiver(s))
+            for(int z=-(int)s.Depth/2;z<=(int)s.Depth/2;z++)
+                Square(new Vector3(RiverCenter(z),0,z),5,new Color(.17f,.37f,.43f));
         Color road=new(.18f,.21f,.23f);
         foreach(Transform tile in GameObject.Find("BattlefieldGenerated").transform)
         {
             if(!tile.name.StartsWith("Road",StringComparison.Ordinal))continue;
-            for(int i=-6;i<=6;i++)Square(tile.position+tile.forward*i,3,road);
-            if(tile.name.StartsWith("RoadCrossing",StringComparison.Ordinal))
+            for(int i=tile.name.StartsWith("RoadTee")?0:tile.name.StartsWith("RoadEnd")?-4:-6;i<=6;i++)Square(tile.position+tile.forward*i,3,road);
+            var continuation=tile.Find("BoundaryExtension");
+            if(continuation)
+                for(float i=-6*continuation.localScale.z;i<=6*continuation.localScale.z;i+=1)
+                    Square(continuation.position+continuation.forward*i,3,road);
+            if(tile.name.StartsWith("RoadCrossing",StringComparison.Ordinal) || tile.name.StartsWith("RoadTee"))
                 for(int i=-6;i<=6;i++)Square(tile.position+tile.right*i,3,road);
         }
         foreach(var p in decor)Square(p,3,new Color(.46f,.48f,.47f));

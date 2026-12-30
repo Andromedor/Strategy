@@ -39,6 +39,7 @@ namespace Strategy.Core
             Quaternion rotation = ResolveFormationRotation(CommandUnits[0], anchor);
             float spacing = ResolveFormationSpacing(CommandUnits);
             bool accepted = false;
+            int fallbackSlot = CommandUnits.Count;
 
             for (int i = 0; i < CommandUnits.Count; i++)
             {
@@ -56,8 +57,17 @@ namespace Strategy.Core
                 if (TrySampleNavMesh(destination, agent, out Vector3 sampledDestination))
                     destination = sampledDestination;
 
-                if (unit.TryGetComponent(out UnitCombat member) && member.UnitData != null && !member.UnitData.IsInfantry && BattlefieldInterior.FindAt(anchor) != null)
-                    continue;
+                if (unit.TryGetComponent(out UnitCombat member) && member.UnitData && !member.UnitData.IsInfantry)
+                {
+                    if (BattlefieldInterior.FindAt(anchor)) continue;
+                    // Опорна точка наказу може лежати зовні, а задній ряд строю потрапляти в будинок.
+                    for (int attempt = 0; attempt < 8 && BattlefieldInterior.FindAt(destination); attempt++)
+                    {
+                        var next = anchor + rotation * ResolveFormationOffset(fallbackSlot++, spacing);
+                        if (TrySampleNavMesh(next, agent, out var alternate)) destination = alternate;
+                    }
+                    if (BattlefieldInterior.FindAt(destination)) continue;
+                }
                 if (member != null && member.Squad != null)
                 {
                     accepted |= member.Squad.Move(destination, command.Type == PlayerCommandType.AttackMove);

@@ -51,6 +51,19 @@ namespace Strategy.Buildings
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetRegistry() => All.Clear();
 
+        internal void MarkInterior(int area)
+        {
+            var zone = new GameObject("Infantry navigation") { layer = LayerMask.NameToLayer("Ground") };
+            zone.transform.SetParent(transform, false);
+            var volume = zone.AddComponent<Unity.AI.Navigation.NavMeshModifierVolume>();
+            float width = Maps.BattlefieldTerrain.VehicleWidth;
+            volume.center = _volumeCenter - Vector3.up * .5f;
+            volume.size = _volumeSize + new Vector3(width, 1f, width);
+            volume.area = area;
+            System.Array.Resize(ref _originalChildren, transform.childCount);
+            _originalChildren[^1] = true;
+        }
+
         public bool Contains(Vector3 worldPoint)
         {
             if (!Available) return false;
@@ -128,6 +141,7 @@ namespace Strategy.Buildings
             {
                 if (!_destroyed) return;
                 _destroyed = false;
+                if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.RefreshRoutes();
                 for (int i=0; i<transform.childCount && i<_originalChildren.Length; i++)
                     transform.GetChild(i).gameObject.SetActive(_originalChildren[i]);
                 foreach (var collider in GetComponents<Collider>()) collider.enabled = true;
@@ -135,6 +149,7 @@ namespace Strategy.Buildings
             }
             if (_destroyed) return;
             _destroyed = true;
+            if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.RefreshRoutes();
             // Залишки декору не блокують ігровий прохід.
             foreach (Transform child in transform)
                 if (_destroyedVisual == null || child.gameObject != _destroyedVisual)

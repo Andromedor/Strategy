@@ -1,80 +1,60 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
-using Strategy.Core;
-using Strategy.Buildings;
-using Strategy.Data;
-using Strategy.Units;
-using Strategy.UI;
 namespace Strategy.Weather
 {
-    /// <summary>
-    /// Час від часу вмикає та вимикає систему частинок дощу через випадкові інтервали та плавно змінює інтенсивність
-    /// спрямованого джерела світла між приглушеним (дощ) та нормальним значенням для імітації хмарної погоди.
-    /// </summary>
-    public class Rain : MonoBehaviour
+    public sealed class Rain : MonoBehaviour
     {
-        [SerializeField] private float _rainIntervalFrom = 5f;
-        [SerializeField] private float _rainIntervalTo = 10f;
-        [SerializeField] private float _rainIntensity = 0.25f;
-        [SerializeField] private float _normalIntensity = 2f;
-        [SerializeField] private float _transitionDuration = 2f;
+        [SerializeField] private float _rainIntervalFrom = 50f, _rainIntervalTo = 95f;
+        [SerializeField] private float _rainIntensity = .58f, _normalIntensity = 1.46f;
+        [SerializeField, Min(16f)] private float _transitionDuration = 16;
         [SerializeField] private Light _light;
+        private readonly System.Random _weather = new(5347);
+        private float _next, _phase;
+        private bool _storm;
+        public float Strength { get; private set; }
 
-        private ParticleSystem _particleSystem;
-       private bool _isRaining;
-
-        private void Start()
+#if UNITY_EDITOR
+        public void Configure(Light sun)
         {
-            _particleSystem = GetComponent<ParticleSystem>();
-            _isRaining = false;
+            _light=sun;
+            _rainIntervalFrom=50; _rainIntervalTo=95; _transitionDuration=16;
+            _rainIntensity=.58f; _normalIntensity=1.46f;
+            Apply(0);
+        }
+#endif
 
-            StartCoroutine(RainCycle());
-
+        private void OnEnable()
+        {
+            _storm=false;_phase=0;
+            _next=Time.time+_rainIntervalFrom;
+            Apply(0);
         }
 
-        /// <summary>Нескінченний цикл, що очікує випадковий інтервал, після чого вмикає/вимикає дощ та відповідно змінює інтенсивність освітлення.</summary>
-        private IEnumerator RainCycle()
+        private void OnDisable()=>Shader.SetGlobalFloat("_FieldRain",0);
+
+        private void Update()
         {
-            while (true)
+            if(Time.time>=_next)
             {
-                yield return new WaitForSeconds(Random.Range(_rainIntervalFrom, _rainIntervalTo));
-
-
-                if (_isRaining)
-                {
-                    _particleSystem.Stop();
-                    _isRaining = false;
-                    yield return StartCoroutine(ChangeLight(_rainIntensity));
-                }
-                else
-                {
-                    _particleSystem.Play();
-                    _isRaining = true;
-                    yield return StartCoroutine(ChangeLight(_normalIntensity));
-                }
-
-               //_isRaining = !_isRaining;
+                _storm=!_storm;
+                _next=Time.time+Mathf.Lerp(_rainIntervalFrom,_rainIntervalTo,(float)_weather.NextDouble());
             }
+            float phase=Mathf.MoveTowards(_phase,_storm?1:0,Time.deltaTime/Mathf.Max(16f,_transitionDuration));
+            if(phase==_phase)return;
+            _phase=phase;
+            Apply(Mathf.SmoothStep(0,1,_phase));
         }
 
-        /// <summary>Плавно змінює інтенсивність спрямованого джерела світла від поточного значення до targetIntensity протягом _transitionDuration секунд.</summary>
-        private IEnumerator ChangeLight(float targetIntensity)
+        public void Apply(float amount)
         {
-            float start = _light.intensity;
-            float time = 0f;
-
-            while (time < _transitionDuration)
-            {
-                time += Time.deltaTime;
-
-                _light.intensity = Mathf.Lerp(start, targetIntensity, time / _transitionDuration);
-
-                yield return null;
-            }
-
-            _light.intensity = targetIntensity;
+            Strength=Mathf.Clamp01(amount);
+            Shader.SetGlobalFloat("_FieldRain",Strength);
+            RenderSettings.fogColor=Color.Lerp(new Color(.63f,.7f,.74f),new Color(.43f,.5f,.57f),Strength);
+            RenderSettings.fogDensity=Mathf.Lerp(.0024f,.0065f,Strength);
+            if(!_light)return;
+            _light.intensity=Mathf.Lerp(_normalIntensity,_rainIntensity,Strength*.72f);
+            _light.color=Color.Lerp(new Color(1,.93f,.79f),new Color(.66f,.79f,1),Strength);
+            _light.shadowStrength=Mathf.Lerp(.86f,.48f,Strength);
         }
     }
 }

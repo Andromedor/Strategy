@@ -868,6 +868,10 @@ MonoBehaviour:
   _fill: {fileID: 2273308330082668577}
   _trackRenderer: {fileID: 7791016680381492732}
   _fillRenderer: {fileID: 3265265987313275150}
+  _coverIndicator: {fileID: 0}
+  _lightCoverColor: {r: 1, g: 0.79, b: 0.24, a: 1}
+  _heavyCoverColor: {r: 0.36, g: 0.94, b: 0.56, a: 1}
+  _interiorCoverColor: {r: 0.38, g: 0.82, b: 1, a: 1}
   _trackColor: {r: 0, g: 0, b: 0, a: 0.72}
   _fillColor: {r: 0.08, g: 1, b: 0.32, a: 1}
   _warningFillColor: {r: 1, g: 0.82, b: 0.08, a: 1}
