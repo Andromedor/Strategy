@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using Strategy.Core;
 using Strategy.Buildings;
 using System;
@@ -175,6 +176,7 @@ namespace Strategy.Buildings
 
         private void Update()
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             GenerateResource();
         }
 

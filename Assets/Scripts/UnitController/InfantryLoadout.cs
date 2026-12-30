@@ -40,6 +40,9 @@ namespace Strategy.Units
             RefreshMobility(_combat);
         }
 
+        internal void ApplyNetworkPose(CoverGrade cover, InfantryPosture posture)
+        { Cover = cover; Posture = posture; }
+
         internal void RestorePressure(float amount, float delay)
         {
             _pressure = Mathf.Clamp01(amount);

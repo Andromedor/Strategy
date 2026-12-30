@@ -50,7 +50,7 @@ Command pipeline:
 - `PlayerCommand` описує рух, атаку, будівництво, виробництво та покращення. Через `PlayerCommand.Order` також передаються AttackMove, Hold, Stance, Capture, Research, Rearm, Reinforce і Retreat. Нові значення додано в кінець переліку.
 - `CommandDispatcher` приймає команди від локального гравця, AI або майбутнього network bridge.
 - `PlayerCommandExecutor` виконує команди після validation.
-- `NetworkCommandBridge` залишений як точка входу для server-authoritative online v1.
+- `NetworkCommandBridge` виконує віддалені накази на авторитетному хості.
 
 Перевага такого підходу: AI, local player і remote player можуть використовувати однакові правила. Це зменшує ризик, що online або AI будуть обходити economy/placement/team validation.
 
@@ -242,7 +242,7 @@ AI цілі:
 
 Команда/альянс програє, якщо не має живих звичайних будівель. `MatchResultPanelUI` показує Victory/Defeat локальному гравцю і дає повернення в меню.
 
-## 14. Main menu, lobby і online foundation
+## 14. Main menu, lobby і online v1
 
 `GameMenuController` керує:
 
@@ -263,13 +263,13 @@ Offline match:
 - AI difficulty тільки для ботів;
 - starting resources.
 
-Online foundation:
+Online v1:
 
-- `NetworkSessionService` - host/join lobby entry;
-- `NetworkCommandBridge` - майбутнє виконання remote commands через server authority;
-- AI в online має працювати на host.
+- `NetworkSessionService` - приватне лобі Unity MPS/Relay з кодом запрошення;
+- `NetworkCommandBridge` - запуск матчу, перевірка віддалених наказів та передача стану;
+- `OnlineWorldReplication` - репліки зі стабільними ID та фільтрацією за видимістю; AI, економіка і симуляція працюють на хості.
 
-Для реального Relay/Lobby потрібен налаштований Unity Services Project ID.
+Для Relay потрібен налаштований Unity Services Project ID. v1 підтримує двох людей у різних альянсах і додаткових ботів. Обмеження й перевірки: `Docs/ONLINE_MULTIPLAYER.md`.
 
 ## 15. Save/load
 
@@ -402,7 +402,7 @@ PlayMode coverage має закривати:
 
 ## 23. Відомі обмеження
 
-- Online foundation є, але повний Relay/Lobby потребує Unity Services Project ID.
+- Online v1 перевірено у двох локальних Windows-процесах через Loopback і Unity Relay; великі матчі, reconnect та FFA ще не підтверджені.
 - Save/load v3 не зберігає активні projectile-и та точні NavMesh paths.
 - Старі legacy-сейви без construction-state не можуть точно відрізнити “пошкоджена будівля” від “construction HP cap”; нові сейви це вже зберігають явно.
 - UI builder-и мають використовуватись обережно: якщо дизайнер вручну міняє scene hierarchy, builder може перебудувати частину ієрархії.

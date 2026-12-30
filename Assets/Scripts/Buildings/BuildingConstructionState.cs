@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using Strategy.Data;
 using UnityEngine;
@@ -34,6 +35,7 @@ namespace Strategy.Buildings
 
         private void Update()
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             if (!_isUnderConstruction)
                 return;
 

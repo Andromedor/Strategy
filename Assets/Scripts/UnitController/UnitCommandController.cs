@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System.Collections.Generic;
 using Strategy.Buildings;
 using Strategy.Core;
@@ -427,7 +428,7 @@ namespace Strategy.Units
                 targets,
                 targetPoint);
 
-            CommandDispatcher.Dispatch(command, ExecuteMoveCommand);
+            CommandDispatcher.Dispatch(command, NetworkSessionService.IsOnline ? PlayerCommandExecutor.Execute : ExecuteMoveCommand);
         }
 
         private bool ExecuteMoveCommand(PlayerCommand command)

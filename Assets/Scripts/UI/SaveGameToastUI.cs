@@ -28,11 +28,13 @@ namespace Strategy.UI
         private void OnEnable()
         {
             SaveGameManager.SaveStatusMessage += Show;
+            Strategy.Networking.NetworkSessionService.StatusChanged += Show;
         }
 
         private void OnDisable()
         {
             SaveGameManager.SaveStatusMessage -= Show;
+            Strategy.Networking.NetworkSessionService.StatusChanged -= Show;
         }
 
         public void Show(string message)

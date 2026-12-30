@@ -16,15 +16,17 @@ namespace Strategy.Buildings
             BuildingPlacementGridConfig gridConfig,
             LayerMask blockMask,
             int searchRadiusCells,
-            out GameObject building)
+            out GameObject building, bool exactPlacement = false)
         {
             building = null;
 
             if (command.BuildingData == null || command.BuildingData.Prefab == null)
                 return false;
 
-            Vector2Int preferredCell = BuildingGridPlacementService.WorldToCell(command.TargetPosition, gridConfig);
-            int rotationSteps = 0;
+            int rotationSteps = exactPlacement ? BuildingGridPlacementService.NormalizeRotationSteps(command.Option) : 0;
+            Vector2Int preferredCell = exactPlacement
+                ? BuildingGridPlacementService.WorldToPlacementOriginCell(command.BuildingData, command.TargetPosition, rotationSteps, gridConfig)
+                : BuildingGridPlacementService.WorldToCell(command.TargetPosition, gridConfig);
 
             if (!TryFindValidCell(
                     command.BuildingData,
@@ -50,7 +52,7 @@ namespace Strategy.Buildings
                 targetCell,
                 rotationSteps,
                 gridConfig);
-            position.y = command.TargetPosition.y;
+            if (!exactPlacement) position.y = command.TargetPosition.y;
 
             building = Object.Instantiate(
                 command.BuildingData.Prefab,

@@ -1,16 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using Strategy.Core;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
-using Unity.Networking.Transport.Relay;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
-using Unity.Services.Lobbies;
-using Unity.Services.Lobbies.Models;
-using Unity.Services.Relay;
-using Unity.Services.Relay.Models;
+using Unity.Services.Multiplayer;
 using UnityEngine;
 
 namespace Strategy.Networking
@@ -20,181 +15,217 @@ namespace Strategy.Networking
         public bool Success { get; }
         public string JoinCode { get; }
         public string Message { get; }
-
         private NetworkSessionResult(bool success, string joinCode, string message)
         {
-            Success = success;
-            JoinCode = joinCode;
-            Message = message;
+            Success = success; JoinCode = joinCode; Message = message;
         }
-
-        public static NetworkSessionResult Ok(string joinCode, string message)
-        {
-            return new NetworkSessionResult(true, joinCode, message);
-        }
-
-        public static NetworkSessionResult Fail(string message)
-        {
-            return new NetworkSessionResult(false, string.Empty, message);
-        }
+        public static NetworkSessionResult Ok(string code, string message) => new(true, code, message);
+        public static NetworkSessionResult Fail(string message) => new(false, string.Empty, message);
     }
 
+    // MPS володіє запуском NGO для Relay. Прямий локальний транспорт використовується тільки для
+    // перевірки того самого ігрового протоколу без Unity Cloud.
     public static class NetworkSessionService
     {
-#if UNITY_WEBGL
-        private const string RelayConnectionType = "wss";
-#else
-        private const string RelayConnectionType = "dtls";
-#endif
-
-        private const string RelayJoinCodeKey = "relay_join_code";
-        private const string MapIdKey = "map_id";
-        private const string TeamModeKey = "team_mode";
-        private const string StartingResourcesKey = "starting_resources";
+        private static ISession _session;
+        private static bool _busy, _leaving, _returning;
+        public static event Action<string> StatusChanged;
+        internal static void Report(string message) => StatusChanged?.Invoke(message);
+        public static bool IsOnline => NetworkCommandBridge.Active != null &&
+                                       NetworkCommandBridge.Active.SessionActive;
+        public static bool IsReplica => MatchLaunchContext.CurrentConfig?.Mode == MatchLaunchMode.OnlineClient;
+        public static bool SimulationAllowed => !_returning && !_leaving && !IsReplica &&
+            (!IsOnline || NetworkCommandBridge.Active.MatchReady);
 
         public static async Task<NetworkSessionResult> HostLobbyAsync(MatchLaunchConfig config)
         {
-            if (config == null)
-                return NetworkSessionResult.Fail("Match config is missing.");
-
+            if (_busy || _leaving || IsOnline) return NetworkSessionResult.Fail("Сесію вже відкрито.");
+            if (!ValidateHostConfig(config, out string error)) return NetworkSessionResult.Fail(error);
+            _busy = true;
             try
             {
-                NetworkManager networkManager = EnsureNetworkManager();
                 await InitializeUnityServices();
-
-                int maxConnections = Mathf.Max(1, config.Teams.Count - 1);
-                Allocation allocation = await RelayService.Instance.CreateAllocationAsync(maxConnections);
-                string relayJoinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
-                ConfigureTransport(networkManager, allocation);
-
-                Lobby lobby = await LobbyService.Instance.CreateLobbyAsync(
-                    BuildLobbyName(config),
-                    Mathf.Max(2, config.Teams.Count),
-                    new CreateLobbyOptions
-                    {
-                        IsPrivate = false,
-                        Data = BuildLobbyData(config, relayJoinCode)
-                    });
-
-                AttachHeartbeat(networkManager.gameObject, lobby.Id);
-
-                if (!networkManager.StartHost())
-                    return NetworkSessionResult.Fail("NetworkManager.StartHost failed.");
-
-                return NetworkSessionResult.Ok(lobby.LobbyCode, "Lobby created. Code: " + lobby.LobbyCode);
+                var bridge = EnsureNetworkManager();
+                bridge.PrepareHost(config);
+                var options = new SessionOptions { MaxPlayers = 2, IsPrivate = true }.WithRelayNetwork();
+                _session = await MultiplayerService.Instance.CreateSessionAsync(options);
+                return NetworkSessionResult.Ok(_session.Code, "Код запрошення: " + _session.Code);
             }
             catch (Exception exception)
             {
-                return NetworkSessionResult.Fail("Online host failed: " + exception.Message);
+                await LeaveAsync();
+                return NetworkSessionResult.Fail("Не вдалося створити мережеву сесію: " + exception.Message);
+            }
+            finally { _busy = false; }
+        }
+
+        public static async Task<NetworkSessionResult> JoinLobbyAsync(string code)
+        {
+            if (_busy || _leaving || IsOnline) return NetworkSessionResult.Fail("Сесію вже відкрито.");
+            if (string.IsNullOrWhiteSpace(code)) return NetworkSessionResult.Fail("Введіть код запрошення.");
+            _busy = true;
+            try
+            {
+                await InitializeUnityServices();
+                EnsureNetworkManager().PrepareClient();
+                _session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code.Trim());
+                return NetworkSessionResult.Ok(_session.Code, "Підключення, очікуємо підтвердження господаря…");
+            }
+            catch (Exception exception)
+            {
+                await LeaveAsync();
+                return NetworkSessionResult.Fail("Не вдалося приєднатися: " + exception.Message);
+            }
+            finally { _busy = false; }
+        }
+
+        public static bool TryStartMatch(out string message)
+        {
+            var bridge = NetworkCommandBridge.Active;
+            if (!bridge) { message = "Немає мережевої сесії."; return false; }
+            return bridge.TryStartMatch(out message);
+        }
+
+        // Для двох окремих локальних процесів; не вимагає аутентифікації чи Relay.
+        public static bool HostDirect(MatchLaunchConfig config, ushort port, out string message)
+        {
+            if (IsOnline || _busy || _leaving) { message = "Сесію вже відкрито."; return false; }
+            if (!ValidateHostConfig(config, out message)) return false;
+            var bridge = EnsureNetworkManager();
+            bridge.PrepareHost(config);
+            var manager = bridge.GetComponent<NetworkManager>();
+            manager.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", port, "127.0.0.1");
+            if (manager.StartHost()) { message = "Local host listening."; return true; }
+            bridge.StopSession();
+            message = "Unable to start local host.";
+            return false;
+        }
+
+        public static bool JoinDirect(ushort port, out string message)
+        {
+            if (IsOnline || _busy || _leaving) { message = "Сесію вже відкрито."; return false; }
+            var bridge = EnsureNetworkManager();
+            bridge.PrepareClient();
+            var manager = bridge.GetComponent<NetworkManager>();
+            manager.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", port);
+            if (manager.StartClient()) { message = "Local client connecting."; return true; }
+            bridge.StopSession();
+            message = "Unable to start local client.";
+            return false;
+        }
+
+        public static async Task LeaveAsync()
+        {
+            if (_leaving) { while (_leaving) await Task.Yield(); return; }
+            _leaving = true;
+            try
+            {
+                var bridge = NetworkCommandBridge.Active;
+                if (bridge) bridge.StopSession();
+                var session = _session;
+                _session = null;
+                Task cleanup = session != null && session.IsHost ? session.AsHost().DeleteAsync() : session?.LeaveAsync();
+                if (cleanup != null)
+                {
+                    if (await Task.WhenAny(cleanup, Task.Delay(5000)) == cleanup)
+                        await cleanup;
+                    else
+                    {
+                        Debug.LogWarning("Online session cleanup timed out; shutting down local transport.");
+                        _ = ObserveCleanup(cleanup);
+                    }
+                }
+            }
+            catch (SessionException e) when (e.Error == SessionError.SessionNotFound)
+            {
+                // Інша сторона вже закрила лобі; бажаний стан досягнуто.
+            }
+            catch (Exception e) { Debug.LogWarning("Online session cleanup: " + e.Message); }
+            finally
+            {
+                if (NetworkManager.Singleton && NetworkManager.Singleton.IsListening)
+                    NetworkManager.Singleton.Shutdown();
+                if (MatchLaunchContext.CurrentConfig?.IsOnline == true) MatchLaunchContext.Clear();
+                _leaving = false;
             }
         }
 
-        public static async Task<NetworkSessionResult> JoinLobbyAsync(string lobbyCode)
+        private static async Task ObserveCleanup(Task cleanup)
         {
-            if (string.IsNullOrWhiteSpace(lobbyCode))
-                return NetworkSessionResult.Fail("Lobby code is empty.");
+            try { await cleanup; } catch (Exception e) { Debug.LogWarning("Online cleanup: " + e.Message); }
+        }
 
-            try
+        public static async void ReturnToMenu(string scene = "MainMenu")
+        {
+            if (_returning) return;
+            _returning = true;
+            await LeaveAsync();
+            MatchLaunchContext.Clear();
+            Time.timeScale = 1;
+            var loading = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(scene);
+            if (loading != null) while (!loading.isDone) await Task.Yield();
+            _returning = false;
+        }
+
+        public static bool ValidateHostConfig(MatchLaunchConfig config, out string message)
+        {
+            message = "Для онлайн v1 оберіть 2 людей з різних альянсів; інші місця — боти або відкриті.";
+            if (config == null || config.Mode != MatchLaunchMode.OnlineHost || config.Map == null ||
+                config.Map.ScenePath.Contains("MechanicsRange") || config.Teams.Count < 2 || config.Teams.Count > 8) return false;
+            var teams = new System.Collections.Generic.HashSet<Strategy.Units.TeamType>();
+            var points = new System.Collections.Generic.HashSet<int>();
+            TeamLaunchSlot first = null, second = null;
+            foreach (var slot in config.Teams)
             {
-                NetworkManager networkManager = EnsureNetworkManager();
-                await InitializeUnityServices();
-
-                Lobby lobby = await LobbyService.Instance.JoinLobbyByCodeAsync(lobbyCode.Trim());
-                if (lobby.Data == null ||
-                    !lobby.Data.TryGetValue(RelayJoinCodeKey, out DataObject relayCodeData) ||
-                    string.IsNullOrWhiteSpace(relayCodeData.Value))
+                if (slot == null || slot.Team == Strategy.Units.TeamType.Neutral ||
+                    !teams.Add(slot.Team) || !points.Add(slot.SpawnSlotIndex) || slot.AllianceId <= 0) return false;
+                switch (slot.Controller)
                 {
-                    return NetworkSessionResult.Fail("Lobby does not contain Relay connection data.");
+                    case TeamControllerKind.LocalHuman: if (first != null) return false; first = slot; break;
+                    case TeamControllerKind.RemoteHuman: if (second != null) return false; second = slot; break;
+                    case TeamControllerKind.AI: break;
+                    default: return false;
                 }
-
-                JoinAllocation allocation = await RelayService.Instance.JoinAllocationAsync(relayCodeData.Value);
-                ConfigureTransport(networkManager, allocation);
-
-                return networkManager.StartClient()
-                    ? NetworkSessionResult.Ok(lobby.LobbyCode, "Connected to lobby " + lobby.LobbyCode)
-                    : NetworkSessionResult.Fail("NetworkManager.StartClient failed.");
             }
-            catch (Exception exception)
-            {
-                return NetworkSessionResult.Fail("Online join failed: " + exception.Message);
-            }
+            if (first == null || second == null || first.Team != config.LocalTeam ||
+                first.AllianceId == second.AllianceId) return false;
+            foreach (var slot in config.Teams)
+                if (slot.AllianceId != first.AllianceId && slot.AllianceId != second.AllianceId) return false;
+            message = "";
+            return true;
         }
 
         private static async Task InitializeUnityServices()
         {
-            await UnityServices.InitializeAsync();
+            var options = new InitializationOptions();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var args = Environment.GetCommandLineArgs();
+            int profile = Array.IndexOf(args, "-strategyOnlineProfile");
+            if (profile >= 0 && profile + 1 < args.Length) options.SetProfile(args[profile + 1]);
+#endif
+            await UnityServices.InitializeAsync(options);
             if (!AuthenticationService.Instance.IsSignedIn)
                 await AuthenticationService.Instance.SignInAnonymouslyAsync();
         }
 
-        private static NetworkManager EnsureNetworkManager()
+        private static NetworkCommandBridge EnsureNetworkManager()
         {
-            NetworkManager networkManager = NetworkManager.Singleton;
-            if (networkManager != null)
-                return networkManager;
-
-            GameObject root = new("NetworkManager");
-            UnityEngine.Object.DontDestroyOnLoad(root);
-
-            networkManager = root.AddComponent<NetworkManager>();
-            UnityTransport transport = root.AddComponent<UnityTransport>();
-            networkManager.NetworkConfig = new NetworkConfig
+            var manager = NetworkManager.Singleton;
+            if (!manager)
             {
-                NetworkTransport = transport,
-                EnableSceneManagement = true
-            };
-            root.AddComponent<NetworkCommandBridge>();
-            return networkManager;
-        }
-
-        private static UnityTransport GetTransport(NetworkManager networkManager)
-        {
-            if (!networkManager.TryGetComponent(out UnityTransport transport))
-                transport = networkManager.gameObject.AddComponent<UnityTransport>();
-
-            transport.UseWebSockets = RelayConnectionType.StartsWith("ws", StringComparison.Ordinal);
-            networkManager.NetworkConfig.NetworkTransport = transport;
-            return transport;
-        }
-
-        private static void ConfigureTransport(NetworkManager networkManager, Allocation allocation)
-        {
-            UnityTransport transport = GetTransport(networkManager);
-            transport.SetRelayServerData(allocation.ToRelayServerData(RelayConnectionType));
-        }
-
-        private static void ConfigureTransport(NetworkManager networkManager, JoinAllocation allocation)
-        {
-            UnityTransport transport = GetTransport(networkManager);
-            transport.SetRelayServerData(allocation.ToRelayServerData(RelayConnectionType));
-        }
-
-        private static Dictionary<string, DataObject> BuildLobbyData(MatchLaunchConfig config, string relayJoinCode)
-        {
-            DataObject.VisibilityOptions publicData = DataObject.VisibilityOptions.Public;
-            DataObject.VisibilityOptions memberData = DataObject.VisibilityOptions.Member;
-            return new Dictionary<string, DataObject>
-            {
-                [RelayJoinCodeKey] = new(memberData, relayJoinCode),
-                [MapIdKey] = new(publicData, config.MapId),
-                [TeamModeKey] = new(publicData, config.TeamMode.ToString()),
-                [StartingResourcesKey] = new(publicData, config.Teams.Count > 0 ? config.Teams[0].StartingResources.ToString() : "0")
-            };
-        }
-
-        private static string BuildLobbyName(MatchLaunchConfig config)
-        {
-            string mapName = config.Map != null ? config.Map.DisplayName : config.MapId;
-            return string.IsNullOrWhiteSpace(mapName) ? "RTS Skirmish" : "RTS - " + mapName;
-        }
-
-        private static void AttachHeartbeat(GameObject target, string lobbyId)
-        {
-            NetworkLobbyHeartbeat heartbeat = target.GetComponent<NetworkLobbyHeartbeat>();
-            if (heartbeat == null)
-                heartbeat = target.AddComponent<NetworkLobbyHeartbeat>();
-
-            heartbeat.Initialize(lobbyId);
+                GameObject root = new("Strategy Network");
+                UnityEngine.Object.DontDestroyOnLoad(root);
+                manager = root.AddComponent<NetworkManager>();
+                UnityTransport transport = root.AddComponent<UnityTransport>();
+                manager.NetworkConfig = new NetworkConfig { NetworkTransport = transport, EnableSceneManagement = true };
+            }
+            if (!manager.TryGetComponent(out UnityTransport existing))
+                existing = manager.gameObject.AddComponent<UnityTransport>();
+            manager.NetworkConfig.NetworkTransport = existing;
+            manager.NetworkConfig.EnableSceneManagement = true;
+            if (!manager.TryGetComponent(out NetworkCommandBridge bridge))
+                bridge = manager.gameObject.AddComponent<NetworkCommandBridge>();
+            return bridge;
         }
     }
 }

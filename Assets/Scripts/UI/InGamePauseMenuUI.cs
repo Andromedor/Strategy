@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System.Collections.Generic;
 using Strategy.Core;
 using Strategy.Maps;
@@ -110,12 +111,16 @@ namespace Strategy.UI
         public void Open()
         {
             _previousTimeScale = Time.timeScale;
-            if (_pauseTimeScale)
+            if (_pauseTimeScale && !NetworkSessionService.IsOnline)
                 Time.timeScale = 0f;
 
             SetVisible(true, restoreTimeScale: false);
             OpenMainPanel();
-            RefreshSaveList();
+            bool local = !NetworkSessionService.IsOnline;
+            if (_saveButton) _saveButton.interactable = local;
+            if (_openLoadButton) _openLoadButton.interactable = local;
+            if (local) RefreshSaveList();
+            else SetStatus("Мережева гра не ставиться на паузу.");
         }
 
         public void Close()
@@ -157,6 +162,7 @@ namespace Strategy.UI
 
         private void OpenLoadPanel()
         {
+            if (NetworkSessionService.IsOnline) return;
             if (_mainPanel != null)
                 _mainPanel.SetActive(false);
 
@@ -218,6 +224,7 @@ namespace Strategy.UI
 
         private void LoadSelectedSave()
         {
+            if (NetworkSessionService.IsOnline) return;
             ResolveDependencies();
 
             if (_selectedSaveIndex < 0 || _selectedSaveIndex >= _saveFiles.Count)
@@ -248,13 +255,15 @@ namespace Strategy.UI
         private void ReturnToMainMenu()
         {
             ResumeTimeScale();
+            if (NetworkSessionService.IsOnline) { NetworkSessionService.ReturnToMenu(_mainMenuSceneName); return; }
             MatchLaunchContext.Clear();
             SceneManager.LoadSceneAsync(_mainMenuSceneName, LoadSceneMode.Single);
         }
 
-        private void QuitGame()
+        private async void QuitGame()
         {
             ResumeTimeScale();
+            if (NetworkSessionService.IsOnline) await NetworkSessionService.LeaveAsync();
 
 #if UNITY_EDITOR
             EditorApplication.isPlaying = false;

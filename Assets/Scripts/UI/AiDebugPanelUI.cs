@@ -27,7 +27,8 @@ namespace Strategy.UI
 
         private void Awake()
         {
-            bool shouldShow = Application.isEditor || _showInDevelopmentBuild && Debug.isDebugBuild;
+            bool shouldShow = !Strategy.Networking.NetworkSessionService.IsOnline &&
+                (Application.isEditor || _showInDevelopmentBuild && Debug.isDebugBuild);
             GameObject root = _root != null ? _root : gameObject;
             root.SetActive(shouldShow);
             PopulateDropdowns();
@@ -64,11 +65,13 @@ namespace Strategy.UI
 
         private void ToggleAi()
         {
+            if (Strategy.Networking.NetworkSessionService.IsOnline) return;
             AiRuntimeSettings.SetAllAiEnabled(!AiRuntimeSettings.IsAiEnabled);
         }
 
         private void SpawnMatch()
         {
+            if (Strategy.Networking.NetworkSessionService.IsOnline) return;
             MatchStartSpawner spawner = FindAnyObjectByType<MatchStartSpawner>();
             if (spawner == null)
             {

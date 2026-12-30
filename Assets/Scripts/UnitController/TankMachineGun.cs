@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using Strategy.Core;
 using Strategy.Data;
@@ -79,6 +80,7 @@ namespace Strategy.Units
 
         private void LateUpdate()
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             if (Time.deltaTime <= 0f) return;
             if (_owner == null || !_owner.isActiveAndEnabled || _owner.IsDead)
             {

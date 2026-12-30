@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using System.Collections;
 using Strategy.Buildings;
@@ -155,6 +156,8 @@ namespace Strategy.Units
         public bool IsDead => _health != null && _health.IsDead;
         public bool IsAiming => _aimTarget != null || _currentAttackTarget != null;
         internal Transform ManualAttackTarget => _manualAttackTarget;
+        internal Transform NetworkAimTarget => _aimTarget != null ? _aimTarget : _currentAttackTarget;
+        internal void ApplyNetworkAim(Transform target) => _aimTarget = target;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -260,6 +263,7 @@ namespace Strategy.Units
         /// </summary>
         public void TakeDamage(float damage)
         {
+            if (NetworkSessionService.IsReplica) return;
             if (_health == null || _health.IsDead || damage <= 0f)
                 return;
 

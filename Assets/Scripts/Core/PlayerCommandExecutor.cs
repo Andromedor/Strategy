@@ -17,6 +17,7 @@ namespace Strategy.Core
         {
             return command.Type switch
             {
+                PlayerCommandType.BuildStructure => Object.FindAnyObjectByType<BuildingPlacementManager>(FindObjectsInactive.Include)?.ExecuteOnlineBuild(command) ?? false,
                 PlayerCommandType.Research => ExecuteResearch(command),
                 PlayerCommandType.Retreat or PlayerCommandType.Reinforce or
                 PlayerCommandType.Rearm or PlayerCommandType.Capture or PlayerCommandType.Hold or PlayerCommandType.Stance => ExecuteSquadOrder(command),

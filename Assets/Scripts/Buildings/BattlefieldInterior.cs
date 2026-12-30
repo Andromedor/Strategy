@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System.Collections.Generic;
 using Strategy.Units;
 using Strategy.Core;
@@ -128,6 +129,7 @@ namespace Strategy.Buildings
 
         public void TakeDamage(float damage)
         {
+            if (NetworkSessionService.IsReplica) return;
             if (IsDestroyed || damage <= 0f) return;
             if (_ownedHealth){_ownedHealth.TakeDamage(damage);return;}
             RestoreHealth(_health - damage);

@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using System.Collections.Generic;
 using Strategy.Buildings;
@@ -52,6 +53,7 @@ namespace Strategy.Core
         /// <summary>Перевіряє, чи одна зі сторін втратила всі бойові будівлі, але тільки після повного стартового спавну матчу.</summary>
         public void Evaluate()
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             if (_isEnded || MatchLaunchContext.HasPendingSaveLoad || Time.time < _startTime + _startEvaluationDelay)
                 return;
 
@@ -92,6 +94,12 @@ namespace Strategy.Core
                 EndMatch(new MatchResult(MatchResultKind.Defeat, localTeam));
             else if (!hostileAlive)
                 EndMatch(new MatchResult(MatchResultKind.Victory, localTeam));
+        }
+
+        internal static void ApplyOnlineResult(bool victory)
+        {
+            var system = FindAnyObjectByType<MatchVictorySystem>();
+            if (system != null) system.EndMatch(new MatchResult(victory ? MatchResultKind.Victory : MatchResultKind.Defeat, LocalPlayerContext.LocalTeam));
         }
 
         private void OnBuildingDestroyed(GameObject building)

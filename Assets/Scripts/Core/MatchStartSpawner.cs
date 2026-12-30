@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using System.Collections.Generic;
 using Strategy.Buildings;
@@ -57,6 +58,7 @@ namespace Strategy.Core
         [ContextMenu("Force Spawn All")]
         public bool SpawnAll()
         {
+            if (NetworkSessionService.IsReplica) return false;
             if (_hasSpawned)
             {
                 Debug.LogWarning("MatchStartSpawner: spawn already completed.");

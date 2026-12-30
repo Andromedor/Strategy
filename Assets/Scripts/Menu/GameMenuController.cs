@@ -127,6 +127,7 @@ namespace Strategy.Menu
             if (_customResourcesInput != null)
                 _customResourcesLabel = _customResourcesInput.transform.parent?.Find("CustomResourcesInputLabel")?.gameObject;
             BindButtons();
+            NetworkSessionService.StatusChanged += SetStatus;
             PopulateModeOptions();
             PopulateDifficultyOptions();
             PopulateResourceOptions();
@@ -149,6 +150,7 @@ namespace Strategy.Menu
 
         private void OnDestroy()
         {
+            NetworkSessionService.StatusChanged -= SetStatus;
             UnbindButtons();
         }
 
@@ -236,12 +238,16 @@ namespace Strategy.Menu
             RefreshMaps();
         }
 
-        private void OpenOnlineHostSetup()
+        private async void OpenOnlineHostSetup()
         {
+            if (NetworkSessionService.IsOnline) await NetworkSessionService.LeaveAsync();
             _activeSetupMode = MatchLaunchMode.OnlineHost;
             ClearPendingOnlineLobby();
             ShowPanel(_skirmishPanel);
             RefreshMaps();
+            if (_slotControllerDropdowns.Count > 1)
+                _slotControllerDropdowns[1]?.SetValueWithoutNotify(0);
+            RefreshSlotRows();
         }
 
         private void OpenLoadPanel()
@@ -389,7 +395,7 @@ namespace Strategy.Menu
             _localSpawnIndex = 0;
             int active = ResolveActiveSlotCount(SelectedMap, SelectedTeamMode);
             for (int i = 0; i < _slotControllerDropdowns.Count; i++)
-                _slotControllerDropdowns[i]?.SetValueWithoutNotify(i == 0 ? 0 : i < active ? 1 : 2);
+                _slotControllerDropdowns[i]?.SetValueWithoutNotify(i == 0 || (i == 1 && _activeSetupMode == MatchLaunchMode.OnlineHost) ? 0 : i < active ? 1 : 2);
             ResetSlotTeamsForMode();
             if (SelectedMap != null && _resourcesDropdown != null)
             {
@@ -667,12 +673,20 @@ namespace Strategy.Menu
 
         private async void HostOnlineMatch()
         {
-            if (_pendingOnlineHostConfig != null && !string.IsNullOrWhiteSpace(_createdLobbyCode))
+            if (_pendingOnlineHostConfig != null && NetworkSessionService.IsOnline)
             {
-                MatchLaunchContext.SetConfig(_pendingOnlineHostConfig);
-                LoadMap(_pendingOnlineHostConfig.Map);
+                if (!SameOnlineConfig(BuildConfig(MatchLaunchMode.OnlineHost), _pendingOnlineHostConfig))
+                {
+                    await NetworkSessionService.LeaveAsync();
+                    ClearPendingOnlineLobby();
+                    SetStatus("Налаштування змінено. Створіть нове lobby.");
+                    return;
+                }
+                NetworkSessionService.TryStartMatch(out string message);
+                SetStatus(message);
                 return;
             }
+            ClearPendingOnlineLobby();
 
             MatchLaunchConfig config = BuildConfig(MatchLaunchMode.OnlineHost);
             if (!ValidateConfig(config))
@@ -691,6 +705,20 @@ namespace Strategy.Menu
             GUIUtility.systemCopyBuffer = result.JoinCode;
             SetStatus("Код lobby: " + result.JoinCode + " (скопійовано). Натисни запуск, коли другий гравець підключиться.");
             SetButtonLabel(_hostOnlineButton, "ЗАПУСТИТИ МАТЧ");
+        }
+
+        private static bool SameOnlineConfig(MatchLaunchConfig current, MatchLaunchConfig original)
+        {
+            if (current == null || original == null || current.MapId != original.MapId || current.TeamMode != original.TeamMode ||
+                current.Teams.Count != original.Teams.Count) return false;
+            for (int i = 0; i < current.Teams.Count; i++)
+            {
+                var a = current.Teams[i]; var b = original.Teams[i];
+                if (a.Team != b.Team || a.AllianceId != b.AllianceId || a.Controller != b.Controller ||
+                    a.SpawnSlotIndex != b.SpawnSlotIndex || a.StartingResources != b.StartingResources || a.AiDifficulty != b.AiDifficulty)
+                    return false;
+            }
+            return true;
         }
 
         private async void JoinOnlineMatch()
@@ -1147,6 +1175,9 @@ namespace Strategy.Menu
         {
             if (panel != _skirmishPanel || _activeSetupMode != MatchLaunchMode.OnlineHost)
                 ClearPendingOnlineLobby();
+            if (NetworkSessionService.IsOnline && panel != _onlinePanel &&
+                (panel != _skirmishPanel || _activeSetupMode != MatchLaunchMode.OnlineHost))
+                _ = NetworkSessionService.LeaveAsync();
 
             SetActive(_mainPanel, panel == _mainPanel);
             SetActive(_skirmishModePanel, panel == _skirmishModePanel);

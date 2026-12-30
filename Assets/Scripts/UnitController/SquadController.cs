@@ -247,6 +247,29 @@ namespace Strategy.Units
             return true;
         }
 
+        // Репліка ніколи не виконує маршрут, захоплення або поповнення сама.
+        internal void ApplyNetworkRoster(UnitCombat[] roster, int leader, int carrier, SquadOrder order,
+            SquadStance stance, Vector3 goal, Transform target, OutpostCaptureZone zone)
+        {
+            for (int i = 0; i < Members.Length; i++)
+            {
+                if (Members[i] == roster[i]) continue;
+                if (Members[i] && Members[i].Squad == this) Members[i].Squad = null;
+                Members[i] = roster[i];
+                if (Members[i]) { Members[i].Squad = this; Members[i].Role = Data.Slots[i]; }
+            }
+            Count = 0;
+            foreach (var member in Members) if (member) Count++;
+            Leader = leader >= 0 && leader < Members.Length && Members[leader] ?
+                Members[leader] : Array.Find(Members, m => m);
+            Carrier = carrier >= 0 && carrier < Members.Length ? Members[carrier] : null;
+            Order = order;
+            Stance = stance;
+            Goal = goal;
+            Target = target;
+            Zone = zone;
+        }
+
         internal void RestoreOrder(SquadOrder order, Vector3 goal)
         {
             Order = order;

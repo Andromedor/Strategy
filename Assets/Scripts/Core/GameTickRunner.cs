@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -105,6 +106,7 @@ namespace Strategy.Core
 
         private void Update()
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             float tickDeltaTime = TickDeltaTime;
             _accumulator += Time.deltaTime;
 

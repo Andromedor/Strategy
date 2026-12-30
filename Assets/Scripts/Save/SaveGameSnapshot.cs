@@ -111,6 +111,8 @@ namespace Strategy.Save
     [Serializable]
     public struct BattlefieldInteriorSnapshot
     {
+        public int networkId;
+        public SerializableVector3 networkPosition;
         public string id;
         public float health;
     }
@@ -126,6 +128,9 @@ namespace Strategy.Save
     [Serializable]
     public struct UnitSnapshot
     {
+        public int networkId, aimTargetId;
+        public Strategy.Buildings.CoverGrade networkCover;
+        public InfantryPosture networkPosture;
         public string squadId;
         public int slot;
         public string unitId;
@@ -146,6 +151,7 @@ namespace Strategy.Save
     [Serializable]
     public struct GroundWeaponSnapshot
     {
+        public int networkId;
         public string weaponId;
         public int ownerUnitIndexPlusOne;
         public MagazineSnapshot magazine;
@@ -157,6 +163,7 @@ namespace Strategy.Save
     [Serializable]
     public sealed class BuildingSnapshot
     {
+        public int networkId;
         public string buildingId;
         public TeamType team;
         public SerializableVector3 position;
@@ -182,6 +189,7 @@ namespace Strategy.Save
     [Serializable]
     public struct OutpostSnapshot
     {
+        public int networkId;
         public string sceneName;
         public SerializableVector3 position;
         public bool hasOwner;

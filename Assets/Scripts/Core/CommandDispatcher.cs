@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using Strategy.Units;
 using UnityEngine;
@@ -31,6 +32,14 @@ namespace Strategy.Core
             // Без виконавця перевіряємо лише коректність параметрів команди.
             if (offlineExecutor == null)
                 return true;
+
+            if (NetworkSessionService.IsReplica)
+            {
+                if (NetworkCommandBridge.TryRelay(command)) return true;
+                CommandRejected?.Invoke(command, "Мережева команда недоступна.");
+                return false;
+            }
+            if (!NetworkSessionService.SimulationAllowed) return false;
 
             if (!offlineExecutor(command))
             {

@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using System.Collections.Generic;
 using Strategy.Core;
@@ -46,6 +47,7 @@ namespace Strategy.AI
 
         public void SpawnControllersForMatch()
         {
+            if (NetworkSessionService.IsReplica) return;
             MatchTeamSettings matchSettings = MatchTeamSettings.Active;
             if (matchSettings == null)
                 return;

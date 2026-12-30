@@ -199,10 +199,13 @@ namespace Strategy.Maps
             return found;
         }
 
-        public void CaptureExplored(List<FogExplorationSnapshot> result)
+        public void CaptureExplored(List<FogExplorationSnapshot> result) => CaptureExploredForTeam(result, null);
+
+        internal void CaptureExploredForTeam(List<FogExplorationSnapshot> result, TeamType? onlyTeam)
         {
             for (int t = 0; t < TeamCount; t++)
             {
+                if (onlyTeam.HasValue && (int)onlyTeam.Value != t) continue;
                 byte[] packed = new byte[(_width*_height+7)/8];
                 for (int i = 0; i < _visited[t].Length; i++)
                     if (_visited[t][i]) packed[i/8] |= (byte)(1 << (i%8));

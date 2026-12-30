@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System.Collections.Generic;
 using Strategy.Core;
 using Strategy.Buildings;
@@ -103,6 +104,7 @@ namespace Strategy.Buildings
 
         private void Update()
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             CleanupDestroyedEntries();
 
             Raising = null;
@@ -147,6 +149,7 @@ namespace Strategy.Buildings
 
         private void OnTriggerEnter(Collider other)
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             if (TryGetUnit(other, out UnitCombat unit))
                 AddTouch(_unitsInside, unit);
 
@@ -158,6 +161,7 @@ namespace Strategy.Buildings
 
         private void OnTriggerExit(Collider other)
         {
+            if (!NetworkSessionService.SimulationAllowed) return;
             if (TryGetUnit(other, out UnitCombat unit))
                 RemoveTouch(_unitsInside, unit);
 

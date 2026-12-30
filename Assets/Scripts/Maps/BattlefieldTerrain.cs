@@ -178,6 +178,16 @@ namespace Strategy.Maps
         }
 
         public void Capture(List<Vector4> sites) => sites.AddRange(_craters.Values);
+        internal void ApplyNetworkCraters(List<Vector4> sites)
+        {
+            if (sites == null) return;
+            foreach (var site in sites)
+            {
+                var key = new Vector2Int(Mathf.RoundToInt(site.x), Mathf.RoundToInt(site.z));
+                if (!_craters.TryGetValue(key, out var existing) || existing != site) Apply(site);
+            }
+        }
+
         public void Restore(List<Vector4> sites)
         {
             if (_craters.Count == 0 && (sites == null || sites.Count == 0)) return;

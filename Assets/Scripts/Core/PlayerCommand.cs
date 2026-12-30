@@ -81,7 +81,7 @@ namespace Strategy.Core
             TeamType team,
             int playerId,
             BuildingData buildingData,
-            Vector3 targetPosition)
+            Vector3 targetPosition, int rotationSteps = 0)
         {
             return new PlayerCommand(
                 PlayerCommandType.BuildStructure,
@@ -91,7 +91,7 @@ namespace Strategy.Core
                 targetPosition,
                 null,
                 buildingData,
-                null);
+                null, rotationSteps);
         }
 
         public static PlayerCommand ProduceUnit(

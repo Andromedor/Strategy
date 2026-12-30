@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System;
 using Strategy.Core;
 using UnityEngine;
@@ -52,6 +53,7 @@ namespace Strategy.Buildings
 
         public void TakeDamage(float damage)
         {
+            if (NetworkSessionService.IsReplica) return;
             if (_isDead || damage <= 0f)
                 return;
 

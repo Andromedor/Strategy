@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using Strategy.Core;
 using System.Collections;
 using TMPro;
@@ -77,6 +78,7 @@ namespace Strategy.UI
             if (_returnDelaySeconds > 0f)
                 yield return new WaitForSecondsRealtime(_returnDelaySeconds);
 
+            if (NetworkSessionService.IsOnline) { NetworkSessionService.ReturnToMenu(_mainMenuSceneName); yield break; }
             MatchLaunchContext.Clear();
             SceneManager.LoadSceneAsync(_mainMenuSceneName, LoadSceneMode.Single);
         }

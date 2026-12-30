@@ -1,3 +1,4 @@
+using Strategy.Networking;
 using System.Collections.Generic;
 using Strategy.Core;
 using Strategy.Buildings;
@@ -385,6 +386,14 @@ namespace Strategy.Buildings
             if (_previewObject == null || _currentBuildingData == null)
                 return;
 
+            if (NetworkSessionService.IsOnline)
+            {
+                var command = PlayerCommand.BuildStructure(ResolveCurrentTeam(), LocalPlayerContext.LocalPlayerId,
+                    _currentBuildingData, _previewObject.transform.position, _rotationSteps);
+                if (CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute)) EndPlacement();
+                return;
+            }
+
             if (!TrySpendPlacementCost())
                 return;
 
@@ -421,6 +430,23 @@ namespace Strategy.Buildings
         }
 
         /// <summary>Запускає стан будівництва для щойно розміщеної будівлі.</summary>
+        internal BuildingPlacementGridConfig OnlineGridConfig => _gridConfig;
+        internal LayerMask OnlineBlockMask => _blockMask;
+
+        internal bool ExecuteOnlineBuild(PlayerCommand command)
+        {
+            if (!NetworkSessionService.SimulationAllowed || command.BuildingData == null ||
+                _gridConfig == null || command.Option < 0 || command.Option > 3) return false;
+            var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+            if (!registry) return false;
+            bool allowed = false;
+            foreach (var id in new[] { "heavy_factory", "barracks", "ResearchCenter", "MedicalCenter",
+                "DefenseInfantry", "DefenseArmour", "DefenseArea", "InfantryShelter" })
+                if (registry.GetBuilding(id) == command.BuildingData) { allowed = true; break; }
+            if (!allowed) return false;
+            return BuildingCommandExecutor.TryExecuteBuildStructure(command, _gridConfig, _blockMask, 0, out _, true);
+        }
+
         private void BeginPlacedBuildingConstruction(GameObject building, BuildingData buildingData)
         {
             if (building == null)

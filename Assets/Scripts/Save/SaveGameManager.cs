@@ -142,6 +142,18 @@ namespace Strategy.Save
             }
         }
 
+        private TeamType? _networkViewer;
+        internal SaveGameSnapshot CaptureForNetwork(TeamType viewer)
+        {
+            _networkViewer = viewer;
+            try { return CaptureSnapshot(); }
+            finally { _networkViewer = null; }
+        }
+        private int OnlineId(GameObject actor) => _networkViewer.HasValue ?
+            Strategy.Networking.NetworkCommandBridge.CaptureEntityId(actor) : 0;
+        internal BuildingPlacementGridConfig NetworkGridConfig => _gridConfig;
+        internal void FocusReplicaCamera() => FocusCameraOnLocalBuilding(FindGameplayCamera());
+
         private SaveGameSnapshot CaptureSnapshot()
         {
             ResolveDependencies();
@@ -158,7 +170,7 @@ namespace Strategy.Save
             };
 
             CaptureTeams(config, snapshot);
-            CaptureCamera(snapshot);
+            if (!_networkViewer.HasValue) CaptureCamera(snapshot);
             CaptureResources(snapshot);
             CaptureBuildings(snapshot);
             CaptureUnits(snapshot);
@@ -166,8 +178,8 @@ namespace Strategy.Save
             CaptureOutposts(snapshot);
             if (BattlefieldTerrain.Active) BattlefieldTerrain.Active.Capture(snapshot.craters);
             foreach (var interior in BattlefieldInterior.All)
-                if (interior != null && !interior.IsOwnedStructure) snapshot.interiors.Add(new BattlefieldInteriorSnapshot { id = interior.name, health = interior.CurrentHealth });
-            FogOfWar.Active?.CaptureExplored(snapshot.fog);
+                if (interior != null && !interior.IsOwnedStructure) snapshot.interiors.Add(new BattlefieldInteriorSnapshot { id = interior.name, health = interior.CurrentHealth, networkId = OnlineId(interior.gameObject), networkPosition = new SerializableVector3(interior.transform.position) });
+            FogOfWar.Active?.CaptureExploredForTeam(snapshot.fog, _networkViewer);
             return snapshot;
         }
 
@@ -290,6 +302,10 @@ namespace Strategy.Save
                 _unitIndices[unit] = snapshot.units.Count;
                 snapshot.units.Add(new UnitSnapshot
                 {
+                    networkId = OnlineId(unit.gameObject),
+                    aimTargetId = unit.NetworkAimTarget ? OnlineId(unit.NetworkAimTarget.gameObject) : 0,
+                    networkCover = loadout != null ? loadout.Cover : default,
+                    networkPosture = loadout != null ? loadout.Posture : default,
                     squadId = unit.Squad?.Id,
                     slot = unit.Squad != null ? Array.IndexOf(unit.Squad.Members, unit) : -1,
                     unitId = unitId,
@@ -319,6 +335,7 @@ namespace Strategy.Save
                 if ((weapon.IsTemporaryLoot && weapon.LootRemaining <= 0f) || !_registry.TryGetId(weapon.Profile, out string id)) continue;
                 snapshot.weapons.Add(new GroundWeaponSnapshot
                 {
+                    networkId = OnlineId(weapon.gameObject),
                     weaponId = id,
                     ownerUnitIndexPlusOne = weapon.DropOwner != null && _unitIndices.TryGetValue(weapon.DropOwner.OwnerCombat, out int ownerIndex) ? ownerIndex + 1 : 0,
                     magazine = CaptureMagazine(weapon),
@@ -347,6 +364,7 @@ namespace Strategy.Save
                 BuildingConstructionState construction = health.GetComponent<BuildingConstructionState>();
                 BuildingSnapshot building = new()
                 {
+                    networkId = OnlineId(health.gameObject),
                     buildingId = buildingId,
                     team = team != null ? team.Team : TeamType.Neutral,
                     position = new SerializableVector3(health.transform.position),
@@ -400,6 +418,7 @@ namespace Strategy.Save
                 OutpostSaveState state = outpost.CaptureState();
                 snapshot.outposts.Add(new OutpostSnapshot
                 {
+                    networkId = OnlineId(outpost.gameObject),
                     sceneName = outpost.name,
                     position = new SerializableVector3(outpost.transform.position),
                     hasOwner = state.HasOwner,

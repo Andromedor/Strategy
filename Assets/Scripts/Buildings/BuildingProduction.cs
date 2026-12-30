@@ -113,6 +113,7 @@ namespace Strategy.Buildings
         /// </summary>
         public bool AddToQueue(ProductionItemData item)
         {
+            if (Strategy.Networking.NetworkSessionService.IsReplica) return false;
             if (BuildingConstructionState.IsConstructing(this))
                 return false;
 
@@ -238,6 +239,16 @@ namespace Strategy.Buildings
             results.Clear();
             foreach (ProductionItemData item in _queue)
                 results.Add(item);
+        }
+
+        internal void ApplyNetworkProduction(ProductionItemData current, float remaining, IReadOnlyList<ProductionItemData> queued)
+        {
+            _queue.Clear();
+            if (queued != null) foreach (var item in queued) if (IsValidProductionItem(item)) _queue.Enqueue(item);
+            _currentProductionItem = current;
+            _currentProductionDuration = current ? Mathf.Max(.01f, current.ProductionTime) : 0f;
+            _currentProductionElapsed = Mathf.Clamp(_currentProductionDuration - remaining, 0, _currentProductionDuration);
+            _isProducing = current != null || _queue.Count > 0;
         }
 
         public void RestoreProductionState(
