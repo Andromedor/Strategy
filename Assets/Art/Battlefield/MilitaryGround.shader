@@ -7,6 +7,8 @@ Shader "Strategy/Military Ground"
         _SurfaceDetail("Grass / Soil / Rock Height", 2D) = "gray" {}
         _SurfaceNormal("Detail Normal (RG)", 2D) = "gray" {}
         _SurfaceMask("Ambient / Smoothness Mask", 2D) = "white" {}
+        _GroundColorAtlas("Photographic surface colors", 2D) = "gray" {}
+        _PhotoDetail("Photographic color strength", Range(0,1)) = 0
         _MacroNoise("Macro Variation", 2D) = "gray" {}
         _DetailScale("Detail Repeats per Metre", Float) = 1.25
         _DetailAmount("Surface Detail", Range(0,1)) = .48
@@ -55,11 +57,12 @@ Shader "Strategy/Military Ground"
             TEXTURE2D(_SurfaceNormal); SAMPLER(sampler_SurfaceNormal);
             TEXTURE2D(_SurfaceMask); SAMPLER(sampler_SurfaceMask);
             TEXTURE2D(_MacroNoise); SAMPLER(sampler_MacroNoise);
+            TEXTURE2D(_GroundColorAtlas); SAMPLER(sampler_GroundColorAtlas);
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor;
             float _DetailScale;
-            half _DetailAmount, _MacroAmount, _NormalStrength, _Smoothness, _RockSlope, _WetHeight;
+            half _DetailAmount, _MacroAmount, _NormalStrength, _Smoothness, _RockSlope, _WetHeight, _PhotoDetail;
             CBUFFER_END
 
             struct Attributes
@@ -148,6 +151,15 @@ Shader "Strategy/Military Ground"
                     return result;
                 #endif
             }
+            half3 PhotoRatio(float2 tileUV, float2 dx, float2 dy, float2 tile, half3 meanColor)
+            {
+                half3 photo=SAMPLE_TEXTURE2D_GRAD(_GroundColorAtlas,sampler_GroundColorAtlas,tile*.5+tileUV,dx,dy).rgb;
+                half3 ratio=clamp(photo/max(meanColor,half3(.01h,.01h,.01h)),.48h,1.74h);
+                // Зберігаємо природний контраст фото, але не підсилюємо неприродні фіолетові плями
+                // від нормалізації слабшого синього каналу трави.
+                half luminance=dot(ratio,half3(.2126h,.7152h,.0722h));
+                return lerp(luminance.xxx,ratio,.42h);
+            }
             half4 Frag(Varyings i
                 #ifdef _WRITE_RENDERING_LAYERS
                 , out uint outRenderingLayers : SV_Target1
@@ -180,6 +192,38 @@ Shader "Strategy/Military Ground"
                 // Зберігаємо відбитки динамічних воронок у базовій текстурі.
                 half3 color=map*lerp(1,climate,_DetailAmount);
                 color*=1+(grain-.5h)*_DetailAmount*.68h;
+                // Фото реальної трави, землі й мінеральної поверхні зберігають їхній малюнок,
+                // але лише модулюють карту базового кольору, тож воронки і відмінності карт залишаються.
+                float2 repeatUV=i.positionWS.xz*.25+macro*.18;
+                const float padding=8.0/4096.0;
+                const float span=.5-2*padding;
+                float2 photoDX=ddx(repeatUV)*span,photoDY=ddy(repeatUV)*span;
+                float2 photoUV=padding+frac(repeatUV)*span;
+                // З mip 5 фільтр ширший за облямівку. Залишаємо його в межах тайла
+                // й згладжуємо перехід на стику, зберігаючи похідні до повторення UV.
+                float footprint=sqrt(max(dot(photoDX,photoDX),dot(photoDY,photoDY)));
+                float2 edgeDistance=min(photoUV,.5-photoUV);
+                half photoBlend=_PhotoDetail*saturate(min(edgeDistance.x,edgeDistance.y)/max(footprint,padding));
+                float inset=min(.25,footprint);
+                photoUV=clamp(photoUV,inset,.5-inset);
+                #if defined(SHADER_API_MOBILE)
+                    half dominant=max(weights.x,max(weights.y,weights.z));
+                    float2 tile=float2(0,0);
+                    half3 meanColor=half3(.338h,.316h,.118h);
+                    if(weights.x<dominant)
+                    {
+                        bool soil=weights.y>=dominant;
+                        tile=soil?float2(1,0):float2(0,1);
+                        meanColor=soil?half3(.263h,.229h,.200h):half3(.083h,.075h,.057h);
+                    }
+                    half3 photoRatio=PhotoRatio(photoUV,photoDX,photoDY,tile,meanColor);
+                    color*=lerp(1,photoRatio,photoBlend*.6h*smoothstep(.5h,.8h,dominant));
+                #else
+                    half3 grassPhoto=PhotoRatio(photoUV,photoDX,photoDY,float2(0,0),half3(.338h,.316h,.118h));
+                    half3 soilPhoto=PhotoRatio(photoUV,photoDX,photoDY,float2(1,0),half3(.263h,.229h,.200h));
+                    half3 rockPhoto=PhotoRatio(photoUV,photoDX,photoDY,float2(0,1),half3(.083h,.075h,.057h));
+                    color*=lerp(1,grassPhoto*weights.x+soilPhoto*weights.y+rockPhoto*weights.z,photoBlend);
+                #endif
                 color*=1+(macro.r-.5h)*_MacroAmount;
                 // Проєктуємо відхилення нормалі зі світових координат на дотичну площину схилу.
                 half3 perturb=half3(d.normal.x,0,d.normal.y);

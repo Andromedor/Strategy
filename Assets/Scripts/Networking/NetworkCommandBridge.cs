@@ -429,7 +429,7 @@ namespace Strategy.Networking
             }
             var target = _world.ServerResolve(wire.target);
             if (wire.target != 0 && !target) return false;
-            if ((wire.type is PlayerCommandType.MoveUnits or PlayerCommandType.AttackMove or PlayerCommandType.BuildStructure) &&
+            if ((wire.type is PlayerCommandType.MoveUnits or PlayerCommandType.AttackMove or PlayerCommandType.BuildStructure or PlayerCommandType.DefenseAttackPoint) &&
                 !PlayableMapBounds.ContainsXZ(wire.position, 0, 0)) return false;
             var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
             switch (wire.type)
@@ -447,6 +447,13 @@ namespace Strategy.Networking
                 case PlayerCommandType.AttackTarget:
                     if (!target) return false;
                     command = PlayerCommand.AttackTarget(team, player, targets, target.transform);
+                    break;
+                case PlayerCommandType.DefenseAttackPoint:
+                    // Клієнт вибирає місце на карті. Висоту вибуху визначає поверхня на хості.
+                    var origin = new Vector3(wire.position.x, 1000f, wire.position.z);
+                    if (target || !Physics.Raycast(origin, Vector3.down, out var ground, 2000f,
+                            LayerMask.GetMask("Ground"), QueryTriggerInteraction.Ignore)) return false;
+                    command = PlayerCommand.Order(wire.type, team, player, targets, ground.point);
                     break;
                 case PlayerCommandType.UpgradeOutpost:
                     if (!target) return false;

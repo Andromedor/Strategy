@@ -276,9 +276,17 @@ namespace Strategy.UI
                 var occupancy=defensive.GetComponent<BuildingGridOccupancy>();
                 var tower=defensive.GetComponent<DefenseEmplacement>();
                 var shelter=defensive.GetComponent<BattlefieldInterior>();
-                string detail=tower && tower.Profile
-                    ? $"Автоматична оборона | Дальність {tower.Profile.Range:0}\nВідновлення {tower.Profile.Interval:0.#} с"
-                    : shelter ? $"Піхотне укриття | Місць: {shelter.Capacity}" : "";
+                string detail = "";
+                if (tower && tower.Profile)
+                {
+                    bool isManual = tower.HasManualTarget || tower.HasManualPoint;
+                    string mode = isManual ? "Ручна ціль" : "Автооборона";
+                    string instruction = BattleTouchInput.Enabled ? "Тап: ціль | повторний тап: авто" :
+                        "ПКМ: ціль | H: авто";
+                    if (tower.Profile.Role == DefenseRole.Area) instruction += " | ґрунт: обстріл";
+                    detail = $"{mode} | дальність {tower.Profile.Range:0} | {tower.Profile.Interval:0.#} с\n{instruction}";
+                }
+                else if (shelter) detail = $"Піхотне укриття | місць: {shelter.Capacity}";
                 SetText(occupancy && occupancy.BuildingData?occupancy.BuildingData.BuildingName:GetDisplayName(defensive.name),
                     FormatOwner(team,"оборона"),FormatHealth(defensive)+"\n"+detail);
                 SetCompactRows(null);

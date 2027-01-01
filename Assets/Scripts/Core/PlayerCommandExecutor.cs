@@ -20,9 +20,11 @@ namespace Strategy.Core
                 PlayerCommandType.BuildStructure => Object.FindAnyObjectByType<BuildingPlacementManager>(FindObjectsInactive.Include)?.ExecuteOnlineBuild(command) ?? false,
                 PlayerCommandType.Research => ExecuteResearch(command),
                 PlayerCommandType.Retreat or PlayerCommandType.Reinforce or
-                PlayerCommandType.Rearm or PlayerCommandType.Capture or PlayerCommandType.Hold or PlayerCommandType.Stance => ExecuteSquadOrder(command),
+                PlayerCommandType.Rearm or PlayerCommandType.Capture or PlayerCommandType.Stance => ExecuteSquadOrder(command),
                 PlayerCommandType.AttackMove or PlayerCommandType.MoveUnits => ExecuteMoveUnits(command),
                 PlayerCommandType.AttackTarget => ExecuteAttackTarget(command),
+                PlayerCommandType.Hold => ExecuteSquadOrder(command) | ExecuteDefenseOrder(command),
+                PlayerCommandType.DefenseAttackPoint => ExecuteDefenseOrder(command),
                 PlayerCommandType.ProduceUnit => ExecuteProduceUnit(command, out _),
                 PlayerCommandType.UpgradeOutpost => ExecuteUpgradeOutpost(command),
                 _ => false
@@ -98,7 +100,7 @@ namespace Strategy.Core
                 return false;
 
             BuildCommandUnits(command);
-            bool accepted = false;
+            bool accepted = ExecuteDefenseOrder(command);
             for (int i = 0; i < CommandUnits.Count; i++)
             {
                 GameObject unit = CommandUnits[i];
@@ -115,6 +117,25 @@ namespace Strategy.Core
                 accepted = true;
             }
 
+            return accepted;
+        }
+
+        private static bool ExecuteDefenseOrder(PlayerCommand command)
+        {
+            bool accepted = false;
+            if (command.Targets == null) return false;
+            foreach (var target in command.Targets)
+            {
+                if (!target || !BelongsToTeam(target, command.Team) ||
+                    !target.TryGetComponent(out DefenseEmplacement defense)) continue;
+                accepted |= command.Type switch
+                {
+                    PlayerCommandType.AttackTarget => defense.OrderTarget(command.TargetTransform),
+                    PlayerCommandType.DefenseAttackPoint => defense.OrderPoint(command.TargetPosition),
+                    PlayerCommandType.Hold => defense.ClearManualOrder(),
+                    _ => false
+                };
+            }
             return accepted;
         }
 

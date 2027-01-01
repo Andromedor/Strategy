@@ -46,7 +46,7 @@ namespace Strategy.Presentation
         // мінікарти не має впливати на деталізацію основного виду.
         private bool IsSmall(Vector3 point, float scale)
         {
-            if (scale >= .7f) return false;
+            // Keep a cheap readable particle variant at small projected sizes, even for heavy effects.
             if (_viewFrame != Time.frameCount)
             {
                 _viewFrame = Time.frameCount;
@@ -63,6 +63,14 @@ namespace Strategy.Presentation
             }
             float depth = _perspective ? Mathf.Max(.01f, Vector3.Dot(point - _eye, _forward)) : 1;
             return scale * _pixelsPerMetre < 10 * depth;
+        }
+
+        internal static bool InCameraView(UnityEngine.Camera view, Vector3 point, float margin = .12f)
+        {
+            if (!view) return true;
+            Vector3 at = view.WorldToViewportPoint(point);
+            return at.z >= view.nearClipPlane && at.z <= view.farClipPlane &&
+                at.x >= -margin && at.x <= 1 + margin && at.y >= -margin && at.y <= 1 + margin;
         }
 
         private static bool Visible(Vector3 point) => FogOfWar.CanSee(LocalPlayerContext.LocalTeam, point);
@@ -88,7 +96,7 @@ namespace Strategy.Presentation
             // Хост окремо перевіряє видимість джерела звуку для кожного одержувача.
             Vector3 origin = source ? source.position : point;
             BattleAudio.Emit(BattleAudio.Shot(kind, machineGun), origin);
-            if (!Visible(origin) || !Visible(point)) return true;
+            if (!Visible(origin) || !Visible(point) || !InCameraView(UnityEngine.Camera.main, point)) return true;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return false;
 #endif
@@ -108,7 +116,7 @@ namespace Strategy.Presentation
         internal void Impact(Vector3 point, Vector3 normal, ShotKind kind)
         {
             BattleAudio.Emit(kind == ShotKind.Rifle || kind == ShotKind.Autocannon ? AudioCue.Impact : AudioCue.Explosion, point);
-            if (!Visible(point)) return;
+            if (!Visible(point) || !InCameraView(UnityEngine.Camera.main, point)) return;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
 #endif
@@ -133,7 +141,7 @@ namespace Strategy.Presentation
         internal void Ricochet(Vector3 point, Vector3 direction)
         {
             BattleAudio.Emit(AudioCue.Ricochet, point);
-            if (!Visible(point)) return;
+            if (!Visible(point) || !InCameraView(UnityEngine.Camera.main, point)) return;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
 #endif
@@ -162,11 +170,11 @@ namespace Strategy.Presentation
         // замінює найдальшу активну, а не випадкове світло.
         internal void FlashMuzzle(Vector3 point,float range,float intensity,float duration)
         {
-            if (!Visible(point)) return;
+            if (!Visible(point) || !InCameraView(UnityEngine.Camera.main, point)) return;
             var camera=UnityEngine.Camera.main;
             Vector3 eye=camera ? camera.transform.position : point;
             float distance=(point-eye).sqrMagnitude;
-            if(distance>70f*70f)return;
+
             int slot=-1;
             float farthest=distance;
             int budget=LightBudget;
@@ -215,7 +223,7 @@ namespace Strategy.Presentation
                 if (light == null || !light.enabled) continue;
                 float fade = Mathf.Clamp01(1 - (Time.time - _litAt[i]) / _duration[i]);
                 light.intensity = _strength[i] * fade * fade;
-                light.enabled = i < LightBudget && fade > 0 && Visible(light.transform.position);
+                light.enabled = i < LightBudget && fade > 0 && Visible(light.transform.position) && InCameraView(UnityEngine.Camera.main, light.transform.position);
             }
             if (Time.time >= _releaseAt) enabled = false;
         }

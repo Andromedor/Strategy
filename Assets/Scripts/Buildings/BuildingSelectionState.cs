@@ -151,6 +151,9 @@ namespace Strategy.Buildings
 
         private void UpdateRuntimeVisual()
         {
+            if (TryUpdatePhysicalFootprint())
+                return;
+
             Bounds bounds = ResolveBounds();
             Vector3 min = bounds.min;
             Vector3 max = bounds.max;
@@ -162,6 +165,23 @@ namespace Strategy.Buildings
             _runtimeLine.SetPosition(3, new Vector3(min.x, y, max.z));
         }
 
+        private bool TryUpdatePhysicalFootprint()
+        {
+            // Суцільний колайдер кореня описує фізичний фундамент, а не рухомі ефекти чи панелі.
+            if (!TryGetComponent(out BoxCollider footprint) || !footprint.enabled || footprint.isTrigger)
+                return false;
+
+            Vector3 half = footprint.size * 0.5f;
+            Vector3 center = footprint.center - Vector3.up * half.y;
+            Vector3 offset = Vector3.up * _heightOffset;
+            // TransformPoint враховує світове положення, поворот і масштаб будівлі.
+            _runtimeLine.SetPosition(0, footprint.transform.TransformPoint(center + new Vector3(-half.x, 0f, -half.z)) + offset);
+            _runtimeLine.SetPosition(1, footprint.transform.TransformPoint(center + new Vector3(half.x, 0f, -half.z)) + offset);
+            _runtimeLine.SetPosition(2, footprint.transform.TransformPoint(center + new Vector3(half.x, 0f, half.z)) + offset);
+            _runtimeLine.SetPosition(3, footprint.transform.TransformPoint(center + new Vector3(-half.x, 0f, half.z)) + offset);
+            return true;
+        }
+
         private Bounds ResolveBounds()
         {
             bool hasBounds = false;
@@ -171,7 +191,8 @@ namespace Strategy.Buildings
             for (int i = 0; i < renderers.Length; i++)
             {
                 Renderer renderer = renderers[i];
-                if (renderer == null || renderer == _runtimeLine)
+                if (renderer == null || !renderer.enabled ||
+                    (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer))
                     continue;
 
                 if (!hasBounds)
@@ -188,7 +209,7 @@ namespace Strategy.Buildings
             for (int i = 0; i < colliders.Length; i++)
             {
                 Collider collider = colliders[i];
-                if (collider == null)
+                if (collider == null || !collider.enabled)
                     continue;
 
                 if (!hasBounds)

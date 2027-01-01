@@ -266,6 +266,10 @@ namespace Strategy.Networking
             else if (health && !Mathf.Approximately(health.CurrentHealth, saved.currentHealth))
                 health.SetCurrentHealthForLoad(saved.currentHealth);
 
+            if (actor.TryGetComponent(out DefenseEmplacement defense))
+                defense.ApplyNetworkManualOrder(saved.defenseNetworkHasManualTarget, saved.defenseHasManualPoint,
+                    saved.defenseManualPoint.ToVector3());
+
             if (actor.TryGetComponent(out BuildingProduction factory))
             {
                 _queue.Clear();

@@ -60,6 +60,56 @@ public static class GameMenuSetupBuilder
         AssetDatabase.Refresh();
     }
 
+    [MenuItem("Tools/RTS/Apply Graphics Quality Selector")]
+    public static void ApplyGraphicsQualitySelector()
+    {
+        if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+        var panel = FindSceneObject("SettingsPanel");
+        var resolution = FindSceneObject("ResolutionDropdown")?.GetComponent<TMP_Dropdown>();
+        if (!panel || !resolution)
+            throw new System.InvalidOperationException("Missing settings panel or resolution dropdown in MainMenu.");
+        Transform parent = resolution.transform.parent;
+        var label = parent.Find("GraphicsQualityDropdownLabel")?.GetComponent<TMP_Text>();
+        var dropdown = parent.Find("GraphicsQualityDropdown")?.GetComponent<TMP_Dropdown>();
+        if (!label)
+        {
+            var source = parent.Find("ResolutionDropdownLabel")?.GetComponent<TMP_Text>();
+            if (!source) throw new System.InvalidOperationException("Missing resolution label in MainMenu.");
+            label = Object.Instantiate(source, parent, false);
+            label.name = "GraphicsQualityDropdownLabel";
+            Undo.RegisterCreatedObjectUndo(label.gameObject, "Додати назву налаштування графіки");
+        }
+        if (!dropdown)
+        {
+            dropdown = Object.Instantiate(resolution, parent, false);
+            dropdown.name = "GraphicsQualityDropdown";
+            Undo.RegisterCreatedObjectUndo(dropdown.gameObject, "Додати вибір якості графіки");
+        }
+        Undo.RecordObjects(new Object[] { label, label.transform, dropdown, dropdown.transform, panel.transform }, "Налаштувати якість графіки");
+        label.text = "Якість графіки";
+        InitializeGraphicsQualityDropdown(dropdown);
+        int insert = Mathf.Min(resolution.transform.GetSiblingIndex() + 2, parent.childCount - 2);
+        label.transform.SetSiblingIndex(insert);
+        dropdown.transform.SetSiblingIndex(insert + 1);
+        var rect = (RectTransform)panel.transform;
+        rect.anchorMin = new Vector2(rect.anchorMin.x, .16f);
+        rect.anchorMax = new Vector2(rect.anchorMax.x, .76f);
+        EditorSceneManager.MarkSceneDirty(scene);
+        if (!EditorSceneManager.SaveScene(scene))
+            throw new System.InvalidOperationException("Failed to save MainMenu graphics selector.");
+        Debug.Log("STRATEGY_GRAPHICS_SELECTOR_OK");
+    }
+
+    private static void InitializeGraphicsQualityDropdown(TMP_Dropdown dropdown)
+    {
+        dropdown.onValueChanged = new TMP_Dropdown.DropdownEvent();
+        dropdown.ClearOptions();
+        dropdown.AddOptions(new List<string> { "Низька", "Середня", "Висока", "Ультра" });
+        dropdown.SetValueWithoutNotify(2);
+        dropdown.RefreshShownValue();
+    }
+
     [MenuItem("Tools/RTS/Validate Game Menu Setup")]
     public static void ValidateGeneratedContent()
     {
@@ -277,12 +327,14 @@ public static class GameMenuSetupBuilder
         Button loadSave = CreateButton(loadWindow.transform, "LoadSaveButton", "ЗАВАНТАЖИТИ");
         Button backLoad = CreateButton(loadWindow.transform, "BackFromLoadButton", "НАЗАД");
 
-        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.26f, 0.68f, 0.66f);
+        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.16f, 0.68f, 0.76f);
         GameObject settingsWindow = CreateWindowPanel(settingsPanel.transform, "SettingsWindow", 0f, 0f, 1f, 1f);
         AddVerticalLayout(settingsWindow, 28, 28, 16, true);
         CreateSectionHeader(settingsWindow.transform, "НАЛАШТУВАННЯ");
         TMP_Dropdown resolution = CreateLabeledDropdown(settingsWindow.transform, "ResolutionDropdown", "Роздільна здатність");
         Button applyResolution = CreateButton(settingsWindow.transform, "ApplyResolutionButton", "ЗАСТОСУВАТИ");
+        TMP_Dropdown graphicsQuality = CreateLabeledDropdown(settingsWindow.transform, "GraphicsQualityDropdown", "Якість графіки");
+        InitializeGraphicsQualityDropdown(graphicsQuality);
         Button backSettings = CreateButton(settingsWindow.transform, "BackFromSettingsButton", "НАЗАД");
 
         SerializedObject serialized = new(controller);
@@ -498,12 +550,14 @@ public static class GameMenuSetupBuilder
         Button loadSave = CreateButton(loadWindow.transform, "LoadSaveButton", "ЗАВАНТАЖИТИ");
         Button backLoad = CreateButton(loadWindow.transform, "BackFromLoadButton", "НАЗАД");
 
-        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.26f, 0.68f, 0.66f);
+        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.16f, 0.68f, 0.76f);
         GameObject settingsWindow = CreateWindowPanel(settingsPanel.transform, "SettingsWindow", 0f, 0f, 1f, 1f);
         AddVerticalLayout(settingsWindow, 28, 28, 16, true);
         CreateSectionHeader(settingsWindow.transform, "НАЛАШТУВАННЯ");
         TMP_Dropdown resolution = CreateLabeledDropdown(settingsWindow.transform, "ResolutionDropdown", "Роздільна здатність");
         Button applyResolution = CreateButton(settingsWindow.transform, "ApplyResolutionButton", "ЗАСТОСУВАТИ");
+        TMP_Dropdown graphicsQuality = CreateLabeledDropdown(settingsWindow.transform, "GraphicsQualityDropdown", "Якість графіки");
+        InitializeGraphicsQualityDropdown(graphicsQuality);
         Button backSettings = CreateButton(settingsWindow.transform, "BackFromSettingsButton", "НАЗАД");
 
         SerializedObject serialized = new(controller);

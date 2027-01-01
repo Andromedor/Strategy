@@ -151,6 +151,75 @@ namespace Strategy.Tests
             yield return null;
         }
 
+        [Test]
+        public void HighResolutionTexturesAreAssignedWithDesktopFiltering()
+        {
+            const string folder = "Assets/Art/Battlefield/HQTextures/";
+            foreach (string name in new[] { "FrontierAlbedo", "FrontierMask", "FrontierNormal", "SettlementAlbedo", "SettlementMask", "SettlementNormal", "GroundColorAtlas" })
+            {
+                var path = folder + name + ".png";
+                var asset = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                Assert.NotNull(asset, name);
+                Assert.AreEqual(4096, asset.width, name);
+                Assert.AreEqual(name == "GroundColorAtlas" ? 4096 : 2048, asset.height, name);
+                var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+                Assert.IsTrue(importer.mipmapEnabled, name);
+                Assert.AreEqual(16, importer.anisoLevel, name);
+                Assert.AreEqual(1024, importer.GetPlatformTextureSettings("Android").maxTextureSize, name);
+            }
+            var photo = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "GroundColorAtlas.png");
+            foreach (string map in new[] { "FrontierJunction", "IronBasin", "MeridianExpanse", "MechanicsRange" })
+            {
+                var ground = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Battlefield/Battlefield_" + map + "_Ground.mat");
+                Assert.NotNull(ground, map);
+                Assert.AreSame(photo, ground.GetTexture("_GroundColorAtlas"), map);
+                Assert.Greater(ground.GetFloat("_PhotoDetail"), .5f, map);
+            }
+        }
+        [Test]
+        public void DesktopGraphicsProfilesRetainDepthAndSelectNonTemporalAA()
+        {
+            string[] names = { "Low", "Medium", "High", "Ultra" };
+            string[] paths = { "PC_Low", "PC_Medium", "PC", "PC_Ultra" };
+            float[] scales = { .9f, 1f, 1f, 1.15f };
+            int[] shadowResolutions = { 1024, 2048, 2048, 4096 };
+            var graphics = RuntimeType("Presentation.GraphicsQuality");
+            var cameraDataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime", true);
+            int previous = QualitySettings.GetQualityLevel();
+            var cameraObject = new GameObject("Graphics profile test camera");
+            try
+            {
+                var camera = cameraObject.AddComponent<Camera>();
+                var cameraData = cameraObject.AddComponent(cameraDataType);
+                cameraDataType.GetProperty("renderPostProcessing").SetValue(cameraData, true);
+                for (int i = 0; i < names.Length; i++)
+                {
+                    var asset = AssetDatabase.LoadMainAssetAtPath("Assets/Settings/" + paths[i] + "_RPAsset.asset");
+                    Assert.NotNull(asset);
+                    var profile = new SerializedObject(asset);
+                    Assert.AreEqual(scales[i], profile.FindProperty("m_RenderScale").floatValue, .001f);
+                    Assert.AreEqual(shadowResolutions[i], profile.FindProperty("m_MainLightShadowmapResolution").intValue);
+                    Assert.IsTrue(profile.FindProperty("m_RequireDepthTexture").boolValue);
+                    Assert.IsFalse(profile.FindProperty("m_RequireOpaqueTexture").boolValue);
+                    Assert.IsTrue(profile.FindProperty("m_UseSRPBatcher").boolValue);
+                    Assert.AreEqual(1, profile.FindProperty("m_ColorGradingMode").enumValueIndex);
+                    Assert.IsTrue((bool)graphics.GetMethod("Select").Invoke(null, new object[] { names[i], false }));
+                    graphics.GetMethod("ConfigureCamera").Invoke(null, new object[] { camera });
+                    Assert.AreEqual(i == 0 ? "None" : "SubpixelMorphologicalAntiAliasing",
+                        cameraDataType.GetProperty("antialiasing").GetValue(cameraData).ToString());
+                }
+                var mobile = new SerializedObject(AssetDatabase.LoadMainAssetAtPath("Assets/Settings/Mobile_RPAsset.asset"));
+                Assert.AreEqual(.8f, mobile.FindProperty("m_RenderScale").floatValue, .001f);
+                Assert.AreEqual(1024, mobile.FindProperty("m_MainLightShadowmapResolution").intValue);
+            }
+            finally
+            {
+                QualitySettings.SetQualityLevel(previous, true);
+                graphics.GetMethod("ConfigureCamera").Invoke(null, new object[] { Camera.main });
+                Object.DestroyImmediate(cameraObject);
+            }
+        }
+
         [UnityTest]
         public IEnumerator CloudCookieMovesWithoutChangingWeatherLightAndAtmosphereRetainsAces()
         {

@@ -329,6 +329,8 @@ namespace Strategy.Save
                 });
             }
 
+            // CaptureSquads звільняє обидва індекси, потрібні для цілей турелей.
+            CaptureDefenseOrders(snapshot);
             CaptureSquads(snapshot);
             foreach (var weapon in InfantryWeapon.Dropped)
             {
@@ -381,6 +383,44 @@ namespace Strategy.Save
                 CaptureFactory(health.GetComponent<BuildingProduction>(), building);
                 _buildingIndices[health] = snapshot.buildings.Count;
                 snapshot.buildings.Add(building);
+            }
+        }
+
+        private void CaptureDefenseOrders(SaveGameSnapshot snapshot)
+        {
+            foreach (var pair in _buildingIndices)
+            {
+                if (!pair.Key || !pair.Key.TryGetComponent(out DefenseEmplacement defense)) continue;
+                var saved = snapshot.buildings[pair.Value];
+                if (_networkViewer.HasValue)
+                {
+                    // Для HUD достатньо стану власної турелі, без ID прихованої цілі.
+                    if (defense.Team != _networkViewer.Value) continue;
+                    saved.defenseNetworkHasManualTarget = defense.HasManualTarget;
+                }
+                else if (defense.ManualTarget)
+                {
+                    var unit = defense.ManualTarget.GetComponent<UnitCombat>();
+                    var building = defense.ManualTarget.GetComponent<BuildingHealth>();
+                    if (unit && _unitIndices.TryGetValue(unit, out int u)) saved.defenseTargetUnitPlusOne = u + 1;
+                    if (building && _buildingIndices.TryGetValue(building, out int b)) saved.defenseTargetBuildingPlusOne = b + 1;
+                }
+                saved.defenseHasManualPoint = defense.HasManualPoint;
+                if (defense.HasManualPoint) saved.defenseManualPoint = new SerializableVector3(defense.ManualPoint);
+            }
+        }
+
+        private void RestoreDefenseOrders(SaveGameSnapshot snapshot, UnitCombat[] units)
+        {
+            for (int i = 0; i < snapshot.buildings.Count; i++)
+            {
+                var root = _restoredBuildings[i];
+                if (!root || !root.TryGetComponent(out DefenseEmplacement defense)) continue;
+                var saved = snapshot.buildings[i];
+                int u = saved.defenseTargetUnitPlusOne - 1, b = saved.defenseTargetBuildingPlusOne - 1;
+                if (saved.defenseHasManualPoint) defense.OrderPoint(saved.defenseManualPoint.ToVector3());
+                else if (u >= 0 && u < units.Length && units[u]) defense.OrderTarget(units[u].transform);
+                else if (b >= 0 && b < _restoredBuildings.Length && _restoredBuildings[b]) defense.OrderTarget(_restoredBuildings[b]);
             }
         }
 
@@ -597,6 +637,7 @@ namespace Strategy.Save
 
             // Поновлюємо видимість за відновленими позиціями до вибору цілей загонів.
             FogOfWar.Active?.RestoreExplored(snapshot.fog);
+            RestoreDefenseOrders(snapshot, restored);
             RestoreSquads(snapshot, restored);
             if (snapshot.weapons == null) return;
             foreach (var saved in snapshot.weapons)

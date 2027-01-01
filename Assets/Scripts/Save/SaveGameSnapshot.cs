@@ -181,6 +181,10 @@ namespace Strategy.Save
         public float currentHealth;
         public bool isUnderConstruction;
         public float defenseCooldownRemaining;
+        // 0 — ціль відсутня (включно зі старими збереженнями).
+        public int defenseTargetUnitPlusOne, defenseTargetBuildingPlusOne;
+        public bool defenseHasManualPoint, defenseNetworkHasManualTarget;
+        public SerializableVector3 defenseManualPoint;
         public float constructionElapsedSeconds;
         public float constructionDurationSeconds;
         public SerializableVector2Int originCell;

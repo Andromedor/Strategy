@@ -49,6 +49,9 @@ Shader "Strategy/Aerosol"
                     float3 sideA=normalize(cross(axis,float3(0,0,1)));
                     float3 side=strip==0?sideA:normalize(cross(axis,sideA));
                     float halfLength=lerp(.21,.39,seed), halfWidth=lerp(.013,.022,seed);
+                    // World-anchored streaks retain subpixel coverage at far zoom without adding rain cards.
+                    float pixelWorld = 2*max(.01,-TransformWorldToView(p).z)/(max(1,_ScreenParams.y)*abs(UNITY_MATRIX_P._m11));
+                    halfWidth=max(halfWidth,pixelWorld*.38);
                     o.pos=TransformWorldToHClip(p+axis*q.y*halfLength+side*q.x*halfWidth);
                     float threshold=rand(drop*5.7+41)*.85;
                     float fade=smoothstep(threshold,threshold+.15,_Rain);
@@ -85,6 +88,9 @@ Shader "Strategy/Aerosol"
                 float mask=SAMPLE_TEXTURE2D_LOD(_Vision,sampler_Vision,cell,0).a*_Masked;
                 float size=smoke?s.x*(.42+1.7*t):lerp(.45+1.26*t,.095,max(grit,hard))*s.x;
                 float3 view=TransformWorldToView(p);
+                // Keep dust/smoke cards legible without increasing their count.
+                float pixelWorld=2*max(.01,-view.z)/(max(1,_ScreenParams.y)*abs(UNITY_MATRIX_P._m11));
+                size=max(size,pixelWorld*.85);
                 view.xy+=q*size*float2(1,smoke?1.1:lerp(.7,1.7,hard));
                 o.pos=mul(UNITY_MATRIX_P,float4(view,1));
                 o.screen=ComputeScreenPos(o.pos);

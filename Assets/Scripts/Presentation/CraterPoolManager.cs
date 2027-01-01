@@ -14,7 +14,7 @@ namespace Strategy.Presentation
     {
         public const int CraterCapacity = 150;
         public const uint ReceiverMask = 1u << 7;
-        private const float DrawDistance = 70f;
+        public const float DrawDistance = 220f;
         private const float TrackLife = 18f, CraterLife = 45f;
         private const string ResourcePath = "FieldMarks/";
         private static CraterPoolManager _active;
@@ -131,7 +131,6 @@ namespace Strategy.Presentation
             int count = Mathf.Min(all.Count, Application.isMobilePlatform ? 48 : 96);
             var camera = UnityEngine.Camera.main;
             if (!camera) return;
-            Vector3 eye = camera.transform.position;
             for (int i = 0; i < count; i++)
             {
                 if (_cursor >= all.Count) _cursor = 0;
@@ -139,13 +138,12 @@ namespace Strategy.Presentation
                 if (!unit || unit.IsDead || !unit.isActiveAndEnabled || !unit.UnitData || unit.UnitData.IsInfantry)
                     continue;
                 Transform tr = unit.transform;
-                if ((tr.position - eye).sqrMagnitude > DrawDistance * DrawDistance || !Visible(tr.position))
+                if (!Visible(tr.position))
                 {
                     if (_vehicles.TryGetValue(unit, out var previous)) previous.Last = 0;
                     continue;
                 }
-                Vector3 screen = camera.WorldToViewportPoint(tr.position);
-                if (screen.z <= 0 || screen.x < -.12f || screen.x > 1.12f || screen.y < -.12f || screen.y > 1.12f)
+                if (!CombatFx.InCameraView(camera,tr.position))
                 {
                     if (_vehicles.TryGetValue(unit, out var offscreen)) offscreen.Last = 0;
                     continue;
@@ -399,18 +397,12 @@ namespace Strategy.Presentation
                         mark.Used = false; Count--; mark.Root.SetActive(false); continue;
                     }
                     Vector3 point = mark.Root.transform.position;
-                    bool visible = Visible(point) && (!_fallback || !view ||
-                        (point - view.transform.position).sqrMagnitude < DrawDistance * DrawDistance);
+                    bool visible = Visible(point) && (!_fallback || CombatFx.InCameraView(view,point,.25f));
                     if (mark.Root.activeSelf != visible) mark.Root.SetActive(visible);
                     if (!visible) continue;
                     if (mark.NeedsSurfaceRefresh && now-mark.Born>=.65f)
                     { Conform(mark); mark.NeedsSurfaceRefresh=false; }
                     float alpha = (1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.68f, 1, t))) * mark.Strength;
-                    if (_fallback && view)
-                    {
-                        float dist = Vector3.Distance(point, view.transform.position);
-                        alpha *= 1f - Mathf.InverseLerp(DrawDistance * .8f, DrawDistance, dist);
-                    }
                     SetAlpha(mark, alpha);
                 }
             }

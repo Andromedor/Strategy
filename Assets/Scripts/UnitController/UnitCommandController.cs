@@ -279,6 +279,9 @@ namespace Strategy.Units
 
             if (Physics.Raycast(ray, out RaycastHit groundHit, 1000f, _cubeMask))
             {
+                if (HasDefensePointSelection(groundHit.point))
+                    DispatchOrder(PlayerCommandType.DefenseAttackPoint, groundHit.point);
+                if (!HasCommandableCombatSelection()) return;
                 if (attackMove)
                     DispatchOrder(PlayerCommandType.AttackMove, groundHit.point);
                 else DispatchMoveCommand(groundHit.point);
@@ -305,11 +308,13 @@ namespace Strategy.Units
                 !BuildingPlacementManager.ConsumesWorldClick && _camera &&
                 _camera.pixelRect.Contains(mouse.position.ReadValue()) &&
                 !BattleInputGuard.IsOverUi(mouse.position.ReadValue()) &&
-                HasCommandableCombatSelection() && TryCreateMouseRay(out var ray))
+                (HasCommandableCombatSelection() || HasDefenseSelection()) && TryCreateMouseRay(out var ray))
             {
                 if (TryRaycastAttackTarget(ray, out _)) cursor = ContextCursor.Attack;
                 else if (!IsCtrlPressed() && TryRaycastCaptureZone(ray, out _) &&
                     !TryRaycastInterior(ray, out _)) cursor = ContextCursor.Capture;
+                else if (HasDefenseSelection() && Physics.Raycast(ray, out var ground, 1000f, _cubeMask) &&
+                    HasDefensePointSelection(ground.point)) cursor = ContextCursor.Attack;
             }
             SetContextCursor(cursor);
         }
@@ -438,13 +443,13 @@ namespace Strategy.Units
         private void DispatchOrder(PlayerCommandType type, Vector3 position = default, Transform target = null)
         {
             var command = PlayerCommand.Order(type, LocalPlayerContext.LocalTeam, LocalPlayerContext.LocalPlayerId,
-                SnapshotCommandableUnits(), position, target);
+                (type == PlayerCommandType.Hold || type == PlayerCommandType.DefenseAttackPoint ? SnapshotAttackSelection() : SnapshotCommandableUnits()), position, target);
             if (CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute)) BattleAudio.AcknowledgeOrder();
         }
 
         private void DispatchAttackCommand(Transform enemy)
         {
-            GameObject[] targets = SnapshotCommandableUnits();
+            GameObject[] targets = SnapshotAttackSelection();
             PlayerCommand command = PlayerCommand.AttackTarget(
                 LocalPlayerContext.LocalTeam,
                 LocalPlayerContext.LocalPlayerId,
@@ -489,10 +494,28 @@ namespace Strategy.Units
             return false;
         }
 
+        private bool HasDefenseSelection(Transform target = null)
+        {
+            foreach (var selected in _selections)
+                if (selected && selected.TryGetComponent(out DefenseEmplacement defense) &&
+                    defense.Team == LocalPlayerContext.LocalTeam && defense.Ready &&
+                    (!target || defense.CanOrderTarget(target))) return true;
+            return false;
+        }
+
+        private bool HasDefensePointSelection(Vector3 point)
+        {
+            foreach (var selected in _selections)
+                if (selected && selected.TryGetComponent(out DefenseEmplacement defense) &&
+                    defense.Team == LocalPlayerContext.LocalTeam && defense.CanOrderPoint(point)) return true;
+            return false;
+        }
+
         private bool IsAttackableTarget(Transform target)
         {
             var team = LocalPlayerContext.LocalTeam;
-            if (!HasCommandableCombatSelection() || !PlayerCommandExecutor.CanAttackTarget(team, target))
+            if ((!HasCommandableCombatSelection() && !HasDefenseSelection(target)) ||
+                !PlayerCommandExecutor.CanAttackTarget(team, target))
                 return false;
             // Нейтральну будівлю піхота займає, техніка може обстріляти її.
             return target.GetComponentInParent<BattlefieldInterior>() is not { } interior ||
@@ -855,6 +878,12 @@ namespace Strategy.Units
         /// <summary>Фіксує склад групи на момент видачі наказу, щоб подальша зміна вибору не змінювала його адресатів.</summary>
         private GameObject[] SnapshotCommandableUnits()
         {
+            FillCommandableUnits();
+            return _commandTargetBuffer.ToArray();
+        }
+
+        private void FillCommandableUnits()
+        {
             _commandTargetBuffer.Clear();
 
             for (int i = 0; i < _selections.Count; i++)
@@ -874,6 +903,15 @@ namespace Strategy.Units
                 _commandTargetBuffer.Add(selection);
             }
 
+        }
+
+        private GameObject[] SnapshotAttackSelection()
+        {
+            FillCommandableUnits();
+            foreach (var selected in _selections)
+                if (selected && selected.TryGetComponent(out DefenseEmplacement defense) &&
+                    defense.Team == LocalPlayerContext.LocalTeam && !_commandTargetBuffer.Contains(selected))
+                    _commandTargetBuffer.Add(selected);
             return _commandTargetBuffer.ToArray();
         }
 
@@ -1137,6 +1175,12 @@ namespace Strategy.Units
 
             if (TryFindClickedBuilding(ray, out GameObject building))
             {
+                if (BattleTouchInput.Enabled && _selections.Contains(building) &&
+                    building.TryGetComponent(out DefenseEmplacement _))
+                {
+                    DispatchOrder(PlayerCommandType.Hold);
+                    return true;
+                }
                 if (_isCtrlSelectionPress)
                 {
                     TryToggleSelection(building);
@@ -1149,7 +1193,7 @@ namespace Strategy.Units
                 return true;
             }
 
-            if (BattleTouchInput.Enabled && HasCommandableCombatSelection() && !TappedFriendlyFlag(ray))
+            if (BattleTouchInput.Enabled && (HasCommandableCombatSelection() || HasDefenseSelection()) && !TappedFriendlyFlag(ray))
             {
                 ControlUnits();
                 return true;

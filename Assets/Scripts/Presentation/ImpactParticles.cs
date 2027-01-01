@@ -54,6 +54,8 @@ namespace Strategy.Presentation
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             renderer.sortMode = ParticleSystemSortMode.Distance;
+            // Screen-relative minimum makes brief effects legible at RTS maximum zoom.
+            renderer.minParticleSize = .0025f;
             return particles;
         }
 

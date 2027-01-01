@@ -73,7 +73,7 @@ MonoBehaviour:
   m_Active: 1
   m_Settings:
     technique: 2
-    maxDrawDistance: 70
+    maxDrawDistance: 220
     decalLayers: 1
     dBufferSettings:
       surfaceData: 1

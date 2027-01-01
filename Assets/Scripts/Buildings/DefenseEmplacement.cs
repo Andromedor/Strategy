@@ -21,9 +21,23 @@ namespace Strategy.Buildings
         private TeamComponent _team;
         private float _readyAt, _streakUntil;
         private int _mask, _obstacles;
+        private Transform _manualTarget;
+        private bool _hasManualPoint, _replicatedManualTarget;
+        private Vector3 _manualPoint;
+        public Transform ManualTarget => _manualTarget;
+        public bool HasManualTarget => _manualTarget || _replicatedManualTarget;
+        internal void ApplyNetworkManualOrder(bool hasTarget, bool hasPoint, Vector3 point)
+        {
+            _replicatedManualTarget = hasTarget;
+            _hasManualPoint = hasPoint;
+            _manualPoint = point;
+        }
+        public bool HasManualPoint => _hasManualPoint;
+        public Vector3 ManualPoint => _manualPoint;
+        public TeamType Team => _team ? _team.Team : TeamType.Neutral;
         public DefenseProfile Profile=>_profile;
         public float CooldownRemaining=>Mathf.Max(0f,_readyAt-Time.time);
-        public bool Ready=>_profile && _health && !_health.IsDead && _team && _team.Team!=TeamType.Neutral &&
+        public bool Ready=>isActiveAndEnabled && _profile && _health && !_health.IsDead && _team && _team.Team!=TeamType.Neutral &&
             (!_construction || !_construction.IsUnderConstruction);
         private void Awake()
         {
@@ -41,13 +55,80 @@ namespace Strategy.Buildings
             if(_streak) _streak.enabled=false;
         }
         public void RestoreCooldown(float seconds)=>_readyAt=Time.time+Mathf.Max(0f,seconds);
+
+        public bool CanOrderTarget(Transform target) => Ready && ResolveTarget(target);
+        public bool CanOrderPoint(Vector3 point) => Ready && _profile.Role == DefenseRole.Area &&
+            !float.IsNaN(point.x) && !float.IsInfinity(point.x) &&
+            !float.IsNaN(point.y) && !float.IsInfinity(point.y) &&
+            !float.IsNaN(point.z) && !float.IsInfinity(point.z) &&
+            PlayableMapBounds.ContainsXZ(point, 0, 0) &&
+            (point - transform.position).sqrMagnitude <= _profile.Range * _profile.Range &&
+            FogOfWar.CanSee(Team, point);
+
+        public bool OrderTarget(Transform target)
+        {
+            if (!Ready) return false;
+            var resolved = ResolveTarget(target);
+            if (!resolved) return false;
+            _manualTarget = resolved;
+            _hasManualPoint = false;
+            return true;
+        }
+
+        public bool OrderPoint(Vector3 point)
+        {
+            if (!CanOrderPoint(point)) return false;
+            _manualTarget = null;
+            _manualPoint = point;
+            _hasManualPoint = true;
+            return true;
+        }
+
+        public bool ClearManualOrder()
+        {
+            bool changed = _manualTarget || _hasManualPoint;
+            _manualTarget = null;
+            _hasManualPoint = false;
+            return changed;
+        }
+
+        // Ручний наказ використовує ті самі правила допустимості, що й автоматичний вибір.
+        private Transform ResolveTarget(Transform target)
+        {
+            if (!target || !target.gameObject.activeInHierarchy || target.GetComponentInParent<Outpost>()) return null;
+            var unit = target.GetComponentInParent<UnitCombat>();
+            var building = target.GetComponentInParent<BuildingHealth>();
+            if (unit && unit.IsDead || !unit && (!building || building.IsDead)) return null;
+            var candidate = unit ? unit.transform : building.transform;
+            var team = candidate.GetComponentInParent<TeamComponent>();
+            if (!team || !TeamRelations.AreHostile(Team, team.Team) ||
+                !FogOfWar.CanSee(Team, candidate.position) ||
+                (candidate.position-transform.position).sqrMagnitude > _profile.Range*_profile.Range) return null;
+            if (_profile.Role != DefenseRole.Area && Physics.Linecast(transform.position+Vector3.up*1.65f,
+                candidate.position+Vector3.up*.75f,_obstacles,QueryTriggerInteraction.Ignore)) return null;
+            return candidate;
+        }
         public void Tick(GameTickContext context)
         {
-            if(!Ready || !_effectPoint || !_visualPivot || Time.time<_readyAt)return;
-            var target=ChooseTarget();
+            if(!Ready || !_effectPoint || !_visualPivot)return;
+            if (_hasManualPoint && !CanOrderPoint(_manualPoint)) ClearManualOrder();
+            if (_manualTarget && !ResolveTarget(_manualTarget)) ClearManualOrder();
+            if(Time.time<_readyAt)return;
+            if (_hasManualPoint)
+            {
+                _readyAt=Time.time+_profile.Interval;
+                PlayGameAttack(null, _manualPoint);
+                return;
+            }
+            var target = _manualTarget;
+            if (!target)
+            {
+                _manualTarget = null;
+                target=ChooseTarget();
+            }
             if(!target)return;
             _readyAt=Time.time+_profile.Interval;
-            PlayGameAttack(target);
+            PlayGameAttack(target, target.position);
         }
 
         private Transform ChooseTarget()
@@ -85,12 +166,12 @@ namespace Strategy.Buildings
             return best;
         }
 
-        private void PlayGameAttack(Transform target)
+        private void PlayGameAttack(Transform target, Vector3 impactPoint)
         {
-            var unit=target.GetComponent<UnitCombat>();
-            var building=target.GetComponent<BuildingHealth>();
-            if(!unit&&!building)return;
-            Vector3 point=target.position+Vector3.up*.75f;
+            var unit=target ? target.GetComponent<UnitCombat>() : null;
+            var building=target ? target.GetComponent<BuildingHealth>() : null;
+            if(!unit&&!building&&_profile.Role!=DefenseRole.Area)return;
+            Vector3 point=impactPoint+Vector3.up*.75f;
             Vector3 planar=Vector3.ProjectOnPlane(point-_visualPivot.position,Vector3.up);
             if(planar.sqrMagnitude>.001f)_visualPivot.rotation=Quaternion.LookRotation(planar);
             var fx=CombatFx.InScene();
@@ -100,7 +181,7 @@ namespace Strategy.Buildings
             {
                 // Повторно використовуємо аркадний ігровий снаряд та ефект площі Strategy.
                 var projectile=ArtilleryProjectile.Create(_effectPoint.position);
-                projectile.Initialize(_effectPoint.position,target.position,4f,.85f,gameObject,_team,target,building!=null,
+                projectile.Initialize(_effectPoint.position,impactPoint,4f,.85f,gameObject,_team,target,building!=null,
                     _profile.Damage,_profile.Area,1f,1f,.5f,.9f);
                 return;
             }

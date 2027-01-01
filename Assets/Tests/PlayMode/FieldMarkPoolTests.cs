@@ -39,6 +39,47 @@ namespace Strategy.Tests
         }
 
         [Test]
+        public void FarZoomEffectsRemainVisibleButOffscreenEffectsAreCulled()
+        {
+            var fieldType = Type.GetType("Strategy.Presentation.FieldEffects, Assembly-CSharp", true);
+            var combatType = Type.GetType("Strategy.Presentation.CombatFx, Assembly-CSharp", true);
+            var root = new GameObject("Inactive far zoom FX test");
+            root.SetActive(false);
+            try
+            {
+                var view = root.AddComponent<Camera>();
+                view.fieldOfView = 60f;
+                view.aspect = 16f / 9f;
+                view.transform.SetPositionAndRotation(new Vector3(0, 60, 0), Quaternion.Euler(58, 0, 0));
+                var field = root.AddComponent(fieldType);
+                fieldType.GetField("_view", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(field, view);
+                var inView = fieldType.GetMethod("InView", BindingFlags.Instance | BindingFlags.NonPublic);
+                var inCombatView = combatType.GetMethod("InCameraView", BindingFlags.Static | BindingFlags.NonPublic);
+                var plane = new Plane(Vector3.up, Vector3.zero);
+                Ray ray = view.ViewportPointToRay(new Vector3(.96f, .96f));
+                Assert.IsTrue(plane.Raycast(ray, out float distance));
+                Vector3 impact = ray.GetPoint(distance);
+                Assert.Greater(Vector3.Distance(view.transform.position, impact), 100f);
+                Assert.Less(Vector3.Distance(view.transform.position, impact), 220f);
+                Assert.IsTrue((bool)inView.Invoke(field, new object[] { impact, 0f }));
+                Assert.IsTrue((bool)inCombatView.Invoke(null, new object[] { view, impact, .12f }));
+                Vector3 offscreen = view.ViewportToWorldPoint(new Vector3(1.6f, .5f, 110f));
+                Assert.IsFalse((bool)inView.Invoke(field, new object[] { offscreen, .07f }));
+                Assert.IsFalse((bool)inCombatView.Invoke(null, new object[] { view, offscreen, .12f }));
+
+                foreach (string name in new[] { "PC", "Mobile" })
+                {
+                    var assets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath("Assets/Settings/" + name + "_Renderer.asset");
+                    var decal = Array.Find(assets, asset => asset && asset.GetType().Name == "DecalRendererFeature");
+                    Assert.IsNotNull(decal);
+                    Assert.AreEqual(220f, new UnityEditor.SerializedObject(decal)
+                        .FindProperty("m_Settings.maxDrawDistance").floatValue);
+                }
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
         public void CraterPoolReuses150MarksAndAlignsToSurface()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
@@ -66,7 +107,7 @@ namespace Strategy.Tests
                 Type projectorType = Type.GetType("UnityEngine.Rendering.Universal.DecalProjector, Unity.RenderPipelines.Universal.Runtime",true);
                 var projector = reused.GetComponent(projectorType);
                 Assert.IsNotNull(projector);
-                Assert.AreEqual(70f,(float)projectorType.GetProperty("drawDistance").GetValue(projector),.01f);
+                Assert.AreEqual(220f,(float)projectorType.GetProperty("drawDistance").GetValue(projector),.01f);
                 Assert.AreEqual(.8f,(float)projectorType.GetProperty("fadeScale").GetValue(projector),.01f);
                 poolType.GetMethod("Fade").Invoke(pool,new object[] {Time.time+46f,null});
                 Assert.AreEqual(0,poolType.GetProperty("Count").GetValue(pool));

@@ -211,6 +211,11 @@ namespace Strategy.Tests
             Click(GetButton(controller, "_settingsButton"));
             yield return null;
             AssertPanel(controller, "_settingsPanel", true);
+            var graphicsObject = GameObject.Find("GraphicsQualityDropdown");
+            Assert.NotNull(graphicsObject, "Graphics preset row must be authored and visible on PC.");
+            var dropdownType = Type.GetType("TMPro.TMP_Dropdown, Unity.TextMeshPro", true);
+            var options = (IList)dropdownType.GetProperty("options").GetValue(graphicsObject.GetComponent(dropdownType));
+            Assert.AreEqual(4, options.Count);
             Click(GetButton(controller, "_applyResolutionButton"));
             yield return null;
             Assert.That(GetTextValue(controller, "_statusText"), Does.Contain("Resolution"));

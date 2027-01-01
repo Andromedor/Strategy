@@ -1080,6 +1080,62 @@ namespace Strategy.Tests
             Assert.AreEqual(Read(interior,"CurrentHealth"),Read(health,"CurrentHealth"));
         }
 
+        [Test]
+        public void SelectedDefensePrioritizesManualGameTargetAndCancelsAreaOrder()
+        {
+            var mg = Spawn("DefenseInfantry");
+            var nearer = Spawn("Orion");
+            var chosen = Spawn("Iris");
+            var ally = Spawn("Vega");
+            Team(mg, 0); Team(nearer, 1); Team(chosen, 1); Team(ally, 0);
+            nearer.transform.position = Vector3.right * 3f;
+            chosen.transform.position = Vector3.right * 6f;
+            ally.transform.position = Vector3.left * 5f;
+            var defense = mg.GetComponent(Script("Buildings.DefenseEmplacement"));
+            var controllerObject = new GameObject("Selection probe", typeof(Camera));
+            controllerObject.transform.SetParent(_scene.transform);
+            var controller = controllerObject.AddComponent(Script("Units.UnitCommandController"));
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var selections = (List<GameObject>)controller.GetType().GetField("_selections", flags).GetValue(controller);
+            selections.Add(mg);
+            var attackSelection = (GameObject[])controller.GetType().GetMethod("SnapshotAttackSelection", flags).Invoke(controller, null);
+            var movementSelection = (GameObject[])controller.GetType().GetMethod("SnapshotCommandableUnits", flags).Invoke(controller, null);
+            CollectionAssert.AreEqual(new[] { mg }, attackSelection);
+            Assert.AreEqual(0, movementSelection.Length);
+
+            var command = Script("Core.PlayerCommand");
+            var executor = Script("Core.PlayerCommandExecutor").GetMethod("Execute");
+            var team = Enum.ToObject(Script("Units.TeamType"), 0);
+            object Attack(Transform target) => command.GetMethod("AttackTarget").Invoke(null, new object[] { team, 0, attackSelection, target });
+            bool Execute(object order) => (bool)executor.Invoke(null, new[] { order });
+            object Order(string name, GameObject actor, Vector3 point) => command.GetMethod("Order").Invoke(null, new object[]
+            {
+                Enum.Parse(Script("Core.PlayerCommandType"), name), team, 0, new[] {actor}, point, null, 0
+            });
+            Physics.SyncTransforms();
+            Assert.IsFalse(Execute(Attack(ally.transform)));
+            Assert.IsTrue(Execute(Attack(chosen.transform)));
+            Assert.AreSame(chosen.transform, Read(defense, "ManualTarget"));
+            float nearHp = (float)Read(Combat(nearer), "CurrentHealth");
+            float chosenHp = (float)Read(Combat(chosen), "CurrentHealth");
+            Call(defense, "Tick", Activator.CreateInstance(Script("Core.GameTickContext")));
+            Assert.AreEqual(nearHp, Read(Combat(nearer), "CurrentHealth"));
+            Assert.Less((float)Read(Combat(chosen), "CurrentHealth"), chosenHp);
+            Assert.IsTrue(Execute(Order("Hold", mg, Vector3.zero)));
+            Assert.IsFalse((bool)Read(defense, "HasManualTarget"));
+            Assert.IsFalse(Execute(Order("DefenseAttackPoint", mg, Vector3.right * 6f)));
+
+            var area = Spawn("DefenseArea");
+            Team(area, 0); area.transform.position = Vector3.right * 40f;
+            var areaDefense = area.GetComponent(defense.GetType());
+            var point = area.transform.position + Vector3.right * 5f;
+            Assert.IsTrue(Execute(Order("DefenseAttackPoint", area, point)));
+            Assert.IsTrue((bool)Read(areaDefense, "HasManualPoint"));
+            Assert.IsFalse(Execute(Order("DefenseAttackPoint", area, point + Vector3.right * 1000f)));
+            Assert.AreEqual(point, Read(areaDefense, "ManualPoint"));
+            Assert.IsTrue(Execute(Order("Hold", area, Vector3.zero)));
+            Assert.IsFalse((bool)Read(areaDefense, "HasManualPoint"));
+        }
         [UnityTest]
         public IEnumerator InfantryMeshLodAndClothRemainVisualOnly()
         {

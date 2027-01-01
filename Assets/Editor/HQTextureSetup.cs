@@ -6,7 +6,7 @@ using System;
 public static class HQTextureSetup
 {
     const string Folder = "Assets/Art/Battlefield/HQTextures/";
-    static readonly string[] Names = { "GroundDetail", "GroundNormal", "GroundMask", "MetalCoating", "MetalNormal", "MetalMask", "FrontierAlbedo", "FrontierMask", "FrontierNormal", "SettlementAlbedo", "SettlementMask", "SettlementNormal" };
+    static readonly string[] Names = { "GroundDetail", "GroundNormal", "GroundMask", "GroundColorAtlas", "MetalCoating", "MetalNormal", "MetalMask", "FrontierAlbedo", "FrontierMask", "FrontierNormal", "SettlementAlbedo", "SettlementMask", "SettlementNormal" };
 
     [MenuItem("Tools/ApplyHQTextures")]
     public static void Apply()
@@ -21,7 +21,7 @@ public static class HQTextureSetup
         ApplyAtlas(AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Battlefield/Frontier.mat"), "Frontier");
         ApplyAtlas(AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Battlefield/Settlement/Settlement.mat"), "Settlement");
         AssetDatabase.SaveAssets();
-        Debug.Log("STRATEGY_HQ_TEXTURES_OK: 12 CC0-derived PBR textures, 4 ground materials, shared prop/vehicle atlases; Android ASTC 1024.");
+        Debug.Log("STRATEGY_HQ_TEXTURES_OK: 13 CC0-derived PBR textures, 4 ground materials, shared prop/vehicle atlases; 4K surface atlases; Android ASTC 1024; anisotropic 8–16.");
     }
 
     static string Path(string name) => Folder+name+".png";
@@ -32,16 +32,16 @@ public static class HQTextureSetup
         var importer=AssetImporter.GetAtPath(Path(name)) as TextureImporter;
         if (!importer) throw new InvalidOperationException("Missing HQ texture: "+name);
         bool normal=name=="FrontierNormal"||name=="SettlementNormal";
-        bool atlas=name.StartsWith("Frontier",StringComparison.Ordinal)||name.StartsWith("Settlement",StringComparison.Ordinal);
+        bool atlas=name.StartsWith("Frontier",StringComparison.Ordinal)||name.StartsWith("Settlement",StringComparison.Ordinal)||name=="GroundColorAtlas";
         importer.textureType=normal?TextureImporterType.NormalMap:TextureImporterType.Default;
-        importer.sRGBTexture=name.EndsWith("Albedo",StringComparison.Ordinal);
+        importer.sRGBTexture=name.EndsWith("Albedo",StringComparison.Ordinal)||name=="GroundColorAtlas";
         importer.mipmapEnabled=true;
         importer.isReadable=false;
         importer.alphaSource=name.EndsWith("Mask",StringComparison.Ordinal)&&name!="GroundMask"||name=="GroundDetail"?TextureImporterAlphaSource.FromInput:TextureImporterAlphaSource.None;
         importer.wrapMode=atlas?TextureWrapMode.Clamp:TextureWrapMode.Repeat;
         importer.filterMode=FilterMode.Trilinear;
-        importer.anisoLevel=4;
-        importer.maxTextureSize=2048;
+        importer.anisoLevel=name.StartsWith("Metal",StringComparison.Ordinal)?8:16;
+        importer.maxTextureSize=atlas?4096:2048;
         importer.textureCompression=TextureImporterCompression.CompressedHQ;
         importer.compressionQuality=90;
         var android=importer.GetPlatformTextureSettings("Android");
@@ -55,6 +55,7 @@ public static class HQTextureSetup
         var d=Load("GroundDetail");var n=Load("GroundNormal");var m=Load("GroundMask");
         if (!mat||!d||!n||!m) return false;
         mat.SetTexture("_SurfaceDetail",d);mat.SetTexture("_SurfaceNormal",n);mat.SetTexture("_SurfaceMask",m);
+        var photo=Load("GroundColorAtlas"); if(photo && mat.HasProperty("_GroundColorAtlas")){mat.SetTexture("_GroundColorAtlas",photo);mat.SetFloat("_PhotoDetail",.72f);}
         mat.SetFloat("_DetailScale",.6f);mat.SetFloat("_DetailAmount",.82f);mat.SetFloat("_NormalStrength",.6f);
         EditorUtility.SetDirty(mat);return true;
     }

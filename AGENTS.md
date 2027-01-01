@@ -13,6 +13,8 @@ Strategy is an original Unity RTS. Design references include Warhammer 40,000: D
 * For routine changes, briefly explain what changed, why, what was verified and remaining risks. The global eight-point report and skill output templates are optional here. Discuss alternatives and tradeoffs when they affect the decision.
 * Answer and write meaningful code comments in Ukrainian, as required by the global instructions. Keep public code identifiers in English and preserve established naming.
 
+* Before handing the project back after any batch-mode Unity run, build, test, or editor automation, restore `Assets/Scenes/MainMenu.unity` as the loaded active editor scene and verify `Library/LastSceneManagerSetup.txt` records it. Never leave an Untitled, temporary test, or blank scene as the startup scene. Do not discard unsaved user scene edits or close a user-owned Editor; preserve them and restore MainMenu only when safe. If Unity is already open, use the live Editor or wait until it is safe to restore the scene.
+
 ## Efficient use of context and tokens
 
 * Scope discovery to the task: start with relevant paths, symbols and short search results. Read only necessary file sections and direct dependencies; expand scope only when evidence or integration risk requires it.

@@ -174,14 +174,14 @@ namespace Strategy.Presentation
             if(_soil)_soil.SetPropertyBlock(null);
         }
 
-        bool InView(Vector3 p,float range,float margin)
+        bool InView(Vector3 p,float margin)
         {
-            if((p-transform.position).sqrMagnitude>range*range)return false;
-            var at=_view.WorldToViewportPoint(p);
-            return at.z>0 && at.x>=-margin && at.x<=1+margin && at.y>=-margin && at.y<=1+margin;
+
+            return CombatFx.InCameraView(_view,p,margin);
+
         }
 
-        bool Visible(Vector3 p) => InView(p,100f,.07f) && FogOfWar.CanSee(LocalPlayerContext.LocalTeam,p);
+        bool Visible(Vector3 p) => InView(p,.07f) && FogOfWar.CanSee(LocalPlayerContext.LocalTeam,p);
 
         // Пил рухомої техніки не може витіснити частинки щойно здійсненого вибуху.
         private int NextSeed(bool impact)
@@ -253,7 +253,7 @@ namespace Strategy.Presentation
         {
             if(!Visible(p))return;
             float score=(p-transform.position).sqrMagnitude;
-            if(score>3600)return;
+
             int slot=0;
             for(int i=1;i<budget;i++)if(_scores[i]>_scores[slot])slot=i;
             if(score>=_scores[slot])return;
@@ -263,14 +263,14 @@ namespace Strategy.Presentation
 
         void SampleScene()
         {
-            _quality=QualitySettings.GetQualityLevel();
+            _quality=GraphicsQuality.UseReducedEffects?0:1;
             int budget=_quality>0?6:3;
             for(int i=0;i<budget;i++)_scores[i]=float.MaxValue;
             foreach(var p in _poles)Consider(p,Vector3.down,budget);
             var units=UnitCombat.All;
             int count=Mathf.Min(units.Count,_quality>0?120:60);
             int remaining=_quality>0?36:24;
-            float ambientDistance=_quality>0?80f:68f;
+
             int resume=-1;
             _ambientScan=(_ambientScan+1)%40;
             for(int i=0;i<count;i++)
@@ -286,7 +286,7 @@ namespace Strategy.Presentation
                 if(!foot && u.TryGetComponent(out motor))
                     Consider(tr.TransformPoint(0,.95f,2.36f),(tr.forward-Vector3.up*.21f).normalized,budget,tr);
                 // Далі лише атмосфера в межах реального кадру і дальності деталізації.
-                if(remaining<=0 || !InView(p,ambientDistance,0))continue;
+                if(remaining<=0 || !InView(p,0))continue;
 
                 var agent=u.Navigation;
                 bool moving=agent && agent.isActiveAndEnabled && agent.isOnNavMesh && agent.velocity.sqrMagnitude>=.7f;

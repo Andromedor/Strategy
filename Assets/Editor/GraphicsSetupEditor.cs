@@ -76,6 +76,8 @@ namespace Strategy.Editor
             camera.allowHDR = true;
             var data = camera.GetUniversalAdditionalCameraData();
             data.renderPostProcessing = true;
+            data.antialiasing = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android || EditorUserBuildSettings.activeBuildTarget == BuildTarget.iOS ? AntialiasingMode.None : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasingQuality = AntialiasingQuality.High;
             data.requiresDepthTexture = true;
             data.volumeLayerMask |= 1 << volumeObject.layer;
             EditorSceneManager.MarkSceneDirty(scene);

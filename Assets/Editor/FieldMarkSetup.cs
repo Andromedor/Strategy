@@ -64,7 +64,7 @@ namespace Strategy.Editor
             SetInt("technique", highQuality ? 1 : 2); // DBuffer for PC quality; Screen Space for mobile or compatibility.
             SetInt("dBufferSettings.surfaceData", 1); // Albedo + Normal.
             SetInt("screenSpaceSettings.normalBlend", 0);
-            featureData.FindProperty("m_Settings.maxDrawDistance").floatValue = 70f;
+            featureData.FindProperty("m_Settings.maxDrawDistance").floatValue = Strategy.Presentation.CraterPoolManager.DrawDistance;
             featureData.FindProperty("m_Settings.decalLayers").boolValue = true;
             featureData.ApplyModifiedPropertiesWithoutUndo();
             feature.SetActive(true);

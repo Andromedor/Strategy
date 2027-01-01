@@ -1,4 +1,5 @@
 using Strategy.UI;
+using Strategy.Presentation;
 using System.Collections.Generic;
 using Strategy.AI;
 using Strategy.Core;
@@ -112,6 +113,7 @@ namespace Strategy.Menu
         private readonly List<MapDefinition> _visibleMaps = new();
         private readonly List<string> _saveFiles = new();
         private readonly List<Resolution> _resolutions = new();
+        private System.Action _detachGraphicsSelector;
         private MatchLaunchMode _activeSetupMode = MatchLaunchMode.OfflineBots;
         private int _selectedMapIndex;
         private int _localSpawnIndex;
@@ -135,6 +137,7 @@ namespace Strategy.Menu
             OnResourcePresetChanged(_resourcesDropdown != null ? _resourcesDropdown.value : -1);
             PopulateSlotOptions();
             PopulateResolutions();
+            _detachGraphicsSelector = GraphicsQuality.AttachSelector(_settingsPanel, _resolutionDropdown);
             if (_settingsPanel) AudioVolumePanel.Attach(_settingsPanel.transform);
             ShowPanel(_mainPanel);
             RefreshMaps();
@@ -152,6 +155,7 @@ namespace Strategy.Menu
 
         private void OnDestroy()
         {
+            _detachGraphicsSelector?.Invoke();
             NetworkSessionService.StatusChanged -= SetStatus;
             UnbindButtons();
         }

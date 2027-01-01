@@ -20,6 +20,7 @@ namespace Strategy.UI
         {
             if (!Application.isMobilePlatform) return;
             Application.targetFrameRate = 30;
+            Texture.SetGlobalAnisotropicFilteringLimits(1, 4);
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
         }

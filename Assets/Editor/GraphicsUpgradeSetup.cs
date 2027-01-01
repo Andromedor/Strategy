@@ -94,6 +94,47 @@ namespace Strategy.Editor
                     EditorSceneManager.RestoreSceneManagerSetup(original);
             }
         }
+        [MenuItem("Tools/RTS Apply Texture Quality Upgrade")]
+        public static void ApplyTextureQualityUpgrade()
+        {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            try
+            {
+                global::HQTextureSetup.Apply();
+                bool textureOnly = Environment.GetEnvironmentVariable("STRATEGY_TEXTURE_ONLY") == "1";
+                if (!textureOnly)
+                {
+                    global::GameMenuSetupBuilder.ApplyGraphicsQualitySelector();
+                    GraphicsSetupEditor.Apply();
+                }
+                int high = Array.IndexOf(QualitySettings.names, "High");
+                if (high >= 0) QualitySettings.SetQualityLevel(high, true);
+                if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    if (!textureOnly) SettlementArtGallery.Render();
+                    global::BattlefieldMapsBuilder.LandscapeGallery();
+                }
+                Debug.Log("STRATEGY_TEXTURE_QUALITY_UPGRADE_OK");
+            }
+            finally
+            {
+                // Постійне правило проєкту: не залишати тимчасову сцену після автоматизації.
+                EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity", OpenSceneMode.Single);
+            }
+        }
+        [MenuItem("Tools/RTS Render Quality Proof")]
+        public static void RenderQualityProof()
+        {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            try
+            {
+                int high = Array.IndexOf(QualitySettings.names, "High");
+                if (high >= 0) QualitySettings.SetQualityLevel(high, true);
+                global::BattlefieldMapsBuilder.LandscapeGallery();
+                Debug.Log("STRATEGY_QUALITY_PROOF_OK");
+            }
+            finally { EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity", OpenSceneMode.Single); }
+        }
         private static void Step(string title, Action apply)
         {
             Debug.Log("STRATEGY_GRAPHICS_STEP " + title);
