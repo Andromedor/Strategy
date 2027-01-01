@@ -40,12 +40,16 @@ namespace Strategy.Buildings
             if (!_isUnderConstruction)
                 return;
 
+            float previousProgress = Progress;
             _elapsed = Mathf.Min(_duration, _elapsed + Time.deltaTime);
             SyncConstructionHealth();
             ProgressChanged?.Invoke(this);
 
             if (_elapsed >= _duration)
                 CompleteConstruction();
+            else if ((previousProgress < .35f && Progress >= .35f) ||
+                     (previousProgress < .7f && Progress >= .7f))
+                BattleAudio.Emit(AudioCue.ConstructionProgress, transform.position);
         }
 
         public void Begin(BuildingData buildingData)

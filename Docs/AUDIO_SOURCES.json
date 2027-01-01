@@ -5,10 +5,19 @@
     "Source": "https://freesound.org/people/SamsterBirdies/sounds/580040/",
     "License": "CC0 1.0",
     "Download": "https://cdn.freesound.org/previews/580/580040_5487341-hq.mp3",
-    "Processed": "32 kHz mono PCM; peak trim and end fade",
-    "DurationSeconds": 1.46,
+    "Processed": "32 kHz mono PCM; original CC0 discharge time-stretched, filtered, mixed with original synthesized pressure, low-end decay and reload clank; soft peak control",
+    "DurationSeconds": 2.15,
     "DownloadedBytes": 35424,
-    "ProcessedBytes": 93484
+    "ProcessedBytes": 137644,
+    "LayerSources": [
+      {
+        "File": "reload.wav",
+        "Author": "SamsterBirdies",
+        "Source": "https://freesound.org/people/SamsterBirdies/sounds/363167/",
+        "License": "CC0 1.0",
+        "Download": "https://cdn.freesound.org/previews/363/363167_5487341-hq.mp3"
+      }
+    ]
   },
   {
     "File": "cannon.wav",
@@ -232,25 +241,51 @@
   },
   {
     "File": "construction_start.wav",
-    "Author": "7of9Designs",
-    "Source": "https://freesound.org/people/7of9Designs/sounds/640204/",
-    "License": "CC0 1.0",
-    "Download": "https://cdn.freesound.org/previews/640/640204_12131847-hq.mp3",
-    "DownloadedBytes": 20458,
-    "Processed": "32 kHz mono PCM; peak trim and end fade",
-    "DurationSeconds": 0.749,
-    "ProcessedBytes": 47968
+    "Author": "Strategy original procedural Foley and CC0 contributors",
+    "License": "CC0 1.0 source layers; original procedural effects",
+    "Processed": "32 kHz mono PCM; Machine start, hydraulic pressure, metal contacts and impact; filtered original synth plus CC0 layers; soft peak control",
+    "DurationSeconds": 1.65,
+    "ProcessedBytes": 105644,
+    "LayerSources": [
+      {
+        "File": "engine_move.wav",
+        "Author": "ReadeOnly",
+        "Source": "https://freesound.org/people/ReadeOnly/sounds/186934/",
+        "License": "CC0 1.0",
+        "Download": "https://cdn.freesound.org/previews/186/186934_545448-hq.mp3"
+      },
+      {
+        "File": "impact.wav",
+        "Author": "worthahep88",
+        "Source": "https://freesound.org/people/worthahep88/sounds/319222/",
+        "License": "CC0 1.0",
+        "Download": "https://cdn.freesound.org/previews/319/319222_3443504-hq.mp3"
+      }
+    ]
   },
   {
     "File": "construction_complete.wav",
-    "Author": "SamsterBirdies",
-    "Source": "https://freesound.org/people/SamsterBirdies/sounds/758567/",
-    "License": "CC0 1.0",
-    "Download": "https://cdn.freesound.org/previews/758/758567_5487341-hq.mp3",
-    "DownloadedBytes": 60912,
-    "Processed": "32 kHz mono PCM; peak trim and end fade",
-    "DurationSeconds": 2.2,
-    "ProcessedBytes": 140844
+    "Author": "Strategy original procedural Foley and CC0 contributors",
+    "License": "CC0 1.0 source layers; original procedural effects",
+    "Processed": "32 kHz mono PCM; Motor settling, locking contact, pressure release; original synth plus CC0 layers; soft peak control",
+    "DurationSeconds": 1.42,
+    "ProcessedBytes": 90924,
+    "LayerSources": [
+      {
+        "File": "engine_move.wav",
+        "Author": "ReadeOnly",
+        "Source": "https://freesound.org/people/ReadeOnly/sounds/186934/",
+        "License": "CC0 1.0",
+        "Download": "https://cdn.freesound.org/previews/186/186934_545448-hq.mp3"
+      },
+      {
+        "File": "reload.wav",
+        "Author": "SamsterBirdies",
+        "Source": "https://freesound.org/people/SamsterBirdies/sounds/363167/",
+        "License": "CC0 1.0",
+        "Download": "https://cdn.freesound.org/previews/363/363167_5487341-hq.mp3"
+      }
+    ]
   },
   {
     "File": "nature.wav",
@@ -284,5 +319,22 @@
     "Processed": "32 kHz stereo PCM; short fades and peak trim",
     "DurationSeconds": 11.69,
     "ProcessedBytes": 1496356
+  },
+  {
+    "File": "construction_progress.wav",
+    "Author": "Strategy original procedural Foley and CC0 contributors",
+    "License": "CC0 1.0 source layers; original procedural effects",
+    "Processed": "32 kHz mono PCM; Working machine, intermittent metal fastening and mechanical scrape; original synth plus CC0 layer; soft peak control",
+    "DurationSeconds": 1.25,
+    "ProcessedBytes": 80044,
+    "LayerSources": [
+      {
+        "File": "engine_move.wav",
+        "Author": "ReadeOnly",
+        "Source": "https://freesound.org/people/ReadeOnly/sounds/186934/",
+        "License": "CC0 1.0",
+        "Download": "https://cdn.freesound.org/previews/186/186934_545448-hq.mp3"
+      }
+    ]
   }
 ]

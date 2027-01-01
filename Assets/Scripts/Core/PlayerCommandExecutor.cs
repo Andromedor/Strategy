@@ -25,6 +25,7 @@ namespace Strategy.Core
                 PlayerCommandType.AttackTarget => ExecuteAttackTarget(command),
                 PlayerCommandType.Hold => ExecuteSquadOrder(command) | ExecuteDefenseOrder(command),
                 PlayerCommandType.DefenseAttackPoint => ExecuteDefenseOrder(command),
+                PlayerCommandType.Repair => ExecuteRepair(command),
                 PlayerCommandType.ProduceUnit => ExecuteProduceUnit(command, out _),
                 PlayerCommandType.UpgradeOutpost => ExecuteUpgradeOutpost(command),
                 _ => false
@@ -117,6 +118,15 @@ namespace Strategy.Core
                 accepted = true;
             }
 
+            return accepted;
+        }
+
+        private static bool ExecuteRepair(PlayerCommand command)
+        {
+            if (command.Targets == null || command.Option is < 0 or > 1) return false;
+            bool accepted = false;
+            foreach (var target in command.Targets)
+                accepted |= PaidRepair.SetOrder(target, command.Team, command.Option == 1);
             return accepted;
         }
 

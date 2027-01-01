@@ -19,7 +19,6 @@ public static class MatchAiSetupBuilder
     private const string MediumProfilePath = AiFolder + "/MediumAI.asset";
     private const string HardProfilePath = AiFolder + "/HardAI.asset";
     private const string StartPointPrefabPath = "Assets/Prefabs/PlayerStartPoint.prefab";
-    private const string AiDebugPanelPrefabPath = "Assets/Prefabs/UI/AiDebugPanel.prefab";
     private const string MatchResultPanelPrefabPath = "Assets/Prefabs/UI/MatchResultPanel.prefab";
     private const string MilitaryBaseDataPath = "Assets/Balance/MilitaryBase.asset";
     private const string FactoryDataPath = "Assets/Balance/HeavyFactory.asset";
@@ -43,7 +42,6 @@ public static class MatchAiSetupBuilder
         ConfigureProfile(hard, AiDifficultyLevel.Hard);
 
         CreateOrUpdateStartPointPrefab();
-        CreateOrUpdateAiDebugPanelPrefab();
         CreateOrUpdateMatchResultPanelPrefab();
 
         EditorSceneManager.OpenScene(ScenePath);
@@ -150,30 +148,6 @@ public static class MatchAiSetupBuilder
         flag.transform.localScale = new Vector3(0.85f, 0.42f, 0.04f);
 
         PrefabUtility.SaveAsPrefabAsset(root, StartPointPrefabPath);
-        Object.DestroyImmediate(root);
-    }
-
-    private static void CreateOrUpdateAiDebugPanelPrefab()
-    {
-        GameObject root = CreateUiRoot("AiDebugPanel", new Vector2(138f, 34f));
-        AiDebugPanelUI panel = root.AddComponent<AiDebugPanelUI>();
-        Image background = root.AddComponent<Image>();
-        background.color = new Color(0.02f, 0.07f, 0.1f, 0.86f);
-
-        GameObject buttonObject = CreateUiChild(root.transform, "ToggleButton", Vector2.zero, Vector2.one);
-        Button button = buttonObject.AddComponent<Button>();
-        Image buttonImage = buttonObject.AddComponent<Image>();
-        buttonImage.color = new Color(0.02f, 0.45f, 0.85f, 0.95f);
-
-        TMP_Text label = CreateText(buttonObject.transform, "Label", "AI: ON", 15f);
-
-        SerializedObject serialized = new(panel);
-        SetObject(serialized, "_root", root);
-        SetObject(serialized, "_toggleButton", button);
-        SetObject(serialized, "_labelText", label);
-        serialized.ApplyModifiedPropertiesWithoutUndo();
-
-        PrefabUtility.SaveAsPrefabAsset(root, AiDebugPanelPrefabPath);
         Object.DestroyImmediate(root);
     }
 
@@ -325,7 +299,7 @@ public static class MatchAiSetupBuilder
         if (canvas == null)
             return;
 
-        EnsurePrefabInstance(AiDebugPanelPrefabPath, "AiDebugPanel", canvas.transform, new Vector2(0.92f, 0.98f), new Vector2(-82f, -20f));
+        BattleDebugPanelRemoval.RemoveFromCanvas(canvas.transform);
         EnsurePrefabInstance(MatchResultPanelPrefabPath, "MatchResultPanel", canvas.transform, new Vector2(0.5f, 0.58f), Vector2.zero);
     }
 

@@ -149,6 +149,13 @@ namespace Strategy.Data
             return null;
         }
 
+        public ProductionItemData FindVehicleProduction(UnitData unit)
+        {
+            foreach (var entry in _productionItems)
+                if (entry.Asset && !entry.Asset.Squad && entry.Asset.UnitData == unit) return entry.Asset;
+            return null;
+        }
+
         public SquadData FindSquad(UnitData unit, out int index)
         {
             foreach (var entry in _productionItems)

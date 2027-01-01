@@ -485,6 +485,7 @@ public static class RtsHudBuilder
         SetObject(selectionInfo, "_unitCardRoot", cardRoot);
         SetObject(selectionInfo, "_unitCardPrefab", cardPrefab);
         SetInteger(selectionInfo, "_maxVisibleUnitCards", MaxSelectionUnitCards);
+        RepairHudSetup.Attach(selectionInfo);
     }
 
     /// <summary>

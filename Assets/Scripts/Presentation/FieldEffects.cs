@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Strategy.Core;
 using Strategy.Maps;
@@ -39,7 +40,24 @@ namespace Strategy.Presentation
         readonly Light[] _lights=new Light[6];
         readonly float[] _scores=new float[6];
         readonly Vector3[] _origins=new Vector3[6], _directions=new Vector3[6];
-        readonly Transform[] _vehicles=new Transform[6];
+        const int MaxVehiclePairs=2, MaxLensPairs=128;
+        readonly Transform[] _pairOwners=new Transform[MaxVehiclePairs];
+        readonly Vector3[] _pairOffsets=new Vector3[MaxVehiclePairs];
+        readonly Transform[] _pairCandidates=new Transform[MaxVehiclePairs];
+        readonly float[] _pairScores=new float[MaxVehiclePairs];
+        readonly List<VehicleLamp> _lensVehicles=new(MaxLensPairs);
+        readonly Matrix4x4[] _lensMatrices=new Matrix4x4[MaxLensPairs*2];
+        readonly struct VehicleLamp
+        {
+            public readonly Transform Owner;
+            public readonly Vector3 Offset;
+            public VehicleLamp(Transform owner,Vector3 offset){Owner=owner;Offset=offset;}
+        }
+        Mesh _lensMesh;
+        Material _lensMaterial;
+        float _nextLighting;
+        int _lightQuality=-1;
+        bool _wasNight;
         MaterialPropertyBlock _groundBlock, _particles, _rainParticles;
         readonly MaterialPropertyBlock[] _cones=new MaterialPropertyBlock[6];
         readonly MeshRenderer[] _shafts=new MeshRenderer[6];
@@ -137,7 +155,7 @@ namespace Strategy.Presentation
             _particles=new MaterialPropertyBlock();
             _asphalt.Clear();
             if(_roads!=null)_asphalt.UnionWith(_roads);
-            _wet=-1;
+            _wet=-1; _nextLighting=0; Array.Fill(_scores,float.MaxValue);
             // Деякі мобільні GPU мають compute, але не дозволяють читати буфер у вершинному шейдері.
             if (!SystemInfo.supportsComputeShaders || SystemInfo.maxComputeBufferInputsVertex < 1 ||
                 !_aerosol || !_aerosol.shader.isSupported || !_shaft || !_shaft.shader.isSupported) return;
@@ -149,6 +167,16 @@ namespace Strategy.Presentation
             _spotMesh=Cards(1);
             _spray=Batch(_aerosol,_sprayMesh);
             CreateWorldRain();
+            var lens=Resources.Load<Material>("Graphics/VehicleHeadlamp");
+            if(lens && lens.shader.isSupported && SystemInfo.supportsInstancing)
+            {
+                _lensMaterial=new Material(lens){enableInstancing=true,hideFlags=HideFlags.DontSave};
+                _lensMesh=new Mesh{name="Headlamp lens"};
+                _lensMesh.vertices=new[]{new Vector3(-.5f,-.5f,0),new Vector3(.5f,-.5f,0),
+                    new Vector3(.5f,.5f,0),new Vector3(-.5f,.5f,0)};
+                _lensMesh.triangles=new[]{0,1,2,0,2,3};
+                _lensMesh.RecalculateBounds();
+            }
             for(int i=0;i<_lights.Length;i++)
             {
                 var obj=new GameObject("Field spot"){hideFlags=HideFlags.DontSave};
@@ -171,6 +199,8 @@ namespace Strategy.Presentation
             if(_worldRain){_worldRain.enabled=false;Destroy(_worldRain.gameObject);}
             if(_rainMesh)Destroy(_rainMesh);
             if(_spotMesh)Destroy(_spotMesh);
+            if(_lensMesh)Destroy(_lensMesh); if(_lensMaterial)Destroy(_lensMaterial);
+            _lensVehicles.Clear(); Array.Clear(_pairOwners,0,_pairOwners.Length);
             if(_soil)_soil.SetPropertyBlock(null);
         }
 
@@ -249,24 +279,152 @@ namespace Strategy.Presentation
             if(Visible(p))Emit(p,Mathf.Clamp(scale,.45f,1.7f),_quality>0?48:18,true);
         }
 
-        void Consider(Vector3 p,Vector3 dir,int budget,Transform vehicle=null)
+        // Позиції двох фар симетричні відносно корпуса; підлаштовуємо під габарити шасі.
+        static Vector3 HeadlampOffset(UnitCombat unit)
         {
-            if(!Visible(p))return;
-            float score=(p-transform.position).sqrMagnitude;
+            if(unit.TryGetComponent<TankTrackAnimator>(out var tracks))
+                return new Vector3(tracks.TrackHalfWidth*.72f,.95f,tracks.MarkRearOffset*1.39f+.32f);
+            if(unit.TryGetComponent<WheeledVehicleAnimator>(out var wheels) &&
+                wheels.TryGetMarkGeometry(out float width,out float rear,out _))
+                return new Vector3(width*.72f,.95f,rear*1.38f+.32f);
+            return new Vector3(.74f,.95f,2.36f);
+        }
 
-            int slot=0;
-            for(int i=1;i<budget;i++)if(_scores[i]>_scores[slot])slot=i;
-            if(score>=_scores[slot])return;
-            _scores[slot]=score;_origins[slot]=p;_directions[slot]=dir;
-            _vehicles[slot]=vehicle;
+        static Vector3 HeadlampPosition(Transform vehicle,Vector3 offset,int side)
+            => vehicle.position+vehicle.right*(offset.x*side)+vehicle.up*offset.y+vehicle.forward*offset.z;
+
+        void RefreshLighting(float night)
+        {
+            int pairs=_quality>0?2:1, budget=_quality>0?6:3;
+            _lensVehicles.Clear();
+            for(int i=0;i<MaxVehiclePairs;i++){_pairScores[i]=float.MaxValue;_pairCandidates[i]=null;}
+            if(night>.001f)
+            {
+                var all=UnitCombat.All;
+                int lensLimit=_quality>0?MaxLensPairs:MaxLensPairs/2;
+                // Окремий рідкісний прохід від пилу: власники пар не змінюються через ротацію ambient-курсорів.
+                foreach(var unit in all)
+                {
+                    if(!unit || unit.IsDead || !unit.isActiveAndEnabled || !unit.UnitData ||
+                        unit.UnitData.IsInfantry || !unit.TryGetComponent<NavMeshVehicleMotor>(out _) ||
+                        !Visible(unit.transform.position))continue;
+                    Transform owner=unit.transform;
+                    Vector3 offset=HeadlampOffset(unit);
+                    // Індикатори обох фар залишаються навіть якщо машина поза бюджетом реальних Light.
+                    if(_lensVehicles.Count<lensLimit)_lensVehicles.Add(new VehicleLamp(owner,offset));
+                    float score=(owner.position-transform.position).sqrMagnitude;
+                    if(Array.IndexOf(_pairOwners,owner)>=0)score*=.8f; // гістерезис на межі бюджету
+                    int worst=0;
+                    for(int i=1;i<pairs;i++)if(_pairScores[i]>_pairScores[worst])worst=i;
+                    if(score>=_pairScores[worst])continue;
+                    _pairScores[worst]=score; _pairCandidates[worst]=owner;
+                }
+            }
+            // Залишаємо наявного власника в його парі; нові займають звільнені пари.
+            for(int i=0;i<MaxVehiclePairs;i++)
+            {
+                if(i>=pairs || !_pairOwners[i] || Array.IndexOf(_pairCandidates,_pairOwners[i])<0)_pairOwners[i]=null;
+            }
+            for(int i=0;i<pairs;i++)
+            {
+                var candidate=_pairCandidates[i];
+                if(!candidate || Array.IndexOf(_pairOwners,candidate)>=0)continue;
+                int slot=Array.IndexOf(_pairOwners,null);
+                if(slot>=0 && slot<pairs)
+                {
+                    _pairOwners[slot]=candidate;
+                    _pairOffsets[slot]=HeadlampOffset(candidate.GetComponent<UnitCombat>());
+                }
+            }
+            int streetStart=pairs*2;
+            for(int i=streetStart;i<budget;i++)_scores[i]=float.MaxValue;
+            if(night>.001f && _poles!=null)
+            foreach(var p in _poles)
+            {
+                if(!Visible(p))continue;
+                float score=(p-transform.position).sqrMagnitude;
+                int worst=streetStart;
+                for(int i=streetStart+1;i<budget;i++)if(_scores[i]>_scores[worst])worst=i;
+                if(score>=_scores[worst])continue;
+                _scores[worst]=score;_origins[worst]=p;_directions[worst]=Vector3.down;
+            }
+            for(int i=streetStart;i<_lights.Length;i++)
+            {
+                var spot=_lights[i];
+                spot.enabled=i<budget && _scores[i]<float.MaxValue && night>.001f;
+                if(!spot.enabled)continue;
+                spot.transform.SetPositionAndRotation(_origins[i],Quaternion.LookRotation(Vector3.down,Vector3.forward));
+                spot.range=8;spot.spotAngle=76;spot.innerSpotAngle=45.6f;
+                spot.color=new Color(1,.75f,.43f);
+            }
+        }
+
+        bool UpdateVehiclePair(int pair,Transform owner,Vector3 offset,float night,float wet)
+        {
+            int first=pair*2;
+            bool visible=night>.001f && owner && owner.gameObject.activeInHierarchy && Visible(owner.position);
+            Vector3 left=default,right=default;
+            if(visible)
+            {
+                left=HeadlampPosition(owner,offset,-1); right=HeadlampPosition(owner,offset,1);
+                // Не дозволяємо межі туману війни приховати тільки одну фару.
+                visible=FogOfWar.CanSee(LocalPlayerContext.LocalTeam,left) &&
+                    FogOfWar.CanSee(LocalPlayerContext.LocalTeam,right);
+            }
+            for(int side=0;side<2;side++)
+            {
+                int i=first+side;
+                var spot=_lights[i];
+                spot.enabled=visible;
+                _shafts[i].enabled=visible;
+                if(!visible)continue;
+                _origins[i]=side==0?left:right;
+                _directions[i]=(owner.forward-Vector3.up*.21f).normalized;
+                spot.transform.SetPositionAndRotation(_origins[i],Quaternion.LookRotation(_directions[i]));
+                spot.range=12;spot.spotAngle=29;spot.innerSpotAngle=17.4f;
+                spot.color=new Color(.73f,.88f,1);
+                spot.intensity=25f*(1+wet)*night;
+                UpdateShaft(i,night,wet);
+            }
+            return visible;
+        }
+
+        void UpdateShaft(int i,float night,float wet)
+        {
+            var spot=_lights[i];var props=_cones[i];
+            props.SetVector("_Origin",_origins[i]);
+            props.SetVector("_Axis",_directions[i]);
+            props.SetFloat("_Range",spot.range);
+            props.SetFloat("_Spread",Mathf.Tan(spot.spotAngle*Mathf.Deg2Rad*.5f));
+            props.SetColor("_Beam",spot.color*(.11f+.21f*wet)*night);
+            _shafts[i].SetPropertyBlock(props);
+        }
+
+        void DrawHeadlampLenses(float night)
+        {
+            if(night<=.001f || !_lensMesh || !_lensMaterial)return;
+            int count=0;
+            foreach(var lamp in _lensVehicles)
+            {
+                Transform owner=lamp.Owner;
+                if(!owner || !owner.gameObject.activeInHierarchy || !Visible(owner.position))continue;
+                Vector3 left=HeadlampPosition(owner,lamp.Offset,-1),right=HeadlampPosition(owner,lamp.Offset,1);
+                if(!FogOfWar.CanSee(LocalPlayerContext.LocalTeam,left) ||
+                   !FogOfWar.CanSee(LocalPlayerContext.LocalTeam,right))continue;
+                var rotation=Quaternion.LookRotation(owner.forward+owner.up*.45f,owner.up);
+                var scale=new Vector3(.24f,.15f,1);
+                _lensMatrices[count++]=Matrix4x4.TRS(left+owner.forward*.035f,rotation,scale);
+                _lensMatrices[count++]=Matrix4x4.TRS(right+owner.forward*.035f,rotation,scale);
+            }
+            if(count==0)return;
+            _lensMaterial.SetColor("_Emission",new Color(.73f,.88f,1)*night*3f);
+            var parameters=new RenderParams(_lensMaterial){camera=_view,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+            Graphics.RenderMeshInstanced(parameters,_lensMesh,0,_lensMatrices,count);
         }
 
         void SampleScene()
         {
             _quality=GraphicsQuality.UseReducedEffects?0:1;
-            int budget=_quality>0?6:3;
-            for(int i=0;i<budget;i++)_scores[i]=float.MaxValue;
-            foreach(var p in _poles)Consider(p,Vector3.down,budget);
             var units=UnitCombat.All;
             int count=Mathf.Min(units.Count,_quality>0?120:60);
             int remaining=_quality>0?36:24;
@@ -283,8 +441,7 @@ namespace Strategy.Presentation
                 if(!Visible(p))continue;
                 bool foot=u.UnitData.IsInfantry;
                 NavMeshVehicleMotor motor=null;
-                if(!foot && u.TryGetComponent(out motor))
-                    Consider(tr.TransformPoint(0,.95f,2.36f),(tr.forward-Vector3.up*.21f).normalized,budget,tr);
+                if(!foot)u.TryGetComponent(out motor);
                 // Далі лише атмосфера в межах реального кадру і дальності деталізації.
                 if(remaining<=0 || !InView(p,0))continue;
 
@@ -333,25 +490,6 @@ namespace Strategy.Presentation
             // навіть якщо цей прохід продовжив пошук найближчих фар.
             if(resume>=0)_cursor=resume;
 
-#if UNITY_EDITOR
-            LightCount=0;
-#endif
-            for(int i=0;i<_lights.Length;i++)
-            {
-                var spot=_lights[i];
-                spot.enabled=i<budget && _scores[i]<float.MaxValue;
-                if(!spot.enabled)continue;
-#if UNITY_EDITOR
-                LightCount++;
-#endif
-                bool pole=_directions[i].y<-.9f;
-                if(pole)spot.transform.SetPositionAndRotation(_origins[i],Quaternion.LookRotation(Vector3.down,Vector3.forward));
-                spot.range=pole?8:12;
-                spot.spotAngle=pole?76:29;
-                spot.innerSpotAngle=spot.spotAngle*.6f;
-                spot.color=pole?new Color(1,.75f,.43f):new Color(.73f,.88f,1);
-                spot.intensity=(pole?16:25)*(1+_weather.Strength);
-            }
         }
 
         void LateUpdate()
@@ -398,31 +536,38 @@ namespace Strategy.Presentation
                     _worldRain.SetPropertyBlock(_rainParticles);
                 }
             }
-            for(int i=0;i<_lights.Length;i++)
+            float night=_weather.NightFactor;
+            if(Time.time>=_nextLighting || _lightQuality!=_quality || _wasNight!=(night>.001f))
+            {
+                RefreshLighting(night);
+                _lightQuality=_quality;_wasNight=night>.001f;
+                _nextLighting=Time.time+.22f;
+            }
+            int pairs=_quality>0?2:1, budget=_quality>0?6:3;
+#if UNITY_EDITOR
+            LightCount=0;
+#endif
+            for(int i=0;i<pairs;i++)
+            {
+                bool lit=UpdateVehiclePair(i,_pairOwners[i],_pairOffsets[i],night,wet);
+#if UNITY_EDITOR
+                if(lit)LightCount+=2;
+#endif
+            }
+            for(int i=pairs*2;i<_lights.Length;i++)
             {
                 var spot=_lights[i];
-                if(spot.enabled && _directions[i].y>-.9f)
-                {
-                    var vehicle=_vehicles[i];
-                    if(!vehicle || !vehicle.gameObject.activeInHierarchy || !FogOfWar.CanSee(LocalPlayerContext.LocalTeam,vehicle.position))
-                        spot.enabled=false;
-                    else
-                    {
-                        _origins[i]=vehicle.TransformPoint(0,.95f,2.36f);
-                        _directions[i]=(vehicle.forward-Vector3.up*.21f).normalized;
-                        spot.transform.SetPositionAndRotation(_origins[i],Quaternion.LookRotation(_directions[i]));
-                    }
-                }
-                _shafts[i].enabled=spot.enabled && FogOfWar.CanSee(LocalPlayerContext.LocalTeam,_origins[i]);
-                if(!_shafts[i].enabled){spot.enabled=false;continue;}
-                var props=_cones[i];
-                props.SetVector("_Origin",_origins[i]);
-                props.SetVector("_Axis",_directions[i]);
-                props.SetFloat("_Range",spot.range);
-                props.SetFloat("_Spread",Mathf.Tan(spot.spotAngle*Mathf.Deg2Rad*.5f));
-                props.SetColor("_Beam",spot.color*(.11f+.21f*wet));
-                _shafts[i].SetPropertyBlock(props);
+                bool visible=i<budget && _scores[i]<float.MaxValue && night>.001f && Visible(_origins[i]);
+                spot.enabled=visible;
+                _shafts[i].enabled=visible;
+                if(!visible)continue;
+                spot.intensity=16*(1+wet)*night;
+                UpdateShaft(i,night,wet);
+#if UNITY_EDITOR
+                LightCount++;
+#endif
             }
+            DrawHeadlampLenses(night);
         }
     }
 }

@@ -174,7 +174,7 @@ public static class RtsCommandConsoleKit
         int changed = 0;
         foreach (VerticalLayoutGroup layout in root.GetComponentsInChildren<VerticalLayoutGroup>(true))
         {
-            if (layout.name is not ("SettingsWindow" or "AiDebugPanel") || layout.childControlHeight)
+            if (layout.name != "SettingsWindow" || layout.childControlHeight)
                 continue;
             Record(layout, undo);
             layout.childControlHeight = true;

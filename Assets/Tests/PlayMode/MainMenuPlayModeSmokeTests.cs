@@ -46,7 +46,7 @@ namespace Strategy.Tests
                 Assert.NotNull(audio);
                 Assert.AreEqual(1, CountActiveComponents(audioType.AssemblyQualifiedName));
                 const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
-                Assert.AreEqual(16, audioType.GetProperty("AvailableCueCount", instance).GetValue(audio));
+                Assert.AreEqual(17, audioType.GetProperty("AvailableCueCount", instance).GetValue(audio));
                 Assert.That((int)audioType.GetProperty("VoiceCapacity", instance).GetValue(audio), Is.InRange(16, 24));
                 var play = audioType.GetMethod("Play", instance);
                 Assert.NotNull(Camera.main);
@@ -198,6 +198,47 @@ namespace Strategy.Tests
                 Assert.IsFalse((bool)textType.GetProperty("isTextTruncated").GetValue(text), label);
                 Material font = (Material)textType.GetProperty("fontSharedMaterial").GetValue(text);
                 Assert.AreEqual(Color.white, font.GetColor("_FaceColor"), label);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator FpsDisplayTogglePersistsAndDisplaysMeasuredFrames()
+        {
+            const string key = "Settings.ShowFPS";
+            bool existed = PlayerPrefs.HasKey(key);
+            bool previous = PlayerPrefs.GetInt(key, 1) != 0;
+            var displayType = Type.GetType("Strategy.UI.FpsDisplay, Assembly-CSharp", true);
+            var setVisible = displayType.GetMethod("SetVisible");
+            try
+            {
+                setVisible.Invoke(null, new object[]{ true });
+                yield return LoadMainMenu();
+                var controller = FindMenuController();
+                Click(GetButton(controller, "_settingsButton"));
+                yield return null;
+                var toggle = GameObject.Find("FPSDisplayButton").GetComponent<Button>();
+                Assert.NotNull(toggle);
+                Click(toggle);
+                yield return null;
+                Assert.AreEqual(0, PlayerPrefs.GetInt(key));
+                Assert.IsNull(GameObject.Find("FPSDisplay"));
+                Click(toggle);
+                yield return new WaitForSecondsRealtime(.7f);
+                Assert.AreEqual(1, PlayerPrefs.GetInt(key));
+                var counter = GameObject.Find("FPSDisplay");
+                Assert.NotNull(counter);
+                Assert.IsNull(counter.GetComponent<GraphicRaycaster>());
+                var textType = Type.GetType("TMPro.TMP_Text, Unity.TextMeshPro", true);
+                var label = counter.GetComponentInChildren(textType);
+                string text = (string)textType.GetProperty("text").GetValue(label);
+                Assert.That(text, Does.StartWith("FPS "));
+                Assert.IsTrue(int.TryParse(text.Substring(4), out int fps) && fps > 0, text);
+            }
+            finally
+            {
+                setVisible.Invoke(null, new object[]{ previous });
+                if (!existed) PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
             }
         }
 
@@ -527,6 +568,9 @@ namespace Strategy.Tests
         public IEnumerator FrontierMediumAlliesChooseDifferentFreePoints()
         {
             yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 1, 2, 3 });
+            foreach (var root in SceneManager.GetActiveScene().GetRootGameObjects())
+                foreach (var child in root.GetComponentsInChildren<Transform>(true))
+                    Assert.AreNotEqual("AiDebugPanel", child.name, "Battle HUD must not contain the obsolete debug panel.");
             yield return new WaitForSeconds(2f);
             var ai = RequireType(AiControllerTypeName);
             var bots = (IList)RequireType("Strategy.AI.AiDirector, Assembly-CSharp").GetProperty("Controllers")
@@ -567,6 +611,18 @@ namespace Strategy.Tests
             var left = SpawnSquad(first);
             var right = SpawnSquad(second);
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            // This fixture tests allied capture reservations, not exploration. Reveal the
+            // neutral points after spawning squads so AI issues actual capture orders.
+            var fog = RequireType("Strategy.Maps.FogOfWar, Assembly-CSharp");
+            var fogInstance = fog.GetProperty("Active").GetValue(null);
+            Assert.IsNotNull(fogInstance);
+            fog.GetMethod("Refresh").Invoke(fogInstance, null);
+            var reveal = fog.GetMethod("Reveal", flags);
+            foreach (Component point in points)
+            {
+                reveal.Invoke(fogInstance, new object[] { Read(first, "Team"), point.transform.position, 5f });
+                reveal.Invoke(fogInstance, new object[] { Read(second, "Team"), point.transform.position, 5f });
+            }
             var refresh = ai.GetMethod("RefreshWorldState", flags);
             var capture = ai.GetMethod("TryCaptureOutpost", flags);
             refresh.Invoke(first, null);

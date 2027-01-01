@@ -1081,6 +1081,103 @@ namespace Strategy.Tests
         }
 
         [Test]
+        public void PaidRepairChargesOnlyRestoredHealthAndStopsOnOwnershipOrDeath()
+        {
+            var tower = Spawn("DefenseInfantry");
+            var vehicle = Spawn("MeadleTank");
+            Team(tower, 0); Team(vehicle, 0);
+            vehicle.transform.position = Vector3.right * 1000f;
+            var resourcesType = Script("Core.ResourceManager");
+            var resources = (Component)resourcesType.GetProperty("Instance").GetValue(null);
+            if (!resources)
+            {
+                var item = new GameObject("Repair test resources");
+                item.transform.SetParent(_scene.transform);
+                resources = item.AddComponent(resourcesType);
+            }
+            var team = Enum.ToObject(Script("Units.TeamType"), 0);
+            var enemy = Enum.ToObject(Script("Units.TeamType"), 1);
+            int old = (int)Call(resources, "GetResource", team);
+            var health = tower.GetComponent(Script("Buildings.BuildingHealth"));
+            var repairType = Script("Buildings.PaidRepair");
+            var set = repairType.GetMethod("SetOrder");
+            bool Order(GameObject actor, object owner, bool start) =>
+                (bool)set.Invoke(null, new object[] {actor, owner, start});
+            var tick = Activator.CreateInstance(Script("Core.GameTickContext"), 1L, .5f, .5f);
+            try
+            {
+                float max = (float)Read(health, "MaxHealth");
+                Call(health, "TakeDamage", max * .5f);
+                float before = (float)Read(health, "CurrentHealth");
+                Call(resources, "SetResource", team, 0);
+                Assert.IsFalse(Order(tower, team, true));
+                Assert.AreEqual(before, Read(health, "CurrentHealth"));
+                Call(resources, "SetResource", team, 1);
+                Assert.IsFalse(Order(tower, enemy, true));
+                Assert.IsTrue(Order(tower, team, true));
+                var repair = tower.GetComponent(repairType);
+                Call(repair, "Tick", tick);
+                int fullCost = Mathf.CeilToInt((int)Data("DefenseInfantry").GetType().GetProperty("EconomyCost").GetValue(Data("DefenseInfantry")) * .5f);
+                Assert.AreEqual(before + max / fullCost, (float)Read(health, "CurrentHealth"), .01f);
+                Assert.AreEqual(0, Call(resources, "GetResource", team));
+                Assert.IsFalse((bool)Read(repair, "IsRepairing"));
+                Call(repair, "Tick", tick);
+                Assert.AreEqual(before + max / fullCost, (float)Read(health, "CurrentHealth"), .01f);
+                Call(resources, "SetResource", team, 10);
+                Call(Combat(vehicle), "TakeDamage", 10f);
+                Assert.IsFalse(Order(vehicle, team, true), "Vehicle outside base");
+                Assert.IsTrue(Order(tower, team, true));
+                Team(tower, 1);
+                Call(repair, "Tick", tick);
+                Assert.IsFalse((bool)Read(repair, "IsRepairing"));
+                Assert.AreEqual(10, Call(resources, "GetResource", team));
+                Team(tower, 0);
+                Call(health, "TakeDamage", max);
+                Assert.IsFalse(Order(tower, team, true));
+                Assert.IsTrue((bool)Read(health, "IsDead"));
+                Assert.AreEqual(10, Call(resources, "GetResource", team));
+            }
+            finally { if (resources) Call(resources, "SetResource", team, old); }
+        }
+
+        [UnityTest]
+        public IEnumerator RepairDroneDeploysAndReturnsWithoutBlockingMovement()
+        {
+            var tower = Spawn("DefenseInfantry");
+            Team(tower, 0);
+            var resourcesType = Script("Core.ResourceManager");
+            var resources = (Component)resourcesType.GetProperty("Instance").GetValue(null);
+            if (!resources)
+            {
+                var item = new GameObject("Repair resources");
+                item.transform.SetParent(_scene.transform);
+                resources = item.AddComponent(resourcesType);
+            }
+            var team = Enum.ToObject(Script("Units.TeamType"), 0);
+            int old = (int)Call(resources, "GetResource", team);
+            var health = tower.GetComponent(Script("Buildings.BuildingHealth"));
+            var set = Script("Buildings.PaidRepair").GetMethod("SetOrder");
+            try
+            {
+                Call(resources, "SetResource", team, 1000);
+                Call(health, "TakeDamage", (float)Read(health, "MaxHealth") * .5f);
+                Assert.IsTrue((bool)set.Invoke(null, new object[] { tower, team, true }));
+                yield return new WaitForSeconds(.75f);
+                var visual = tower.GetComponent(Script("Presentation.RepairDroneVisual"));
+                Assert.IsNotNull(visual);
+                Assert.IsTrue((bool)Read(visual, "IsDeployed"));
+                var drone = tower.transform.Find("Repair Drone (visual only)");
+                Assert.IsNotNull(drone);
+                Assert.IsTrue(drone.GetComponentsInChildren<MeshRenderer>().Length >= 5);
+                Assert.IsFalse(drone.GetComponentsInChildren<Collider>().Any(c => c.enabled));
+                Assert.IsTrue(drone.GetComponentInChildren<ParticleSystem>().isPlaying);
+                Assert.IsTrue((bool)set.Invoke(null, new object[] { tower, team, false }));
+                yield return new WaitForSeconds(.75f);
+                Assert.IsFalse((bool)Read(visual, "IsDeployed"));
+            }
+            finally { if (resources) Call(resources, "SetResource", team, old); }
+        }
+        [Test]
         public void SelectedDefensePrioritizesManualGameTargetAndCancelsAreaOrder()
         {
             var mg = Spawn("DefenseInfantry");

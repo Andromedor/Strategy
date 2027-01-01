@@ -223,6 +223,7 @@ namespace Strategy.Buildings
             Vector3 boxCenter = placementPosition + rotation * buildingData.CheckBoxOffset;
             GameObject ignoredOwner = ignoredPreviewRoot != null ? ignoredPreviewRoot.gameObject : null;
             bool boxInsideMap = IsBuildingFootprintWithinMapBounds(buildingData, placementPosition, rotation);
+            bool boxOnBuildableTerrain = IsBuildingFootprintOnBuildableTerrain(buildingData, placementPosition, rotation);
             bool isValidPlacement = true;
 
             for (int i = 0; i < occupiedCells.Count; i++)
@@ -234,6 +235,7 @@ namespace Strategy.Buildings
 
                 bool isInvalid =
                     !boxInsideMap ||
+                    !boxOnBuildableTerrain ||
                     !IsCellWithinMapBounds(cellCenter, config) ||
                     IsReservedByOther(cell, ignoredOwner) ||
                     !IsInsideFriendlyBuildArea(cellCenter, team) ||
@@ -267,13 +269,29 @@ namespace Strategy.Buildings
             if (buildingData == null)
                 return false;
 
-            Vector3 center = position + rotation * buildingData.CheckBoxOffset;
+            GetFootprintBoundsXZ(buildingData, position, rotation, out Vector3 center, out Vector2 extents);
+            return PlayableMapBounds.ContainsXZ(center, extents.x, extents.y);
+        }
+
+        public static bool IsBuildingFootprintOnBuildableTerrain(
+            BuildingData buildingData, Vector3 position, Quaternion rotation)
+        {
+            if (buildingData == null)
+                return false;
+
+            GetFootprintBoundsXZ(buildingData, position, rotation, out Vector3 center, out Vector2 extents);
+            return !BuildingTerrainRestrictions.Intersects(center, extents.x, extents.y);
+        }
+
+        private static void GetFootprintBoundsXZ(BuildingData buildingData, Vector3 position, Quaternion rotation,
+            out Vector3 center, out Vector2 extents)
+        {
+            center = position + rotation * buildingData.CheckBoxOffset;
             Vector3 size = buildingData.CheckBoxSize;
             Vector3 xAxis = rotation * Vector3.right * (Mathf.Abs(size.x) * 0.5f);
             Vector3 yAxis = rotation * Vector3.up * (Mathf.Abs(size.y) * 0.5f);
             Vector3 zAxis = rotation * Vector3.forward * (Mathf.Abs(size.z) * 0.5f);
-            return PlayableMapBounds.ContainsXZ(center,
-                Mathf.Abs(xAxis.x) + Mathf.Abs(yAxis.x) + Mathf.Abs(zAxis.x),
+            extents = new Vector2(Mathf.Abs(xAxis.x) + Mathf.Abs(yAxis.x) + Mathf.Abs(zAxis.x),
                 Mathf.Abs(xAxis.z) + Mathf.Abs(yAxis.z) + Mathf.Abs(zAxis.z));
         }
 
@@ -284,6 +302,9 @@ namespace Strategy.Buildings
             Transform ignoredRoot = null)
         {
             float cellSize = ResolveCellSize(config);
+            if (BuildingTerrainRestrictions.Intersects(cellCenter, cellSize * 0.5f, cellSize * 0.5f))
+                return true;
+
             float halfHeight = Mathf.Max(4f, cellSize);
             Vector3 center = new Vector3(cellCenter.x, halfHeight, cellCenter.z);
             Vector3 halfExtents = new Vector3(
@@ -403,6 +424,9 @@ namespace Strategy.Buildings
             Transform ignoredPreviewRoot)
         {
             float cellSize = ResolveCellSize(config);
+            if (BuildingTerrainRestrictions.Intersects(cellCenter, cellSize * 0.5f, cellSize * 0.5f))
+                return true;
+
             float halfHeight = Mathf.Max(0.05f, Mathf.Abs(buildingData.CheckBoxSize.y) * 0.5f);
             Vector3 center = new Vector3(cellCenter.x, buildingBoxCenter.y, cellCenter.z);
             Vector3 halfExtents = new Vector3(

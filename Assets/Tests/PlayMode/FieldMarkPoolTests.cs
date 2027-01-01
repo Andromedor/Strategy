@@ -10,6 +10,82 @@ namespace Strategy.Tests
     public sealed class FieldMarkPoolTests
     {
         [Test]
+        public void VehicleHeadlampsSwitchAsPairAtNightAndRemainOffInRainyDaylight()
+        {
+            var fieldType=Type.GetType("Strategy.Presentation.FieldEffects, Assembly-CSharp",true);
+            var rainType=Type.GetType("Strategy.Weather.Rain, Assembly-CSharp",true);
+            var fogType=Type.GetType("Strategy.Maps.FogOfWar, Assembly-CSharp",true);
+            const BindingFlags priv=BindingFlags.Instance|BindingFlags.NonPublic;
+            var fogProperty=fogType.GetProperty("Active");
+            var fogSetter=fogProperty.GetSetMethod(true);
+            var priorFog=fogProperty.GetValue(null);
+            var priorColor=RenderSettings.fogColor;
+            float priorDensity=RenderSettings.fogDensity,priorAmbient=RenderSettings.ambientIntensity,priorReflection=RenderSettings.reflectionIntensity;
+            var root=new GameObject("Inactive headlamp test");
+            root.SetActive(false);
+            var vehicle=new GameObject("Headlamp test vehicle");
+            try
+            {
+                fogSetter.Invoke(null,new object[]{null});
+                var camera=root.AddComponent<Camera>();
+                camera.transform.SetPositionAndRotation(new Vector3(0,15,-10),Quaternion.Euler(55,0,0));
+                var field=root.AddComponent(fieldType);
+                fieldType.GetField("_view",priv).SetValue(field,camera);
+                var lights=(Light[])fieldType.GetField("_lights",priv).GetValue(field);
+                var shafts=(MeshRenderer[])fieldType.GetField("_shafts",priv).GetValue(field);
+                var cones=(MaterialPropertyBlock[])fieldType.GetField("_cones",priv).GetValue(field);
+                for(int i=0;i<2;i++)
+                {
+                    var light=new GameObject("Pair light"); light.transform.SetParent(root.transform);
+                    lights[i]=light.AddComponent<Light>();
+                    shafts[i]=light.AddComponent<MeshRenderer>();
+                    cones[i]=new MaterialPropertyBlock();
+                }
+                var weather=root.AddComponent(rainType);
+                var sunObject=new GameObject("Test Sun");sunObject.transform.SetParent(root.transform);
+                var sun=sunObject.AddComponent<Light>();
+                rainType.GetField("_light",priv).SetValue(weather,sun);
+                var time=rainType.GetMethod("SetTimeOfDay");
+                var night=rainType.GetProperty("NightFactor");
+                var updatePair=fieldType.GetMethod("UpdateVehiclePair",priv);
+                Vector3 offset=new(.8f,.95f,2.3f);
+                bool Update(float wet)=>(bool)updatePair.Invoke(field,new object[]{0,vehicle.transform,offset,(float)night.GetValue(weather),wet});
+
+                time.Invoke(weather,new object[]{.5f});
+                rainType.GetMethod("Apply").Invoke(weather,new object[]{1f});
+                float daylight=sun.intensity;
+                Assert.AreEqual(0f,(float)night.GetValue(weather),.001f);
+                Assert.IsFalse(Update(1f));
+                Assert.IsFalse(lights[0].enabled || lights[1].enabled || shafts[0].enabled || shafts[1].enabled);
+
+                time.Invoke(weather,new object[]{0f});
+                Assert.AreEqual(1f,(float)night.GetValue(weather),.001f);
+                Assert.Less(sun.intensity,daylight);
+                Assert.IsTrue(Update(1f));
+                Assert.IsTrue(lights[0].enabled && lights[1].enabled && shafts[0].enabled && shafts[1].enabled);
+                Assert.AreEqual(lights[0].intensity,lights[1].intensity,.001f);
+                Assert.AreEqual(1.6f,Vector3.Distance(lights[0].transform.position,lights[1].transform.position),.01f);
+                Assert.AreEqual(vehicle.transform.position.z+offset.z,lights[0].transform.position.z,.01f);
+                time.Invoke(weather,new object[]{.75f});
+                Assert.That((float)night.GetValue(weather),Is.InRange(.1f,.9f));
+                Assert.IsTrue(Update(1f));
+                Assert.Less(lights[0].intensity,50f);
+                Assert.AreEqual(lights[0].intensity,lights[1].intensity,.001f);
+                time.Invoke(weather,new object[]{.5f});
+                Assert.IsFalse(Update(1f));
+                Assert.IsFalse(lights[0].enabled || lights[1].enabled || shafts[0].enabled || shafts[1].enabled);
+            }
+            finally
+            {
+                Object.DestroyImmediate(vehicle);Object.DestroyImmediate(root);
+                fogSetter.Invoke(null,new[]{priorFog});
+                RenderSettings.fogColor=priorColor;RenderSettings.fogDensity=priorDensity;
+                RenderSettings.ambientIntensity=priorAmbient;RenderSettings.reflectionIntensity=priorReflection;
+                Shader.SetGlobalFloat("_FieldRain",0);
+            }
+        }
+
+        [Test]
         public void AmbientRingDoesNotOverwriteImpactSeeds()
         {
             var type = Type.GetType("Strategy.Presentation.FieldEffects, Assembly-CSharp",true);

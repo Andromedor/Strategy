@@ -93,8 +93,8 @@ public static class GameMenuSetupBuilder
         label.transform.SetSiblingIndex(insert);
         dropdown.transform.SetSiblingIndex(insert + 1);
         var rect = (RectTransform)panel.transform;
-        rect.anchorMin = new Vector2(rect.anchorMin.x, .16f);
-        rect.anchorMax = new Vector2(rect.anchorMax.x, .76f);
+        rect.anchorMin = new Vector2(rect.anchorMin.x, parent.Find("FPSDisplayButton") ? .12f : .16f);
+        rect.anchorMax = new Vector2(rect.anchorMax.x, parent.Find("FPSDisplayButton") ? .80f : .76f);
         EditorSceneManager.MarkSceneDirty(scene);
         if (!EditorSceneManager.SaveScene(scene))
             throw new System.InvalidOperationException("Failed to save MainMenu graphics selector.");
@@ -327,7 +327,7 @@ public static class GameMenuSetupBuilder
         Button loadSave = CreateButton(loadWindow.transform, "LoadSaveButton", "ЗАВАНТАЖИТИ");
         Button backLoad = CreateButton(loadWindow.transform, "BackFromLoadButton", "НАЗАД");
 
-        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.16f, 0.68f, 0.76f);
+        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.12f, 0.68f, 0.80f);
         GameObject settingsWindow = CreateWindowPanel(settingsPanel.transform, "SettingsWindow", 0f, 0f, 1f, 1f);
         AddVerticalLayout(settingsWindow, 28, 28, 16, true);
         CreateSectionHeader(settingsWindow.transform, "НАЛАШТУВАННЯ");
@@ -336,6 +336,7 @@ public static class GameMenuSetupBuilder
         TMP_Dropdown graphicsQuality = CreateLabeledDropdown(settingsWindow.transform, "GraphicsQualityDropdown", "Якість графіки");
         InitializeGraphicsQualityDropdown(graphicsQuality);
         Button backSettings = CreateButton(settingsWindow.transform, "BackFromSettingsButton", "НАЗАД");
+        FpsDisplaySetup.AddSettingsButton(settingsWindow.transform);
 
         SerializedObject serialized = new(controller);
         SetObject(serialized, "_mapCatalog", catalog);
@@ -550,7 +551,7 @@ public static class GameMenuSetupBuilder
         Button loadSave = CreateButton(loadWindow.transform, "LoadSaveButton", "ЗАВАНТАЖИТИ");
         Button backLoad = CreateButton(loadWindow.transform, "BackFromLoadButton", "НАЗАД");
 
-        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.16f, 0.68f, 0.76f);
+        GameObject settingsPanel = CreateAnchoredContainer(root.transform, "SettingsPanel", 0.32f, 0.12f, 0.68f, 0.80f);
         GameObject settingsWindow = CreateWindowPanel(settingsPanel.transform, "SettingsWindow", 0f, 0f, 1f, 1f);
         AddVerticalLayout(settingsWindow, 28, 28, 16, true);
         CreateSectionHeader(settingsWindow.transform, "НАЛАШТУВАННЯ");
@@ -559,6 +560,7 @@ public static class GameMenuSetupBuilder
         TMP_Dropdown graphicsQuality = CreateLabeledDropdown(settingsWindow.transform, "GraphicsQualityDropdown", "Якість графіки");
         InitializeGraphicsQualityDropdown(graphicsQuality);
         Button backSettings = CreateButton(settingsWindow.transform, "BackFromSettingsButton", "НАЗАД");
+        FpsDisplaySetup.AddSettingsButton(settingsWindow.transform);
 
         SerializedObject serialized = new(controller);
         SetObject(serialized, "_mapCatalog", catalog);
@@ -963,7 +965,7 @@ public static class GameMenuSetupBuilder
         saveSerialized.ApplyModifiedPropertiesWithoutUndo();
 
         if (canvas != null)
-            ReplaceDebugPanel(canvas.transform, catalog);
+            BattleDebugPanelRemoval.RemoveFromCanvas(canvas.transform);
 
         if (canvas != null && canvas.transform.Find("MatchResultPanel") == null)
             InstantiateUiPrefab(MatchResultPanelPrefabPath, "MatchResultPanel", canvas.transform);
@@ -972,48 +974,6 @@ public static class GameMenuSetupBuilder
             CreateToast(canvas.transform);
 
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
-    }
-
-    private static void ReplaceDebugPanel(Transform canvas, MapCatalog catalog)
-    {
-        Transform existing = canvas.Find("AiDebugPanel");
-        if (existing != null)
-            Object.DestroyImmediate(existing.gameObject);
-
-        GameObject panel = CreateVerticalPanel(canvas, "AiDebugPanel", 190f, 252f);
-        AddVerticalLayout(panel, 10, 10, 6, true);
-        RectTransform rect = panel.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(1f, 1f);
-        rect.anchorMax = new Vector2(1f, 1f);
-        rect.pivot = new Vector2(1f, 1f);
-        rect.anchoredPosition = new Vector2(-16f, -16f);
-
-        AiDebugPanelUI debug = panel.AddComponent<AiDebugPanelUI>();
-        Button toggle = CreateButton(panel.transform, "ToggleButton", "AI: ON");
-        SetPreferredHeight(toggle.gameObject, 34f);
-        TMP_Dropdown mode = CreateDropdown(panel.transform, "DebugTeamMode");
-        SetPreferredHeight(mode.gameObject, 30f);
-        TMP_Dropdown difficulty = CreateDropdown(panel.transform, "DebugDifficulty");
-        SetPreferredHeight(difficulty.gameObject, 30f);
-        TMP_InputField resources = CreateInput(panel.transform, "DebugResources", "500");
-        resources.text = "500";
-        SetPreferredHeight(resources.gameObject, 30f);
-        Button spawn = CreateButton(panel.transform, "SpawnMatchButton", "Spawn Match");
-        SetPreferredHeight(spawn.gameObject, 36f);
-        TMP_Text status = CreateText(panel.transform, "DebugStatus", string.Empty, 14f, TextAlignmentOptions.Center);
-        SetPreferredHeight(status.gameObject, 28f);
-
-        SerializedObject serialized = new(debug);
-        SetObject(serialized, "_root", panel);
-        SetObject(serialized, "_toggleButton", toggle);
-        SetObject(serialized, "_spawnMatchButton", spawn);
-        SetObject(serialized, "_teamModeDropdown", mode);
-        SetObject(serialized, "_difficultyDropdown", difficulty);
-        SetObject(serialized, "_startingResourcesInput", resources);
-        SetObject(serialized, "_labelText", toggle.transform.Find("Label").GetComponent<TMP_Text>());
-        SetObject(serialized, "_statusText", status);
-        SetObject(serialized, "_mapCatalog", catalog);
-        serialized.ApplyModifiedPropertiesWithoutUndo();
     }
 
     private static void CreateToast(Transform parent)

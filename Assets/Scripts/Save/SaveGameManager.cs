@@ -325,6 +325,7 @@ namespace Strategy.Save
                     team = unit.Team,
                     position = new SerializableVector3(unit.transform.position),
                     rotation = new SerializableQuaternion(unit.transform.rotation),
+                    repairActive = (!_networkViewer.HasValue || _networkViewer.Value == unit.Team) && PaidRepair.IsRepairingActor(unit.gameObject),
                     currentHealth = unit.CurrentHealth
                 });
             }
@@ -372,6 +373,8 @@ namespace Strategy.Save
                     position = new SerializableVector3(health.transform.position),
                     rotation = new SerializableQuaternion(health.transform.rotation),
                     currentHealth = health.CurrentHealth,
+                    repairActive = (!_networkViewer.HasValue || team && _networkViewer.Value == team.Team) &&
+                        PaidRepair.IsRepairingActor(health.gameObject),
                     defenseCooldownRemaining = health.TryGetComponent(out DefenseEmplacement defense) ? defense.CooldownRemaining : 0f,
                     isUnderConstruction = construction != null && construction.IsUnderConstruction,
                     constructionElapsedSeconds = construction != null ? construction.ElapsedSeconds : 0f,
@@ -579,6 +582,7 @@ namespace Strategy.Save
 
                 if(building.TryGetComponent(out DefenseEmplacement defense)) defense.RestoreCooldown(saved.defenseCooldownRemaining);
                 RestoreFactory(building.GetComponent<BuildingProduction>(), saved.factory);
+                if (saved.repairActive) PaidRepair.SetOrder(building, saved.team, true);
             }
         }
 
@@ -618,6 +622,7 @@ namespace Strategy.Save
                 restored[i] = combat;
                 if (combat != null)
                     combat.SetCurrentHealthForLoad(saved.currentHealth);
+                if (saved.repairActive) PaidRepair.SetOrder(unit, saved.team, true);
 
                 if (unit.TryGetComponent(out InfantryLoadout loadout))
                 {

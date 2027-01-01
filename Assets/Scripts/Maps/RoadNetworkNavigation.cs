@@ -120,6 +120,60 @@ namespace Strategy.Maps
         public static bool IsProtected(Vector3 point, float radius, Scene scene) =>
             InScene(scene) is { } network && network.Contains(point, Mathf.Max(0f, radius), false);
 
+        internal static bool IntersectsProtected(Rect area, Scene scene)
+        {
+            if (InScene(scene) is not { } network)
+                return false;
+
+            var min = Cell(new Vector3(area.xMin, 0, area.yMin));
+            var max = Cell(new Vector3(area.xMax, 0, area.yMax));
+            for (int z = min.y; z <= max.y; z++)
+            for (int x = min.x; x <= max.x; x++)
+            {
+                if (!network._buckets.TryGetValue(new Vector2Int(x, z), out var indices))
+                    continue;
+                foreach (int i in indices)
+                {
+                    Corridor road = network._corridors[i];
+                    if (DistanceSquaredToRect(road.A, road.B, area) < road.HalfWidth * road.HalfWidth)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static float DistanceSquaredToRect(Vector3 a, Vector3 b, Rect area)
+        {
+            float start = 0f, end = 1f;
+            if (ClipAxis(a.x, b.x - a.x, area.xMin, area.xMax, ref start, ref end) &&
+                ClipAxis(a.z, b.z - a.z, area.yMin, area.yMax, ref start, ref end))
+                return 0f;
+
+            // Мінімальна відстань між відрізком дороги й прямокутником будівлі.
+            float EndpointDistance(Vector3 p)
+            {
+                float dx = p.x - Mathf.Clamp(p.x, area.xMin, area.xMax);
+                float dz = p.z - Mathf.Clamp(p.z, area.yMin, area.yMax);
+                return dx * dx + dz * dz;
+            }
+            float distance = Mathf.Min(EndpointDistance(a), EndpointDistance(b));
+            distance = Mathf.Min(distance, DistanceSquaredXZ(new Vector3(area.xMin, 0, area.yMin), a, b));
+            distance = Mathf.Min(distance, DistanceSquaredXZ(new Vector3(area.xMax, 0, area.yMin), a, b));
+            distance = Mathf.Min(distance, DistanceSquaredXZ(new Vector3(area.xMin, 0, area.yMax), a, b));
+            return Mathf.Min(distance, DistanceSquaredXZ(new Vector3(area.xMax, 0, area.yMax), a, b));
+        }
+
+        private static bool ClipAxis(float origin, float delta, float min, float max, ref float start, ref float end)
+        {
+            if (Mathf.Abs(delta) < .00001f)
+                return origin >= min && origin <= max;
+
+            float t0 = (min - origin) / delta, t1 = (max - origin) / delta;
+            start = Mathf.Max(start, Mathf.Min(t0, t1));
+            end = Mathf.Min(end, Mathf.Max(t0, t1));
+            return start <= end;
+        }
+
         // NavMesh costs мають бути >= 1. Пріоритет дороги задається лише на техніці у
         // сцені з мережею: дорожня площа 1, звичайна місцевість трохи дорожча.
         public static void ApplyToVehicle(NavMeshAgent agent, Scene scene)

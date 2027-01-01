@@ -114,6 +114,7 @@ namespace Strategy.Menu
         private readonly List<string> _saveFiles = new();
         private readonly List<Resolution> _resolutions = new();
         private System.Action _detachGraphicsSelector;
+        private System.Action _detachFpsSelector;
         private MatchLaunchMode _activeSetupMode = MatchLaunchMode.OfflineBots;
         private int _selectedMapIndex;
         private int _localSpawnIndex;
@@ -138,6 +139,7 @@ namespace Strategy.Menu
             PopulateSlotOptions();
             PopulateResolutions();
             _detachGraphicsSelector = GraphicsQuality.AttachSelector(_settingsPanel, _resolutionDropdown);
+            _detachFpsSelector = FpsDisplay.BindSettings(_settingsPanel);
             if (_settingsPanel) AudioVolumePanel.Attach(_settingsPanel.transform);
             ShowPanel(_mainPanel);
             RefreshMaps();
@@ -156,6 +158,7 @@ namespace Strategy.Menu
         private void OnDestroy()
         {
             _detachGraphicsSelector?.Invoke();
+            _detachFpsSelector?.Invoke();
             NetworkSessionService.StatusChanged -= SetStatus;
             UnbindButtons();
         }

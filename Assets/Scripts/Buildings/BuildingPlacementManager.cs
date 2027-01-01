@@ -338,6 +338,8 @@ namespace Strategy.Buildings
 
             if (!IsInsideAnyConstructionArea(_previewObject.transform.position) ||
                 !BuildingGridPlacementService.IsBuildingFootprintWithinMapBounds(
+                    _currentBuildingData, _previewObject.transform.position, _previewObject.transform.rotation) ||
+                !BuildingGridPlacementService.IsBuildingFootprintOnBuildableTerrain(
                     _currentBuildingData, _previewObject.transform.position, _previewObject.transform.rotation))
             {
                 _isValidPlacement = false;

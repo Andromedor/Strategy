@@ -4,6 +4,7 @@ using Strategy.Buildings;
 using TMPro;
 using Strategy.Units;
 using UnityEngine;
+using UnityEngine.UI;
 
 using Strategy.Data;
 using Strategy.UI;
@@ -19,6 +20,11 @@ namespace Strategy.UI
         [SerializeField] private TMP_Text _titleText;
         [SerializeField] private TMP_Text _subtitleText;
         [SerializeField] private TMP_Text _statsText;
+        [SerializeField] private Button _repairButton;
+        [SerializeField] private TMP_Text _repairLabel;
+        private readonly List<GameObject> _repairSelection = new();
+        private Vector2 _statsOriginalOffset;
+        private bool _repairVisible;
         [SerializeField] private Transform _compactListRoot;
         [SerializeField] private TMP_Text _compactListTextPrefab;
         [SerializeField] private Transform _unitCardRoot;
@@ -38,6 +44,7 @@ namespace Strategy.UI
 
         private void Awake()
         {
+            if (_statsText) _statsOriginalOffset = _statsText.rectTransform.offsetMax;
             var canvas = GetComponentInParent<Canvas>();
             var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
             if (canvas && registry && registry.SquadPanel)
@@ -52,6 +59,7 @@ namespace Strategy.UI
         private void OnEnable()
         {
             EventManager.OnSelectionChanged += OnSupportSelected;
+            if (_repairButton) _repairButton.onClick.AddListener(ToggleRepair);
             EventManager.OnUnitSelected += OnUnitSelected;
             EventManager.OnUnitDeselected += OnUnitDeselected;
             EventManager.OnFactorySelected += OnFactorySelected;
@@ -65,6 +73,9 @@ namespace Strategy.UI
         private void OnDisable()
         {
             EventManager.OnSelectionChanged -= OnSupportSelected;
+            if (_repairButton) _repairButton.onClick.RemoveListener(ToggleRepair);
+            _repairSelection.Clear();
+            SetRepairVisible(false);
             EventManager.OnUnitSelected -= OnUnitSelected;
             EventManager.OnUnitDeselected -= OnUnitDeselected;
             EventManager.OnFactorySelected -= OnFactorySelected;
@@ -81,6 +92,7 @@ namespace Strategy.UI
                 return;
 
             _nextRefreshTime = Time.unscaledTime + 0.25f;
+            RefreshRepair();
 
             if (_unitsChanged || _selectedUnits.Count > 0)
             {
@@ -114,6 +126,9 @@ namespace Strategy.UI
         /// <summary>Перемикає відображення на інформацію про завод, очищуючи будь-який вибір юнітів.</summary>
         private void OnSupportSelected(IReadOnlyList<GameObject> selection)
         {
+            _repairSelection.Clear();
+            if (selection.Count == 1 && selection[0]) _repairSelection.Add(selection[0]);
+            RefreshRepair();
             if (selection.Count != 1 || !selection[0]) return;
             if (selection[0].TryGetComponent(out SupportCenter center))
             {
@@ -128,6 +143,58 @@ namespace Strategy.UI
                 _selectedObject=health;
                 RefreshObject();
             }
+        }
+
+        private void SetRepairVisible(bool visible)
+        {
+            if (!_repairButton) return;
+            _repairButton.gameObject.SetActive(visible);
+            if (_repairVisible == visible) return;
+            _repairVisible = visible;
+            if (_statsText)
+                _statsText.rectTransform.offsetMax = _statsOriginalOffset - new Vector2(visible ? 132f : 0f, 0);
+        }
+
+        private void RefreshRepair()
+        {
+            if (!_repairButton || !_repairLabel) return;
+            var team = LocalPlayerContext.LocalTeam;
+            int cost = 0;
+            bool hasActive = false, canStart = false, anyDamaged = false;
+            foreach (var actor in _repairSelection)
+            {
+                if (!PaidRepair.TryQuote(actor, team, out int remaining, out bool atBase)) continue;
+                anyDamaged = true;
+                if (PaidRepair.IsRepairingActor(actor)) hasActive = true;
+                if (atBase)
+                {
+                    cost += remaining;
+                    canStart = true;
+                }
+            }
+            SetRepairVisible(anyDamaged);
+            if (!anyDamaged) return;
+            bool affordable = ResourceManager.Instance && ResourceManager.Instance.GetResource(team) > 0;
+            _repairButton.interactable = hasActive || (canStart && affordable);
+            _repairLabel.text = hasActive ? "Зупинити ремонт" : !canStart ? "Ремонт на базі" :
+                !affordable ? "Бракує ресурсів" : $"Ремонт ≈ {cost}";
+        }
+
+        private void ToggleRepair()
+        {
+            var team = LocalPlayerContext.LocalTeam;
+            bool stop = false;
+            foreach (var actor in _repairSelection)
+                if (PaidRepair.IsRepairingActor(actor)) { stop = true; break; }
+            var targets = new List<GameObject>();
+            foreach (var actor in _repairSelection)
+                if (actor && (stop ? PaidRepair.IsRepairingActor(actor) :
+                    PaidRepair.TryQuote(actor, team, out _, out bool atBase) && atBase)) targets.Add(actor);
+            if (targets.Count == 0) return;
+            var command = PlayerCommand.Order(PlayerCommandType.Repair, team, LocalPlayerContext.LocalPlayerId,
+                targets, option: stop ? 0 : 1);
+            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
+            RefreshRepair();
         }
 
         private void OnFactorySelected(BuildingProduction factory)

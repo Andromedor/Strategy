@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace Strategy.Presentation
 {
-    internal enum AudioCue { Rifle, MachineGun, Launcher, Cannon, Artillery, Impact, Explosion, Ricochet, Death, Reload, Melee, Step, Ui, ConstructionStart, ConstructionComplete, BuildingSelect }
+    internal enum AudioCue { Rifle, MachineGun, Launcher, Cannon, Artillery, Impact, Explosion, Ricochet, Death, Reload, Melee, Step, Ui, ConstructionStart, ConstructionComplete, BuildingSelect, ConstructionProgress }
     public enum AudioChannel { Master, Combat, Vehicles, Weather, Interface }
 
     public static class AudioVolumes
@@ -60,7 +60,7 @@ namespace Strategy.Presentation
             new[] { "impact" }, new[] { "explosion" }, new[] { "ricochet" },
             new[] { "death_1", "death_2", "death_3" }, new[] { "reload" },
             new[] { "melee" }, new[] { "step" }, new[] { "ui" },
-            new[] { "construction_start" }, new[] { "construction_complete" }, new[] { "building_select" },
+            new[] { "construction_start" }, new[] { "construction_complete" }, new[] { "building_select" }, new[] { "construction_progress" },
         };
         private readonly AudioClip[][] _clips = new AudioClip[Names.Length][];
         private readonly float[] _windowStart = new float[Names.Length];
@@ -184,7 +184,7 @@ namespace Strategy.Presentation
 
         internal static bool IsNetworkCue(AudioCue cue) =>
             ((int)cue >= 0 && (int)cue <= (int)AudioCue.Melee) ||
-            cue is AudioCue.ConstructionStart or AudioCue.ConstructionComplete;
+            cue is AudioCue.ConstructionStart or AudioCue.ConstructionComplete or AudioCue.ConstructionProgress;
 
         internal static void Emit(AudioCue cue, Vector3 point)
         {
@@ -265,13 +265,13 @@ namespace Strategy.Presentation
 
         private static float Gain(AudioCue cue) => cue switch
         {
-            AudioCue.Cannon or AudioCue.Artillery => .47f,
+            AudioCue.Cannon => .47f, AudioCue.Artillery => .50f,
             AudioCue.Explosion => .52f, AudioCue.Launcher => .38f,
             AudioCue.Rifle => .24f, AudioCue.MachineGun => .22f,
             AudioCue.Death => .27f, AudioCue.Melee => .25f,
             AudioCue.Ricochet => .18f, AudioCue.Reload => .15f,
             AudioCue.Impact => .14f, AudioCue.Step => .09f,
-            AudioCue.ConstructionStart => .36f, AudioCue.ConstructionComplete => .28f,
+            AudioCue.ConstructionStart => .31f, AudioCue.ConstructionComplete => .30f, AudioCue.ConstructionProgress => .19f,
             _ => .2f
         };
 

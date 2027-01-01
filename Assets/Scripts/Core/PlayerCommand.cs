@@ -135,6 +135,6 @@ namespace Strategy.Core
         BuildStructure,
         ProduceUnit,
         UpgradeOutpost,
-        AttackMove, Hold, Stance, Capture, Research, Rearm, Reinforce, Retreat, DefenseAttackPoint
+        AttackMove, Hold, Stance, Capture, Research, Rearm, Reinforce, Retreat, DefenseAttackPoint, Repair
     }
 }

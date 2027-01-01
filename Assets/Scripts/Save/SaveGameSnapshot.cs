@@ -156,6 +156,7 @@ namespace Strategy.Save
         public SerializableVector3 position;
         public SerializableQuaternion rotation;
         public float currentHealth;
+        public bool repairActive;
     }
 
     [Serializable]
@@ -179,6 +180,7 @@ namespace Strategy.Save
         public SerializableVector3 position;
         public SerializableQuaternion rotation;
         public float currentHealth;
+        public bool repairActive;
         public bool isUnderConstruction;
         public float defenseCooldownRemaining;
         // 0 — ціль відсутня (включно зі старими збереженнями).

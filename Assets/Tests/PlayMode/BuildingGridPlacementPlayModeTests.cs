@@ -183,6 +183,72 @@ namespace Strategy.Tests
                 yield return unload;
         }
 
+        [UnityTest]
+        public IEnumerator WaterAndBridgeRejectTheWholeBuildingFootprint()
+        {
+            Scene previous = SceneManager.GetActiveScene();
+            Scene map = SceneManager.CreateScene("BuildingWaterFixture");
+            SceneManager.SetActiveScene(map);
+            GameObject root = new("BattlefieldGenerated");
+            GameObject river = new("RiverLandscape");
+            river.transform.SetParent(root.transform, false);
+            GameObject water = new("WaterSurface", typeof(MeshFilter), typeof(MeshRenderer));
+            water.transform.SetParent(river.transform, false);
+            Mesh mesh = new Mesh();
+            mesh.vertices = new[]
+            {
+                new Vector3(7f, -1f, -10f), new Vector3(13f, -1f, -10f),
+                new Vector3(7f, -1f, 10f), new Vector3(13f, -1f, 10f)
+            };
+            mesh.triangles = new[] { 0, 2, 1, 1, 2, 3 };
+            mesh.RecalculateBounds();
+            water.GetComponent<MeshFilter>().sharedMesh = mesh;
+
+            GameObject bridge = new("Bridge_1");
+            bridge.transform.SetParent(river.transform, false);
+            GameObject deck = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            deck.name = "Deck";
+            deck.transform.SetParent(bridge.transform, false);
+            deck.transform.localPosition = new Vector3(10f, -.25f, 0f);
+            deck.transform.localScale = new Vector3(18f, .5f, 4f);
+            deck.layer = LayerMask.NameToLayer("Ground");
+
+            ScriptableObject data = CreateBuildingData(Vector2Int.one, Vector3.one, Vector3.zero);
+            ScriptableObject config = CreateGridConfig(5f);
+            GameObject center = new("Construction Center");
+            center.AddComponent(_teamComponentType);
+            center.AddComponent(_constructionCenterType);
+            SetField(center.GetComponent(_constructionCenterType), "_buildRadius", 50f);
+            AsyncOperation unload = null;
+
+            try
+            {
+                Assert.IsTrue(CanPlace(data, config, new Vector2Int(0, 1)), "Dry shore remains buildable.");
+                Assert.IsFalse(CanPlace(data, config, new Vector2Int(2, 1)), "Water without a collider is not buildable.");
+                Assert.IsFalse(CanPlace(data, config, new Vector2Int(1, 1)), "A dry cell center cannot hide a footprint crossing the water.");
+                Assert.IsFalse(CanPlace(data, config, Vector2Int.zero), "The bridge deck remains a traffic route.");
+                Assert.IsTrue(InvokeStatic<bool>("IsCellBlocked", new Vector3(5f, 0f, 5f), config, (LayerMask)0, null));
+
+                SetField(data, "_checkBoxSize", new Vector3(6f, 1f, 1f));
+                SetField(data, "_checkBoxOffset", new Vector3(6f, 0f, 0f));
+                Assert.IsFalse(CanPlace(data, config, new Vector2Int(0, 1)), "An offset physical footprint crossing water is invalid.");
+                Assert.IsFalse(InvokeStatic<bool>("IsBuildingFootprintOnBuildableTerrain", data, new Vector3(0f, 0f, 5f), Quaternion.identity));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(center);
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(mesh);
+                UnityEngine.Object.DestroyImmediate(data);
+                UnityEngine.Object.DestroyImmediate(config);
+                SceneManager.SetActiveScene(previous);
+                unload = SceneManager.UnloadSceneAsync(map);
+            }
+
+            if (unload != null)
+                yield return unload;
+        }
+
         [Test]
         public void ReservedCellsBlockOtherOwnersUntilReleased()
         {

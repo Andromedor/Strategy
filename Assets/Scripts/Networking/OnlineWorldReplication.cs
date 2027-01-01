@@ -266,6 +266,7 @@ namespace Strategy.Networking
             else if (health && !Mathf.Approximately(health.CurrentHealth, saved.currentHealth))
                 health.SetCurrentHealthForLoad(saved.currentHealth);
 
+            PaidRepair.ApplyReplicated(actor, saved.repairActive);
             if (actor.TryGetComponent(out DefenseEmplacement defense))
                 defense.ApplyNetworkManualOrder(saved.defenseNetworkHasManualTarget, saved.defenseHasManualPoint,
                     saved.defenseManualPoint.ToVector3());
@@ -304,6 +305,7 @@ namespace Strategy.Networking
             _positions[saved.networkId] = new Pose(saved.position.ToVector3(), saved.rotation.ToQuaternion());
             if (actor.TryGetComponent(out UnitCombat combat) && !Mathf.Approximately(combat.CurrentHealth, saved.currentHealth))
                 combat.SetCurrentHealthForLoad(saved.currentHealth);
+            PaidRepair.ApplyReplicated(actor, saved.repairActive);
             if (actor.TryGetComponent(out InfantryLoadout loadout))
             {
                 var held = saved.unarmed ? null : string.IsNullOrEmpty(saved.weaponId) ? data : Registry.GetUnit(saved.weaponId);
