@@ -2,7 +2,6 @@ using Strategy.Core;
 using Strategy.UI;
 using Strategy.Units;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 namespace Strategy.Buildings
@@ -15,6 +14,7 @@ namespace Strategy.Buildings
     {
         [SerializeField] private UnityEngine.Camera _camera;
         [SerializeField] private LayerMask _buildingMask;
+        private bool _pressedInWorld;
 
         public static BuildingProduction SelectedFactory { get; private set; }
         private static GameObject SelectedBuilding { get; set; }
@@ -37,21 +37,37 @@ namespace Strategy.Buildings
                 _camera = UnityEngine.Camera.main;
         }
 
-        private void Update()
+        private void OnDisable() => _pressedInWorld = false;
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) _pressedInWorld = false;
+        }
+
+        // Спершу UnitCommandController обробляє юнітів, рамку і груповий вибір будівель.
+        private void LateUpdate()
         {
             if (BattleTouchInput.Enabled)
             {
                 BattleTouchInput.Poll();
                 if (!BattleTouchInput.Tap) return;
             }
-            else if (Mouse.current == null || !Mouse.current.leftButton.wasReleasedThisFrame)
-                return;
+            else
+            {
+                var mouse = Mouse.current;
+                if (mouse == null || InGamePauseMenuUI.IsOpen || BuildingPlacementManager.ConsumesWorldClick)
+                {
+                    _pressedInWorld = false;
+                    return;
+                }
+                if (mouse.leftButton.wasPressedThisFrame) _pressedInWorld = true;
+                if (!_pressedInWorld) return;
+                if (BattleInputGuard.IsOverUi(mouse.position.ReadValue())) _pressedInWorld = false;
+                if (!_pressedInWorld || !mouse.leftButton.wasReleasedThisFrame) return;
+                _pressedInWorld = false;
+            }
 
             if (BuildingPlacementManager.ConsumesWorldClick)
-                return;
-
-            if (BattleTouchInput.Enabled ? BattleTouchInput.IsOverUi(BattleTouchInput.Position) :
-                EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return;
 
             if (UnitCommandController.IsSelectionDragActive ||

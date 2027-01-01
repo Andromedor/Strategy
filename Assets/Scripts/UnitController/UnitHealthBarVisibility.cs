@@ -1,4 +1,5 @@
 using System;
+using Strategy.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -28,7 +29,7 @@ namespace Strategy.Units
             _lastPolledFrame = Time.frameCount;
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard.altKey.wasPressedThisFrame)
+            if (keyboard == null || !keyboard.altKey.wasPressedThisFrame || BattleInputGuard.KeyboardCaptured)
                 return;
 
             SetForceVisible(!ForceVisible);

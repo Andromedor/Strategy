@@ -10192,6 +10192,7 @@ GameObject:
   - component: {fileID: 152300139}
   - component: {fileID: 152300141}
   - component: {fileID: 152300140}
+  - component: {fileID: 152300142}
   m_Layer: 0
   m_Name: MinimapView
   m_TagString: Untagged
@@ -10233,7 +10234,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.RawImage
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
+  m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -10254,6 +10255,20 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 152300138}
   m_CullTransparentMesh: 1
+--- !u!114 &152300142
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 152300138}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b760bdf7c1bb7c4f920762763835359, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.UI.MinimapNavigation
+  _mapCamera: {fileID: 988931807}
+  _mainCamera: {fileID: 330585548}
 --- !u!1 &153142072
 GameObject:
   m_ObjectHideFlags: 0
@@ -23991,7 +24006,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.3420201, y: 0, z: 0, w: 0.9396927}
+  m_LocalRotation: {x: 0.4848096, y: 0, z: 0, w: 0.8746197}
   m_LocalPosition: {x: -0.37, y: 30, z: -44.9}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -24060,13 +24075,14 @@ MonoBehaviour:
   _mouseRotationSpeed: 100
   _zoomSpeed: 100
   _minZoomHeight: 2
-  _maxZoomHeight: 40
+  _maxZoomHeight: 60
+  _pitchDegrees: 58
+  _cameraBorderMargin: 12
   _edgeScrollSpeed: 15
   _edgeSize: 10
   _disableEdgeScrollInEditor: 1
   _focusOnLocalStartingBase: 1
-  _startingBaseFocusHeight: 28
-  _startingBaseBackDistance: 24
+  _startingBaseFocusHeight: 32
   _startingBaseFocusOffset: {x: 0, y: 0, z: 0}
 --- !u!114 &330585549
 MonoBehaviour:

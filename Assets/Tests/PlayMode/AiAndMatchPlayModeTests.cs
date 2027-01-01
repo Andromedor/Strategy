@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -349,6 +351,74 @@ namespace Strategy.Tests
                 UnityEngine.Object.DestroyImmediate(prefab);
                 UnityEngine.Object.DestroyImmediate(building);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator MiddleClickRotatesPlacementOncePerPress()
+        {
+            var previousBackground = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            GameObject center = new("Player base");
+            GameObject manager = new("Placement");
+            GameObject prefab = new("Preview source");
+            var building = ScriptableObject.CreateInstance(RequireType(BuildingDataTypeName));
+            try
+            {
+                center.AddComponent(RequireType(TeamComponentTypeName));
+                center.AddComponent(RequireType(ConstructionCenterTypeName));
+                var camera = manager.AddComponent<Camera>();
+                camera.enabled = false;
+                camera.transform.SetPositionAndRotation(Vector3.up * 20f, Quaternion.Euler(90f, 0f, 0f));
+                var ground = center.AddComponent<BoxCollider>();
+                ground.size = new Vector3(20f, .1f, 20f);
+                var controller = manager.AddComponent(RequireType("Strategy.Buildings.BuildingPlacementManager, Assembly-CSharp"));
+                SetField(controller, "_camera", camera);
+                SetField(controller, "_groundMask", (LayerMask)(1 << center.layer));
+                SetField(building, "_prefab", prefab);
+                InvokeVoid(controller, "StartPlacement", building);
+                var preview = GetFieldValue<GameObject>(controller, "_previewObject");
+                Assert.IsNotNull(preview);
+
+                var idle = new MouseState { position = camera.pixelRect.center };
+                InputSystem.QueueStateEvent(mouse, idle.WithButton(MouseButton.Middle));
+                InputSystem.Update();
+                mouse.MakeCurrent();
+                keyboard.MakeCurrent();
+                InvokeVoid(controller, "Update");
+                Assert.That(preview.transform.eulerAngles.y, Is.EqualTo(90f).Within(.01f), $"Middle held={mouse.middleButton.isPressed}, pressed={mouse.middleButton.wasPressedThisFrame}, deviceEnabled={mouse.enabled}, mobile={Application.isMobilePlatform}, rotationSteps={GetFieldValue<int>(controller, "_rotationSteps")}, EventSystem={UnityEngine.EventSystems.EventSystem.current}");
+                InputSystem.Update();
+                mouse.MakeCurrent();
+                keyboard.MakeCurrent();
+                InvokeVoid(controller, "Update");
+                Assert.That(preview.transform.eulerAngles.y, Is.EqualTo(90f).Within(.01f), $"Middle held={mouse.middleButton.isPressed}, pressed={mouse.middleButton.wasPressedThisFrame}, deviceEnabled={mouse.enabled}, mobile={Application.isMobilePlatform}, rotationSteps={GetFieldValue<int>(controller, "_rotationSteps")}, EventSystem={UnityEngine.EventSystems.EventSystem.current}");
+
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = idle.position, scroll = Vector2.up });
+                InputSystem.Update();
+                mouse.MakeCurrent();
+                keyboard.MakeCurrent();
+                InvokeVoid(controller, "Update");
+                Assert.That(preview.transform.eulerAngles.y, Is.EqualTo(90f).Within(.01f), $"Middle held={mouse.middleButton.isPressed}, pressed={mouse.middleButton.wasPressedThisFrame}, deviceEnabled={mouse.enabled}, mobile={Application.isMobilePlatform}, rotationSteps={GetFieldValue<int>(controller, "_rotationSteps")}, EventSystem={UnityEngine.EventSystems.EventSystem.current}");
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.LeftShift));
+                InputSystem.QueueStateEvent(mouse, idle.WithButton(MouseButton.Middle));
+                InputSystem.Update();
+                mouse.MakeCurrent();
+                keyboard.MakeCurrent();
+                InvokeVoid(controller, "Update");
+                Assert.That(Quaternion.Angle(preview.transform.rotation, Quaternion.identity), Is.LessThan(.01f));
+            }
+            finally
+            {
+                InputSystem.settings.backgroundBehavior = previousBackground;
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.RemoveDevice(mouse);
+                UnityEngine.Object.DestroyImmediate(manager);
+                UnityEngine.Object.DestroyImmediate(center);
+                UnityEngine.Object.DestroyImmediate(prefab);
+                UnityEngine.Object.DestroyImmediate(building);
+            }
+            yield break;
         }
 
         [Test]

@@ -2,7 +2,8 @@
     "name": "Strategy.PlayModeTests",
     "rootNamespace": "Strategy.Tests",
     "references": [
-        "Unity.AI.Navigation"
+        "Unity.AI.Navigation",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

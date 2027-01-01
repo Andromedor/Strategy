@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Strategy.Buildings;
 using Strategy.Core;
 using Strategy.Data;
+using Strategy.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -58,6 +59,7 @@ namespace Strategy.Units
                 return;
 
             bool ctrlPressed = IsCtrlPressed(keyboard);
+            bool captured = BattleInputGuard.KeyboardCaptured || BuildingPlacementManager.ConsumesWorldClick;
             for (int groupNumber = 1; groupNumber <= GroupCount; groupNumber++)
             {
                 int index = groupNumber - 1;
@@ -67,7 +69,7 @@ namespace Strategy.Units
 
                 _groupKeyWasDown[index] = keyDown;
 
-                if (!keyPressed && !ctrlPressedWithHeldNumber)
+                if (captured || (!keyPressed && !ctrlPressedWithHeldNumber))
                     continue;
 
                 ProcessGroupKey(groupNumber, ctrlPressed);

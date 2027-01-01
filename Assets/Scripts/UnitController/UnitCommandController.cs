@@ -103,10 +103,8 @@ namespace Strategy.Units
         {
             EventManager.OnUnitDestroyed -= RemoveDestroyedSelection;
             EventManager.OnBuildingDestroyed -= RemoveDestroyedSelection;
-            HideSelectionVisual();
+            CancelSelectionPress();
             SetCaptureCursor(false);
-            _isSelectionPressActive = false;
-            _isSelectionDragActive = false;
         }
 
         private void Update()
@@ -117,27 +115,36 @@ namespace Strategy.Units
                 return;
             }
 
-            if (Mouse.current == null)
+            var mouse = Mouse.current;
+            if (mouse == null || InGamePauseMenuUI.IsOpen || BuildingPlacementManager.ConsumesWorldClick)
             {
+                if (_isSelectionPressActive) CancelSelectionPress();
                 SetCaptureCursor(false);
                 return;
             }
 
-            if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame && _selections.Count > 0)
+            if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame && _selections.Count > 0 &&
+                !BattleInputGuard.KeyboardCaptured)
                 DispatchOrder(PlayerCommandType.Hold);
 
-            if (Mouse.current.rightButton.wasPressedThisFrame && _selections.Count > 0 &&
-                !BuildingPlacementManager.ConsumesWorldClick && !IsPointerOverUi())
+            if (mouse.rightButton.wasPressedThisFrame && _selections.Count > 0 &&
+                !BattleInputGuard.IsOverUi(mouse.position.ReadValue()))
                 ControlUnits();
 
-            if (Mouse.current.leftButton.wasPressedThisFrame)
+            if (mouse.leftButton.wasPressedThisFrame)
                 StartSelectionPress();
 
-            if (Mouse.current.leftButton.isPressed && _isSelectionPressActive)
-                UpdateSelectionPress();
-
-            if (Mouse.current.leftButton.wasReleasedThisFrame)
-                EndSelection();
+            if (_isSelectionPressActive)
+            {
+                bool released = mouse.leftButton.wasReleasedThisFrame;
+                if ((!mouse.leftButton.isPressed && !released) || BattleInputGuard.IsOverUi(mouse.position.ReadValue()))
+                    CancelSelectionPress();
+                else
+                {
+                    UpdateSelectionPress();
+                    if (released) EndSelection();
+                }
+            }
             UpdateCaptureCursor();
         }
 
@@ -221,9 +228,7 @@ namespace Strategy.Units
             SetCaptureCursor(false);
             if (BattleTouchInput.Cancelled || BattleTouchInput.Command)
             {
-                _isSelectionPressActive = false;
-                _isSelectionDragActive = false;
-                HideSelectionVisual();
+                CancelSelectionPress();
                 if (BattleTouchInput.Command && _selections.Count > 0 &&
                     !BuildingPlacementManager.ConsumesWorldClick)
                     ControlUnits();
@@ -251,7 +256,7 @@ namespace Strategy.Units
                 return;
             }
 
-            bool attackMove = Keyboard.current != null && Keyboard.current.aKey.isPressed;
+            bool attackMove = IsCtrlPressed();
             if (TryRaycastInterior(ray, out BattlefieldInterior interior))
             {
                 if (_selections.Exists(IsSquad)) DispatchOrder(PlayerCommandType.AttackMove, interior.Center);
@@ -286,9 +291,10 @@ namespace Strategy.Units
 
         private void UpdateCaptureCursor()
         {
-            bool attackMove = Keyboard.current != null && Keyboard.current.aKey.isPressed;
+            bool attackMove = IsCtrlPressed();
             bool show = Application.isFocused && !attackMove && !_isSelectionPressActive &&
-                !BuildingPlacementManager.ConsumesWorldClick && !IsPointerOverUi() &&
+                !BuildingPlacementManager.ConsumesWorldClick &&
+                (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()) &&
                 _camera && _camera.pixelRect.Contains((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue())) &&
                 TryCreateMouseRay(out var ray) && TryRaycastCaptureZone(ray, out _) &&
                 !TryRaycastAttackTarget(ray, out _) && !TryRaycastInterior(ray, out _);
@@ -309,7 +315,9 @@ namespace Strategy.Units
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) SetCaptureCursor(false);
+            if (focused) return;
+            CancelSelectionPress();
+            SetCaptureCursor(false);
         }
 
         private void OnDestroy()
@@ -469,12 +477,7 @@ namespace Strategy.Units
             if (firstUnit == null)
                 return false;
 
-            Vector3 dir = (targetPoint - firstUnit.transform.position).normalized;
-
-            if (dir.sqrMagnitude < 0.01f)
-                dir = firstUnit.transform.forward;
-
-            Quaternion rotation = Quaternion.LookRotation(dir);
+            Quaternion rotation = PlayerCommandExecutor.ResolveFormationRotation(firstUnit, targetPoint);
             float formationSpacing = ResolveFormationSpacing(command.Targets);
             bool accepted = false;
             int index = 0;
@@ -719,7 +722,8 @@ namespace Strategy.Units
                 if (agent == null)
                     continue;
 
-                spacing = Mathf.Max(spacing, ResolveDestinationSpacing(agent));
+                // Сусідні місця в одному ряду мають пройти сувору перевірку бронювання.
+                spacing = Mathf.Max(spacing, 2f * ResolveDestinationClearanceRadius(agent) + .01f);
                 if (selection.TryGetComponent(out UnitCombat member) && member.Squad != null)
                     spacing = Mathf.Max(spacing, member.Squad.Data.Spacing * 5);
             }
@@ -829,14 +833,22 @@ namespace Strategy.Units
 
         private void StartSelectionPress()
         {
-            if (BuildingPlacementManager.IsPlacing || IsPointerOverUi() || !TryCreateMouseRay(out _))
+            if (BuildingPlacementManager.ConsumesWorldClick || !TryCreateMouseRay(out _))
                 return;
 
-            _dragStartScreenPoint = (BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue());
+            _dragStartScreenPoint = BattleTouchInput.Enabled ? BattleTouchInput.StartPosition : Mouse.current.position.ReadValue();
+            if (!BattleTouchInput.Enabled && BattleInputGuard.IsOverUi(_dragStartScreenPoint)) return;
             _dragCurrentScreenPoint = _dragStartScreenPoint;
             _hasDragStartGroundPoint = RaycastToGround(out _startPoint);
             _isCtrlSelectionPress = IsCtrlPressed();
             _isSelectionPressActive = true;
+        }
+
+        private void CancelSelectionPress()
+        {
+            _isSelectionPressActive = false;
+            _isSelectionDragActive = false;
+            HideSelectionVisual();
         }
 
         /// <summary>Ініціює куб виділення перетягуванням, як тільки переміщення перевищує поріг, потім змінює його розмір для відстеження курсора.</summary>
@@ -944,10 +956,17 @@ namespace Strategy.Units
 
             Ray ray = _camera.ScreenPointToRay(screenPoint);
 
-            if (!Physics.Raycast(ray, out RaycastHit hit, 1000f, _cubeMask))
-                return false;
+            if (Physics.Raycast(ray, out RaycastHit hit, 1000f, _cubeMask))
+            {
+                point = hit.point;
+                return true;
+            }
 
-            point = hit.point;
+            // Кути рамки за межею карти також потрібні для пошуку кандидатів.
+            // Остаточний відбір виконується за екранними координатами колайдерів.
+            if (!new Plane(Vector3.up, 0f).Raycast(ray, out float distance) || distance > 1000f)
+                return false;
+            point = ray.GetPoint(distance);
             return true;
         }
 
@@ -1508,14 +1527,10 @@ namespace Strategy.Units
             return true;
         }
 
-        private static bool IsPointerOverUi() =>
-            BattleTouchInput.Enabled ? BattleTouchInput.IsOverUi(BattleTouchInput.Position) :
-                EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-
         private static bool IsCtrlPressed()
         {
             Keyboard keyboard = Keyboard.current;
-            return keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
+            return keyboard != null && keyboard.ctrlKey.isPressed && !BattleInputGuard.KeyboardCaptured;
         }
     }
 }

@@ -4,7 +4,6 @@ using Strategy.Core;
 using Strategy.Buildings;
 using Strategy.Units;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 using Strategy.Data;
@@ -14,7 +13,7 @@ namespace Strategy.Buildings
     /// <summary>
     /// Керує інтерактивним процесом розміщення будівель: створює примарний об'єкт попереднього перегляду, що
     /// слідує за курсором, перевіряє розміщення відносно зон будівництва та на перетин,
-    /// обробляє обертання клавішами Q/E, підтверджує або скасовує розміщення за кліком миші.
+    /// обробляє поворот, підтвердження та скасування розміщення.
     /// </summary>
     public class BuildingPlacementManager : MonoBehaviour
     {
@@ -43,7 +42,9 @@ namespace Strategy.Buildings
         private static int _lastPlacementClickFrame = -1;
         public static bool ConsumesWorldClick => IsPlacing || _lastPlacementClickFrame == Time.frameCount;
         private bool _isValidPlacement;
+        private bool _hasGround;
         private bool _canPlaceClick;
+        private bool _middleWasHeld;
 
         private GameObject _previewObject;
         private Renderer[] _renderers;
@@ -110,54 +111,42 @@ namespace Strategy.Buildings
 
         private void Update()
         {
-            if (!IsPlacing || _previewObject == null || (!BattleTouchInput.Enabled && Mouse.current == null))
+            if (!IsPlacing || _previewObject == null || InGamePauseMenuUI.IsOpen)
                 return;
 
             if (BattleTouchInput.Enabled)
             {
                 BattleTouchInput.Poll();
                 if (!BattleTouchInput.Held && !BattleTouchInput.Released) return;
-                bool mobileGround = TryPositionObject();
-                CheckPlacement(mobileGround);
-                UpdatePreviewColor();
-                UpdateBuildAreaGridMarkers();
+                RefreshPreview(TryPositionObject());
                 if (BattleTouchInput.Tap && _isValidPlacement)
-                {
-                    _lastPlacementClickFrame = Time.frameCount;
                     ConfirmPlacement();
-                }
+                return;
+            }
+
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            if (mouse.rightButton.wasPressedThisFrame && !BattleInputGuard.IsOverUi(mouse.position.ReadValue()))
+            {
+                CancelPlacement();
                 return;
             }
 
             bool hasGround = TryPositionObject();
-            HandleRotation();
-            CheckPlacement(hasGround);
-            UpdatePreviewColor();
-            UpdateBuildAreaGridMarkers();
+            HandleRotation(mouse);
+            RefreshPreview(hasGround);
 
             if (!_canPlaceClick)
             {
-                if (!Mouse.current.leftButton.isPressed)
+                if (!mouse.leftButton.isPressed)
                     _canPlaceClick = true;
 
                 return;
             }
 
-            if (Mouse.current.leftButton.wasPressedThisFrame)
-            {
-                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
-                    return;
-
-                if (_isValidPlacement)
-                    ConfirmPlacement();
-            }
-
-            if (Mouse.current.rightButton.wasPressedThisFrame)
-            {
-                // Порядок Update не повинен перетворювати скасування будівництва на наказ руху.
-                _lastPlacementClickFrame = Time.frameCount;
-                EndPlacement();
-            }
+            if (_isValidPlacement && mouse.leftButton.wasPressedThisFrame &&
+                !BattleInputGuard.IsOverUi(mouse.position.ReadValue()))
+                ConfirmPlacement();
         }
 
         /// <summary>
@@ -177,6 +166,7 @@ namespace Strategy.Buildings
 
             _currentBuildingData = buildingData;
             _rotationSteps = 0;
+            _middleWasHeld = Mouse.current != null && Mouse.current.middleButton.isPressed;
 
             CreatePreviewObject(buildingData.Prefab);
 
@@ -188,8 +178,15 @@ namespace Strategy.Buildings
             _renderers = _previewObject.GetComponentsInChildren<Renderer>();
             _propertyBlock = new MaterialPropertyBlock();
 
-            CheckPlacement(TryPositionObject());
+            RefreshPreview(TryPositionObject());
+        }
+
+        private void RefreshPreview(bool hasGround)
+        {
+            _hasGround = hasGround;
+            CheckPlacement(hasGround);
             UpdatePreviewColor();
+            UpdateBuildAreaGridMarkers();
         }
 
         /// <summary>Створює префаб усередині тимчасового неактивного кореня, щоб відкласти виклик Awake, після чого переміщує його до контейнера попереднього перегляду.</summary>
@@ -242,10 +239,7 @@ namespace Strategy.Buildings
             if (IsGridPlacementActive())
             {
                 _currentGridCell = BuildingGridPlacementService.WorldToCell(hit.point, _gridConfig);
-                _previewObject.transform.SetPositionAndRotation(
-                    BuildingGridPlacementService.GetPlacementPosition(
-                        _currentBuildingData, _currentGridCell, _rotationSteps, _gridConfig),
-                    BuildingGridPlacementService.RotationFromSteps(_rotationSteps));
+                ApplyGridPose();
             }
             else
             {
@@ -255,8 +249,12 @@ namespace Strategy.Buildings
             return true;
         }
 
-        /// <summary>Обертає об'єкт попереднього перегляду на _rotationStep градусів навколо осі Y при натисканні Q або E.</summary>
         public void CancelMobilePlacement()
+        {
+            if (!InGamePauseMenuUI.IsOpen) CancelPlacement();
+        }
+
+        private void CancelPlacement()
         {
             if (!IsPlacing) return;
             _lastPlacementClickFrame = Time.frameCount;
@@ -265,57 +263,46 @@ namespace Strategy.Buildings
 
         public void RotateMobilePlacement()
         {
-            if (!IsPlacing || _previewObject == null) return;
-            _rotationSteps = BuildingGridPlacementService.NormalizeRotationSteps(_rotationSteps + ResolveRotationStepCells());
-            if (IsGridPlacementActive()) TryPositionObject();
-            else _previewObject.transform.Rotate(Vector3.up, _rotationStep);
-            CheckPlacement(true);
-            UpdatePreviewColor();
-            UpdateBuildAreaGridMarkers();
+            if (!IsPlacing || _previewObject == null || InGamePauseMenuUI.IsOpen) return;
+            // Після панорамування стара екранна координата вже вказує на іншу клітинку.
+            RotatePreview(1);
+            RefreshPreview(_hasGround);
         }
 
-        private void HandleRotation()
+        private void HandleRotation(Mouse mouse)
         {
-            if (Keyboard.current == null)
+            var keyboard = Keyboard.current;
+            bool middleHeld = mouse.middleButton.isPressed;
+            bool middlePressed = middleHeld && !_middleWasHeld;
+            _middleWasHeld = middleHeld;
+            if (middlePressed)
+            {
+                if (!BattleInputGuard.IsOverUi(mouse.position.ReadValue()))
+                    RotatePreview(keyboard != null && keyboard.shiftKey.isPressed ? -1 : 1);
                 return;
-
-            if (Keyboard.current.qKey.wasPressedThisFrame)
-            {
-                if (IsGridPlacementActive())
-                {
-                    _rotationSteps = BuildingGridPlacementService.NormalizeRotationSteps(_rotationSteps - ResolveRotationStepCells());
-                    _previewObject.transform.SetPositionAndRotation(
-                        BuildingGridPlacementService.GetPlacementPosition(
-                            _currentBuildingData,
-                            _currentGridCell,
-                            _rotationSteps,
-                            _gridConfig),
-                        BuildingGridPlacementService.RotationFromSteps(_rotationSteps));
-                }
-                else
-                {
-                    _previewObject.transform.Rotate(Vector3.up, -_rotationStep);
-                }
             }
 
-            if (Keyboard.current.eKey.wasPressedThisFrame)
-            {
-                if (IsGridPlacementActive())
-                {
-                    _rotationSteps = BuildingGridPlacementService.NormalizeRotationSteps(_rotationSteps + ResolveRotationStepCells());
-                    _previewObject.transform.SetPositionAndRotation(
-                        BuildingGridPlacementService.GetPlacementPosition(
-                            _currentBuildingData,
-                            _currentGridCell,
-                            _rotationSteps,
-                            _gridConfig),
-                        BuildingGridPlacementService.RotationFromSteps(_rotationSteps));
-                }
-                else
-                {
-                    _previewObject.transform.Rotate(Vector3.up, _rotationStep);
-                }
-            }
+            if (keyboard == null) return;
+            bool left = keyboard.qKey.wasPressedThisFrame;
+            bool right = keyboard.eKey.wasPressedThisFrame;
+            if (left != right && !BattleInputGuard.KeyboardCaptured)
+                RotatePreview(left ? -1 : 1);
+        }
+
+        private void RotatePreview(int direction)
+        {
+            _rotationSteps = BuildingGridPlacementService.NormalizeRotationSteps(
+                _rotationSteps + direction * ResolveRotationStepCells());
+            if (IsGridPlacementActive()) ApplyGridPose();
+            else _previewObject.transform.Rotate(Vector3.up, direction * _rotationStep);
+        }
+
+        private void ApplyGridPose()
+        {
+            _previewObject.transform.SetPositionAndRotation(
+                BuildingGridPlacementService.GetPlacementPosition(
+                    _currentBuildingData, _currentGridCell, _rotationSteps, _gridConfig),
+                BuildingGridPlacementService.RotationFromSteps(_rotationSteps));
         }
 
         /// <summary>
@@ -420,6 +407,7 @@ namespace Strategy.Buildings
             if (_previewObject == null || _currentBuildingData == null)
                 return;
 
+            _lastPlacementClickFrame = Time.frameCount;
             if (NetworkSessionService.IsOnline)
             {
                 var command = PlayerCommand.BuildStructure(ResolveCurrentTeam(), LocalPlayerContext.LocalPlayerId,

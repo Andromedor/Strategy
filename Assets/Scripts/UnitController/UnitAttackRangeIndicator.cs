@@ -67,7 +67,7 @@ namespace Strategy.Units
         private void Update()
         {
             if (!_isSelected || !_toggleWithKey || Keyboard.current == null ||
-                !Keyboard.current[_toggleKey].wasPressedThisFrame)
+                !Keyboard.current[_toggleKey].wasPressedThisFrame || BattleInputGuard.KeyboardCaptured)
             {
                 return;
             }

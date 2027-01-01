@@ -2,258 +2,230 @@ using Strategy.Buildings;
 using Strategy.Core;
 using Strategy.Maps;
 using Strategy.Units;
+using Strategy.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Strategy.Camera
 {
-    /// <summary>
-    /// Керує RTS-камерою щокадру: панорамування за допомогою клавіатури та прокрутки по краях екрана, обертання
-    /// клавішами або перетягуванням середньою кнопкою миші, та масштабування шляхом переміщення вперед/назад вздовж
-    /// напрямку погляду камери в межах налаштованого діапазону висоти.
-    /// </summary>
+    /// <summary>RTS-камера зі стабільним нахилом, панорамуванням і запасом огляду за межами карти.</summary>
+    [DefaultExecutionOrder(10)]
     public class CameraController : MonoBehaviour
     {
         [SerializeField] private float _moveSpeed = 10f;
         [SerializeField] private float _rotationSpeed = 100f;
         [SerializeField] private float _mouseRotationSpeed = 100f;
-        [SerializeField] private float _zoomSpeed = 10f;
+        [SerializeField] private float _zoomSpeed = 100f;
         [SerializeField] private float _minZoomHeight = 2f;
-        [SerializeField] private float _maxZoomHeight = 20f;
+        [SerializeField] private float _maxZoomHeight = 60f;
+        [SerializeField, Range(40f, 80f)] private float _pitchDegrees = 58f;
+        [SerializeField, Min(0f)] private float _cameraBorderMargin = 12f;
         [SerializeField] private float _edgeScrollSpeed = 15f;
         [SerializeField] private float _edgeSize = 10f;
         [SerializeField] private bool _disableEdgeScrollInEditor = true;
         [SerializeField] private bool _focusOnLocalStartingBase = true;
-        [SerializeField, Min(0f)] private float _startingBaseFocusHeight = 28f;
-        [SerializeField, Min(0f)] private float _startingBaseBackDistance = 24f;
+        [SerializeField, Min(0f)] private float _startingBaseFocusHeight = 32f;
         [SerializeField] private Vector3 _startingBaseFocusOffset = Vector3.zero;
 
         private PlayerCameraInput _input;
         private UnityEngine.Camera _view;
+        private bool _mouseRotationGesture;
 
         private void Awake()
         {
             _input = GetComponent<PlayerCameraInput>();
             _view = GetComponent<UnityEngine.Camera>();
+            StabilizePitch();
         }
 
-        private void OnEnable()
-        {
-            MatchStartSpawner.StartingBaseSpawned += HandleStartingBaseSpawned;
-        }
-
+        private void OnEnable() => MatchStartSpawner.StartingBaseSpawned += HandleStartingBaseSpawned;
         private void OnDisable()
         {
             MatchStartSpawner.StartingBaseSpawned -= HandleStartingBaseSpawned;
+            _mouseRotationGesture = false;
         }
 
         private void Update()
         {
+            if (Time.timeScale <= 0f || BattleInputGuard.KeyboardCaptured || !Application.isFocused)
+            {
+                _mouseRotationGesture = false;
+                return;
+            }
+
             if (BattleTouchInput.Enabled)
             {
                 UpdateTouchCamera();
                 return;
             }
 
-            if (_input == null || Mouse.current == null)
-                return;
-
+            if (_input == null) return;
             MoveCamera();
             RotateByKeyboard();
+            if (Mouse.current == null) return;
             RotateByMouse();
             ZoomCamera();
         }
 
         private void LateUpdate()
         {
-            // Застосовується до клавіатури, миші, сенсора, наближення і завантажених позицій.
+            StabilizePitch();
             ClampToPlayableArea();
+        }
+
+        private void StabilizePitch()
+        {
+            var rotation = Quaternion.Euler(_pitchDegrees, transform.eulerAngles.y, 0f);
+            if (Quaternion.Angle(transform.rotation, rotation) > .05f)
+                transform.rotation = rotation;
         }
 
         private void ClampToPlayableArea()
         {
-            if (!_view || !PlayableMapBounds.TryGetBounds(out Bounds map)) return;
-            if (!ProjectViewport(out Bounds footprint, out Vector3 center)) return;
+            if (!_view || !PlayableMapBounds.TryGetBounds(out Bounds map) ||
+                !TryGroundFocus(out Vector3 focus)) return;
 
-            float fit = Mathf.Min(map.size.x / Mathf.Max(.01f, footprint.size.x),
-                map.size.z / Mathf.Max(.01f, footprint.size.z));
-            if (fit < 1f)
-            {
-                // Розмір огляду старого сейва може перевищувати карту за нових пропорцій екрана.
-                if (_view.orthographic)
-                    _view.orthographicSize *= fit * .998f;
-                else if (transform.position.y > _minZoomHeight)
-                {
-                    float ratio = Mathf.Max(_minZoomHeight / transform.position.y, fit * .998f);
-                    transform.position = center + (transform.position - center) * ratio;
-                }
-                if (!ProjectViewport(out footprint, out _)) return;
-            }
-
-            Vector3 p = transform.position;
-            p.x += ClampAxis(footprint.min.x, footprint.max.x, map.min.x, map.max.x);
-            p.z += ClampAxis(footprint.min.z, footprint.max.z, map.min.z, map.max.z);
-            if (p != transform.position) transform.position = p;
+            // Обмежуємо центр огляду, а не всі чотири кути viewport.
+            // Це дозволяє бачити край карти, не відтинає стартову базу
+            // і не наближає камеру примусово на широких екранах.
+            float margin = Mathf.Max(0f, _cameraBorderMargin);
+            Vector3 correction = new Vector3(
+                Mathf.Clamp(focus.x, map.min.x - margin, map.max.x + margin) - focus.x,
+                0f,
+                Mathf.Clamp(focus.z, map.min.z - margin, map.max.z + margin) - focus.z);
+            if (correction.sqrMagnitude > .000001f) transform.position += correction;
         }
 
-        private static float ClampAxis(float viewMin, float viewMax, float min, float max)
+        private bool TryGroundFocus(out Vector3 point)
         {
-            float lower = min - viewMin, upper = max - viewMax;
-            return lower <= upper ? Mathf.Clamp(0f, lower, upper) : (lower + upper) * .5f;
-        }
-
-        private bool ProjectViewport(out Bounds footprint, out Vector3 center)
-        {
-            var ground = new Plane(Vector3.up, Vector3.zero);
-            Ray ray = _view.ViewportPointToRay(new Vector3(.5f, .5f, 0f));
-            if (!ground.Raycast(ray, out float distance))
-            {
-                center = default;
-                footprint = default;
-                return false;
-            }
-            center = ray.GetPoint(distance);
-            footprint = new Bounds(center, Vector3.zero);
-            for (int y = 0; y <= 1; y++)
-            for (int x = 0; x <= 1; x++)
-            {
-                ray = _view.ViewportPointToRay(new Vector3(x, y, 0f));
-                // Нижній кут великої ортографічної камери може починатися під землею.
-                // Для визначення масштабу потрібен і перетин позаду ближньої площини.
-                if (ray.direction.y >= 0f) return false;
-                footprint.Encapsulate(ray.GetPoint(-ray.origin.y / ray.direction.y));
-            }
+            point = default;
+            if (!_view) return false;
+            var ray = _view.ViewportPointToRay(new Vector3(.5f, .5f, 0f));
+            if (!new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float distance)) return false;
+            point = ray.GetPoint(distance);
             return true;
         }
 
         private void UpdateTouchCamera()
         {
             BattleTouchInput.Poll();
-            if (Time.timeScale == 0f) return;
-            var pan = BattleTouchInput.Pan;
+            Vector2 pan = BattleTouchInput.Pan;
             float scale = Mathf.Max(transform.position.y, 4f) * 1.6f / Mathf.Max(1, Screen.height);
             Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
             Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
             transform.position -= (right * pan.x + forward * pan.y) * scale;
-            var target = transform.position + transform.forward * BattleTouchInput.Zoom * scale;
-            if (target.y >= _minZoomHeight && target.y <= _maxZoomHeight)
-                transform.position = target;
+            if (Mathf.Abs(BattleTouchInput.Zoom) > .01f)
+                SetZoomHeight(transform.position.y + transform.forward.y * BattleTouchInput.Zoom * scale);
         }
 
         private void HandleStartingBaseSpawned(GameObject baseObject, TeamType team)
         {
-            if (!_focusOnLocalStartingBase || baseObject == null || !LocalPlayerContext.IsLocalTeam(team))
-                return;
-
-            FocusOnGroundPoint(baseObject.transform.position);
+            if (_focusOnLocalStartingBase && baseObject && LocalPlayerContext.IsLocalTeam(team))
+                FocusOnGroundPoint(baseObject.transform.position);
         }
 
-        /// <summary>Фокусує камеру на базі, зберігаючи азимут огляду.</summary>
+        /// <summary>Центрує стартову базу без зміни заданого нахилу.</summary>
         public void FocusOnGroundPoint(Vector3 groundPoint)
         {
-            Vector3 planarForward = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
-            if (planarForward.sqrMagnitude < 0.001f)
-                planarForward = Vector3.forward;
-
-            planarForward.Normalize();
-
-            float height = Mathf.Clamp(_startingBaseFocusHeight, _minZoomHeight, _maxZoomHeight);
-            Vector3 desiredPosition = groundPoint - planarForward * _startingBaseBackDistance + _startingBaseFocusOffset;
-            desiredPosition.y = groundPoint.y + height;
-            transform.position = desiredPosition;
-            ClampToPlayableArea();
-
-            if (!_view || _view.orthographic || !PlayableMapBounds.TryGetBounds(out Bounds map) ||
-                groundPoint.x < map.min.x || groundPoint.x > map.max.x ||
-                groundPoint.z < map.min.z || groundPoint.z > map.max.z) return;
-
-            // За пологого нахилу далекі кути огляду впираються в межу раніше,
-            // ніж у кадр потрапляє сама база. Лише при фокусуванні дивимось крутіше вниз.
-            Vector3 target = _view.WorldToViewportPoint(groundPoint);
-            if (target.z > 0f && target.x >= .1f && target.x <= .9f &&
-                target.y >= .1f && target.y <= .9f) return;
-
-            const float edgePitch = 75f;
-            transform.rotation = Quaternion.Euler(edgePitch, transform.eulerAngles.y, 0f);
-            transform.position = groundPoint + _startingBaseFocusOffset -
-                transform.forward * (height / -transform.forward.y);
+            StabilizePitch();
+            Vector3 target = groundPoint + _startingBaseFocusOffset;
+            float height = Mathf.Clamp(target.y + _startingBaseFocusHeight, _minZoomHeight, _maxZoomHeight);
+            float verticalDistance = height - target.y;
+            transform.position = target - transform.forward * (verticalDistance / Mathf.Max(.01f, -transform.forward.y));
             ClampToPlayableArea();
         }
 
-        /// <summary>Переміщує камеру, використовуючи введення WASD та прокрутку по краях екрана, ігноруючи компонент Y векторів вперед/вправо.</summary>
+        /// <summary>Переміщення центру огляду зі збереженням поточного zoom, зокрема з мінімапи.</summary>
+        public void PanToGroundPoint(Vector3 point)
+        {
+            if (!TryGroundFocus(out Vector3 current)) return;
+            transform.position += new Vector3(point.x - current.x, 0f, point.z - current.z);
+            ClampToPlayableArea();
+        }
+
         private void MoveCamera()
         {
-            Vector2 moveInput = _input.MoveInput;
-            Vector3 forward = transform.forward;
-            Vector3 right = transform.right;
-
-            forward.y = 0f;
-            right.y = 0f;
-
-            forward.Normalize();
-            right.Normalize();
-
-            Vector3 keyboardMove = forward * moveInput.y + right * moveInput.x;
-            Vector3 edgeInput = GetEdgeScrollInput();
-            Vector3 edgeMove = forward * edgeInput.z + right * edgeInput.x;
-
-            Vector3 movement = keyboardMove * _moveSpeed + edgeMove * _edgeScrollSpeed;
-            transform.position += movement * Time.deltaTime;
+            Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
+            Vector2 moveInput = Vector2.ClampMagnitude(_input.MoveInput, 1f);
+            Vector3 move = forward * moveInput.y + right * moveInput.x;
+            Vector3 edge = GetEdgeScrollInput();
+            Vector3 edgeMove = Vector3.ClampMagnitude(forward * edge.z + right * edge.x, 1f);
+            float heightFactor = Mathf.Clamp(transform.position.y / 32f, .55f, 2.1f);
+            var keyboard = Keyboard.current;
+            float sprint = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed) ? 1.8f : 1f;
+            transform.position += (move * _moveSpeed + edgeMove * _edgeScrollSpeed) * heightFactor * sprint * Time.deltaTime;
         }
 
-        /// <summary>Обертає камеру навколо світової осі Y, використовуючи введення клавіатури; пригнічується під час розміщення будівель.</summary>
         private void RotateByKeyboard()
         {
-            if (BuildingPlacementManager.IsPlacing)
-                return;
-
-            float rotation = _input.RotateInput;
-            transform.Rotate(Vector3.up, rotation * _rotationSpeed * Time.deltaTime, Space.World);
+            if (BuildingPlacementManager.ConsumesWorldClick) return;
+            RotateAroundFocus(_input.RotateInput * _rotationSpeed * Time.deltaTime);
         }
 
-        /// <summary>Обертає камеру навколо світової осі Y, використовуючи горизонтальну дельту миші при утриманні середньої кнопки.</summary>
         private void RotateByMouse()
         {
-            if (!Mouse.current.middleButton.isPressed)
+            var mouse = Mouse.current;
+            if (BuildingPlacementManager.ConsumesWorldClick || !mouse.middleButton.isPressed)
+            {
+                _mouseRotationGesture = false;
                 return;
-
-            float mouseX = _input.MouseDelta.x;
-            transform.Rotate(Vector3.up, mouseX * _mouseRotationSpeed * Time.deltaTime, Space.World);
+            }
+            // Під час будівництва середня кнопка обертає споруду, а не камеру.
+            if (mouse.middleButton.wasPressedThisFrame)
+                _mouseRotationGesture = !BattleInputGuard.IsOverUi(mouse.position.ReadValue());
+            if (!_mouseRotationGesture) return;
+            RotateAroundFocus(mouse.delta.ReadValue().x * _mouseRotationSpeed * .0016f);
         }
 
-        /// <summary>Переміщує камеру вздовж вектора вперед пропорційно до введення колеса прокрутки, обмежуючи висоту в межах мін/макс.</summary>
+        private void RotateAroundFocus(float angle)
+        {
+            if (Mathf.Abs(angle) < .001f) return;
+            if (TryGroundFocus(out Vector3 focus))
+                transform.RotateAround(focus, Vector3.up, angle);
+            else transform.Rotate(Vector3.up, angle, Space.World);
+        }
+
         private void ZoomCamera()
         {
-            float scroll = _input.MouseScroll;
-            if (Mathf.Abs(scroll) < 0.01f)
-                return;
-
-            Vector3 newPosition = transform.position + transform.forward * scroll * _zoomSpeed * Time.deltaTime;
-
-            if (newPosition.y >= _minZoomHeight && newPosition.y <= _maxZoomHeight)
-                transform.position = newPosition;
+            var mouse = Mouse.current;
+            float scroll = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) < .001f || BattleInputGuard.IsOverUi(mouse.position.ReadValue())) return;
+            if (InputSystem.settings.scrollDeltaBehavior == InputSettings.ScrollDeltaBehavior.KeepPlatformSpecificInputRange &&
+                (Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor))
+                scroll /= 120f;
+            ZoomByNotches(Mathf.Clamp(scroll, -4f, 4f));
         }
 
-        /// <summary>Повертає спрямований Vector3 (компоненти x та z), що вказує, яких країв екрана торкається курсор.</summary>
+        // Колесо є дельтою вводу, тому масштабування не залежить від FPS.
+        private void ZoomByNotches(float steps)
+        {
+            float factor = Mathf.Pow(1.14f, -steps * Mathf.Clamp(_zoomSpeed / 100f, .1f, 3f));
+            if (_view && _view.orthographic)
+                _view.orthographicSize = Mathf.Clamp(_view.orthographicSize * factor, _minZoomHeight, _maxZoomHeight);
+            else SetZoomHeight(transform.position.y * factor);
+        }
+
+        private void SetZoomHeight(float height)
+        {
+            height = Mathf.Clamp(height, _minZoomHeight, _maxZoomHeight);
+            float deltaY = height - transform.position.y;
+            if (Mathf.Abs(deltaY) > .001f)
+                transform.position += transform.forward * (deltaY / Mathf.Min(-.01f, transform.forward.y));
+        }
+
         private Vector3 GetEdgeScrollInput()
         {
-            if (_disableEdgeScrollInEditor && Application.isEditor)
-                return Vector3.zero;
-
-            Vector3 input = Vector3.zero;
-            Vector2 mousePosition = Mouse.current.position.ReadValue();
-
-            if (mousePosition.x <= _edgeSize)
-                input.x = -1f;
-            else if (mousePosition.x >= Screen.width - _edgeSize)
-                input.x = 1f;
-
-            if (mousePosition.y <= _edgeSize)
-                input.z = -1f;
-            else if (mousePosition.y >= Screen.height - _edgeSize)
-                input.z = 1f;
-
-            return input;
+            if ((_disableEdgeScrollInEditor && Application.isEditor) || Mouse.current == null) return Vector3.zero;
+            Vector2 point = Mouse.current.position.ReadValue();
+            if (point.x < 0f || point.x > Screen.width || point.y < 0f || point.y > Screen.height) return Vector3.zero;
+            Vector3 edge = Vector3.zero;
+            if (point.x <= _edgeSize) edge.x = -1f;
+            else if (point.x >= Screen.width - _edgeSize) edge.x = 1f;
+            if (point.y <= _edgeSize) edge.z = -1f;
+            else if (point.y >= Screen.height - _edgeSize) edge.z = 1f;
+            return edge.sqrMagnitude > 0f && BattleInputGuard.IsOverUi(point) ? Vector3.zero : edge;
         }
+
     }
 }

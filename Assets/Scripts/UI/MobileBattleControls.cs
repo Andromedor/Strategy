@@ -124,11 +124,13 @@ namespace Strategy.UI
                 _safeRoot.anchorMax = new Vector2(safe.xMax / size.x, safe.yMax / size.y);
                 _safeRoot.offsetMin = _safeRoot.offsetMax = Vector2.zero;
             }
-            bool placing = BuildingPlacementManager.IsPlacing;
+            bool canInteract = !InGamePauseMenuUI.IsOpen;
+            bool placing = canInteract && BuildingPlacementManager.IsPlacing;
+            bool selecting = canInteract && !placing;
             if (_rotate.activeSelf != placing) _rotate.SetActive(placing);
             if (_cancel.activeSelf != placing) _cancel.SetActive(placing);
-            if (_clear.activeSelf == placing) _clear.SetActive(!placing);
-            if (_hint.activeSelf == placing) _hint.SetActive(!placing);
+            if (_clear.activeSelf != selecting) _clear.SetActive(selecting);
+            if (_hint.activeSelf != selecting) _hint.SetActive(selecting);
         }
     }
 }

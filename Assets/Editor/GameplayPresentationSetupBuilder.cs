@@ -153,6 +153,13 @@ public static class GameplayPresentationSetupBuilder
             RebuildMinimapSlot(slot, texture);
 
         Camera camera = EnsureMinimapCamera(texture, mapBounds);
+        var view = GameObject.Find("MinimapView");
+        var main = Object.FindAnyObjectByType<Strategy.Camera.CameraController>();
+        if (view && main)
+        {
+            var navigation = view.GetComponent<Strategy.UI.MinimapNavigation>() ?? view.AddComponent<Strategy.UI.MinimapNavigation>();
+            navigation.Configure(camera, main);
+        }
         EditorUtility.SetDirty(camera);
     }
 

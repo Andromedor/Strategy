@@ -199,7 +199,7 @@ namespace Strategy.UI
             bool trained = Research.Has(Technology.CrossTraining) && single && rules && rules.Arsenal.Length > 0;
             if (!trained)
             {
-                Action(6, "A + ПКМ\nРух з атакою", false);
+                Action(6, "Ctrl + ПКМ\nРух з атакою", false);
                 Action(7, "ПКМ на точці\nЗахоплення", false);
                 Action(8, single ? "Потрібна\nпідготовка" : "Виберіть\nодин загін", false);
                 return;

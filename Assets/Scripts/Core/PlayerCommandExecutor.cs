@@ -236,7 +236,7 @@ namespace Strategy.Core
             return targetTeam != null && TeamRelations.AreHostile(sourceTeam, targetTeam.Team);
         }
 
-        private static Quaternion ResolveFormationRotation(GameObject firstUnit, Vector3 targetPosition)
+        internal static Quaternion ResolveFormationRotation(GameObject firstUnit, Vector3 targetPosition)
         {
             if (firstUnit == null)
                 return Quaternion.identity;
@@ -261,7 +261,11 @@ namespace Strategy.Core
             {
                 UnitCombat combat = units[i] != null ? units[i].GetComponent<UnitCombat>() : null;
                 if (combat != null && combat.UnitData != null)
+                {
                     spacing = Mathf.Max(spacing, combat.Squad != null ? combat.Squad.Data.Spacing * 5 : combat.UnitData.FormationSpacing);
+                    if (combat.Navigation != null)
+                        spacing = Mathf.Max(spacing, 2f * combat.Navigation.radius);
+                }
             }
 
             return spacing;

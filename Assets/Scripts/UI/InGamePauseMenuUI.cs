@@ -57,6 +57,8 @@ namespace Strategy.UI
         private readonly List<Button> _saveRows = new();
         private int _selectedSaveIndex = -1;
         private bool _isOpen;
+        private static InGamePauseMenuUI _openMenu;
+        internal static bool IsOpen => _openMenu && _openMenu.isActiveAndEnabled;
         private float _previousTimeScale = 1f;
         private Coroutine _statusCoroutine;
         private AudioVolumePanel _audioPanel;
@@ -285,6 +287,8 @@ namespace Strategy.UI
         private void SetVisible(bool visible, bool restoreTimeScale)
         {
             _isOpen = visible;
+            if (visible) _openMenu = this;
+            else if (_openMenu == this) _openMenu = null;
 
             if (_rootGroup != null)
             {

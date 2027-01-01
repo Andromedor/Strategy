@@ -16,7 +16,7 @@ namespace Strategy.Editor
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.useCustomKeystore = false;
             EditorUserBuildSettings.buildAppBundle = false;
-            var output = Path.GetFullPath("Logs/Android/Strategy.apk");
+            var output = Path.GetFullPath($"Logs/Android/Strategy_{PlayerSettings.bundleVersion}.apk");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
