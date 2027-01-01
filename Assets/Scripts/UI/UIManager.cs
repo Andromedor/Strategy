@@ -66,6 +66,19 @@ namespace Strategy.UI
         public void OpenPanel(PanelType type)
         {
             _panelDictionary.TryGetValue(type, out GameObject panelObject);
+            // Категорії використовують спільний, вже налаштований контейнер.
+            if (type == PanelType.Barracks || type == PanelType.Factory)
+            {
+                if (panelObject == null) _panelDictionary.TryGetValue(PanelType.Factory, out panelObject);
+                if (panelObject != null && panelObject.TryGetComponent(out ProductionPanelUI production))
+                    production.SetCategory(type == PanelType.Barracks ? ProductionCategory.Infantry : ProductionCategory.Vehicles);
+            }
+            if (type == PanelType.Defense || type == PanelType.Construction)
+            {
+                if (panelObject == null) _panelDictionary.TryGetValue(PanelType.Construction, out panelObject);
+                if (panelObject != null && panelObject.TryGetComponent(out ConstructionPanelUI construction))
+                    construction.SetDefenseCategory(type == PanelType.Defense);
+            }
             foreach (GameObject panel in _panelDictionary.Values)
             {
                 if (panel != null && panel != panelObject && panel.activeSelf)
@@ -84,6 +97,7 @@ namespace Strategy.UI
         Factory,
         Barracks,
         Construction,
-        Outpost
+        Outpost,
+        Defense
     }
 }

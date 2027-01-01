@@ -22,6 +22,7 @@ public static partial class BattlefieldMapsBuilder
 {
     private const string Template = "Assets/Scenes/mainScene.unity";
     private const string Menu = "Assets/Scenes/MainMenu.unity";
+    private const string MeridianScene = "Battlefield_MeridianExpanse";
     private const string MapDir = "Assets/ScriptableObjects/Maps/";
     private const string Kit = "Assets/Prefabs/Battlefield/";
     private const string Art = "Assets/Art/Battlefield/";
@@ -37,13 +38,14 @@ public static partial class BattlefieldMapsBuilder
         public Spec(string id,string title,string scene,int players,float width,float depth,Color ground,int resources,bool test=false)
         { Id=id;Title=title;Scene=scene;Players=players;Width=width;Depth=depth;Ground=ground;Resources=resources;Test=test; }
         public string Path => "Assets/Scenes/" + Scene + ".unity";
+        public int RelayCount => Test ? 3 : Players / 2 * 3 + (Players % 4 == 0 ? 1 : 0);
         public SkirmishTeamMode Mode => (SkirmishTeamMode)Players;
     }
     private static readonly Spec[] Specs =
     {
-        new("frontier_junction", "2v2 | Frontier Junction", "Battlefield_FrontierJunction", 4, 180, 146, new(.33f,.38f,.31f), 500),
-        new("iron_basin", "3v3 | Iron Basin", "Battlefield_IronBasin", 6, 240, 180, new(.43f,.38f,.30f), 500),
-        new("meridian_expanse", "4v4 | Meridian Expanse", "Battlefield_MeridianExpanse", 8, 300, 228, new(.29f,.35f,.36f), 500),
+        new("frontier_junction", "2v2 | Frontier Junction", "Battlefield_FrontierJunction", 4, 252, 204, new(.33f,.38f,.31f), 500),
+        new("iron_basin", "3v3 | Iron Basin", "Battlefield_IronBasin", 6, 336, 252, new(.43f,.38f,.30f), 500),
+        new("meridian_expanse", "4v4 | Meridian Expanse", MeridianScene, 8, 420, 320, new(.29f,.35f,.36f), 500),
         new("mechanics_range", "Test | Mechanics Range", "Battlefield_MechanicsRange", 2, 180, 132, new(.34f,.40f,.34f), 5000, true)
     };
 
@@ -63,6 +65,71 @@ public static partial class BattlefieldMapsBuilder
         }
         RegisterExistingMaps();
         Debug.Log("Battlefield maps: four scenes, map assets, previews and menu configured.");
+    }
+
+    // Перебудовує лише бойові карти, не торкаючись HUD, меню та тестового полігону.
+    // Стартові точки й аванпости залишаються тими самими об'єктами, щоб зберегти посилання.
+    [MenuItem("Strategy/Battlefield/Expand combat maps")]
+    public static void ExpandCombatMaps()
+    {
+        foreach (var spec in Specs.Where(s => !s.Test))
+        {
+            var scene = EditorSceneManager.OpenScene(spec.Path, OpenSceneMode.Single);
+            RemoveNature(scene);
+            var root = GameObject.Find("BattlefieldGenerated").transform;
+            var starts = Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include)
+                .OrderBy(p => p.SlotIndex).ToArray();
+            var outposts = Object.FindObjectsByType<Outpost>(FindObjectsInactive.Include)
+                .OrderBy(p => int.Parse(p.name.Substring("Relay_".Length))).ToArray();
+            int lanes = spec.Players / 2;
+            int relayCount = spec.RelayCount;
+            if (starts.Length != spec.Players || outposts.Length != relayCount)
+                throw new InvalidOperationException(spec.Scene + " unexpected start/relay layout");
+
+            var positions = new List<Vector3>(spec.Players);
+            var captures = new List<Vector3>(relayCount);
+            float laneSpacing = spec.Depth * .73f / Mathf.Max(1, lanes - 1);
+            for (int lane = 0; lane < lanes; lane++)
+            {
+                float z = Mathf.Round((lane - (lanes - 1) * .5f) * laneSpacing / 12f) * 12f;
+                for (int side = 0; side < 2; side++)
+                {
+                    float direction = side == 0 ? -1 : 1;
+                    positions.Add(new Vector3(direction * (spec.Width * .5f - 18), .05f, z));
+                    captures.Add(new Vector3(direction * spec.Width * .25f, .05f, z));
+                }
+                captures.Add(new Vector3(0, .05f, z));
+            }
+            if (lanes % 2 == 0) captures.Add(new Vector3(0, .05f, 0));
+            for (int i = 0; i < starts.Length; i++) MoveMarker(starts[i].transform, positions[i]);
+            for (int i = 0; i < outposts.Length; i++) MoveMarker(outposts[i].transform, captures[i]);
+
+            var plane = GameObject.Find("Plane").transform;
+            plane.localScale = new Vector3(spec.Width / 10f, 1, spec.Depth / 10f);
+            foreach (var t in root.Cast<Transform>().ToArray())
+            {
+                if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t.gameObject)?.StartsWith(Kit, StringComparison.Ordinal) == true ||
+                    t.name.StartsWith("Ridge_", StringComparison.Ordinal) || t.name == "RiverLandscape")
+                    Object.DestroyImmediate(t.gameObject);
+            }
+            var decor = new List<Vector3>();
+            Populate(spec, root, positions, captures, decor);
+            Physics.SyncTransforms();
+            GameplayPresentationSetupBuilder.RefreshOpenSceneMapView();
+            BakeNavMesh(spec);
+            CreatePreview(spec, positions, captures, decor);
+            SaveMap(scene);
+            Debug.Log($"[Expanded] {spec.Scene} {spec.Width}x{spec.Depth}; {starts.Length} starts, {outposts.Length} relays, {decor.Count} obstacle groups");
+        }
+        AssetDatabase.SaveAssets();
+        CheckLandscapes();
+    }
+
+    private static void MoveMarker(Transform marker, Vector3 position)
+    {
+        marker.position = position;
+        if (PrefabUtility.IsPartOfPrefabInstance(marker))
+            PrefabUtility.RecordPrefabInstancePropertyModifications(marker);
     }
 
     public static void RegisterExistingMaps()
@@ -202,17 +269,19 @@ public static partial class BattlefieldMapsBuilder
         foreach(var box in go.GetComponentsInChildren<BoxCollider>(false))
         {
             if(box.isTrigger)continue;
+            bool wall = go.scene.name == MeridianScene && box.transform.parent.name == "Walls";
+            if (wall && box.transform.Find("NavCarve")) continue;
             var carve=new GameObject("NavCarve");carve.transform.SetParent(box.transform,false);
             var obstacle=carve.AddComponent<NavMeshObstacle>();
             obstacle.shape=NavMeshObstacleShape.Box;obstacle.center=box.center;obstacle.size=box.size;
+            if (wall) FitWallObstacle(obstacle);
             obstacle.carving=true;obstacle.carveOnlyStationary=true;
         }
         foreach (var trunk in go.GetComponentsInChildren<CapsuleCollider>())
         {
             var carve=new GameObject("Trunk");carve.transform.SetParent(trunk.transform,false);
             var obstacle=carve.AddComponent<NavMeshObstacle>();
-            obstacle.shape=NavMeshObstacleShape.Capsule;obstacle.center=trunk.center;
-            obstacle.radius=trunk.radius;obstacle.height=trunk.height;obstacle.carving=true;
+            ConfigureTrunkNavigation(trunk, obstacle);
         }
         var slots=go.transform.Find("InteriorSlots");
         if(slots==null || slots.childCount==0)return;
@@ -277,6 +346,37 @@ public static partial class BattlefieldMapsBuilder
             EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
         }
         AssetDatabase.SaveAssets();Debug.Log("Cover and window positions applied to all four maps.");
+    }
+
+    private static void FitWallObstacle(NavMeshObstacle obstacle)
+    {
+        // Підвіконня, простінки й перемички утворюють одну суцільну перешкоду для руху.
+        // Дверні отвори між секціями та фізичні вікна для стрільби залишаються відкритими.
+        var bounds = new Bounds(obstacle.center, obstacle.size);
+        foreach (var box in obstacle.transform.parent.GetComponents<BoxCollider>())
+            if (!box.isTrigger) bounds.Encapsulate(new Bounds(box.center, box.size));
+        obstacle.size = bounds.size;
+        obstacle.center = bounds.center;
+    }
+
+    private static void ConfigureTrunkNavigation(CapsuleCollider trunk, NavMeshObstacle obstacle)
+    {
+        // На Meridian сотні круглих вирізів вичерпують бюджет вузлів далеких маршрутів.
+        // Спрощуємо тільки навігаційний контур, колайдери для фізики лишаються капсулами.
+        if (trunk.gameObject.scene.name == MeridianScene)
+        {
+            obstacle.shape = NavMeshObstacleShape.Box;
+            obstacle.size = new Vector3(trunk.radius * 2f, trunk.height, trunk.radius * 2f);
+        }
+        else
+        {
+            obstacle.shape = NavMeshObstacleShape.Capsule;
+            obstacle.radius = trunk.radius;
+            obstacle.height = trunk.height;
+        }
+        // Зміна форми скидає локальний центр перешкоди.
+        obstacle.center = trunk.center;
+        obstacle.carving = true;
     }
 
     private static void BakeNavMesh(Spec s)

@@ -14,6 +14,43 @@ namespace Strategy.Tests
         private static bool Vision(Type fog, string method, string team, Vector3 position) =>
             (bool)fog.GetMethod(method).Invoke(null, new[] { Team(team), (object)position });
 
+        [Test]
+        public void ExpandedFrontierRestoresExplorationAtOriginalWorldPosition()
+        {
+            var fogType = T("Maps.FogOfWar");
+            var snapshotType = T("Maps.FogExplorationSnapshot");
+            var saved = (IList)Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(snapshotType));
+            var entry = Activator.CreateInstance(snapshotType);
+            var bits = new byte[(90 * 73 + 7) / 8];
+            bits[0] = 1;
+            snapshotType.GetField("team").SetValue(entry, Team("Player"));
+            snapshotType.GetField("width").SetValue(entry, 90);
+            snapshotType.GetField("height").SetValue(entry, 73);
+            snapshotType.GetField("minX").SetValue(entry, -90f);
+            snapshotType.GetField("minZ").SetValue(entry, -73f);
+            snapshotType.GetField("sizeX").SetValue(entry, 180f);
+            snapshotType.GetField("sizeZ").SetValue(entry, 146f);
+            snapshotType.GetField("visited").SetValue(entry, Convert.ToBase64String(bits));
+            saved.Add(entry);
+
+            var root = new GameObject("Expanded map fog");
+            try
+            {
+                var fog = root.AddComponent(fogType);
+                fogType.GetMethod("Initialize").Invoke(fog, new object[] { new Bounds(Vector3.zero, new Vector3(252, 0, 204)), false });
+                fogType.GetMethod("RestoreExplored").Invoke(fog, new object[] { saved });
+                var original = new Vector3(-89f, 0f, -71.5f);
+                Assert.IsTrue(Vision(fogType, "HasExplored", "Player", original));
+                Assert.IsFalse(Vision(fogType, "CanSee", "Player", original));
+                Assert.IsFalse(Vision(fogType, "HasExplored", "Enemy", original));
+                Assert.IsFalse(Vision(fogType, "HasExplored", "Player", new Vector3(-125f, 0f, -101f)));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
         [UnityTest]
         public IEnumerator FogSharesAlliedVisionHidesEnemiesAndRestoresExploration()
         {

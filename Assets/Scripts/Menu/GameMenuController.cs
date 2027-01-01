@@ -1,3 +1,4 @@
+using Strategy.UI;
 using System.Collections.Generic;
 using Strategy.AI;
 using Strategy.Core;
@@ -134,6 +135,7 @@ namespace Strategy.Menu
             OnResourcePresetChanged(_resourcesDropdown != null ? _resourcesDropdown.value : -1);
             PopulateSlotOptions();
             PopulateResolutions();
+            if (_settingsPanel) AudioVolumePanel.Attach(_settingsPanel.transform);
             ShowPanel(_mainPanel);
             RefreshMaps();
             RefreshSaves();
@@ -821,7 +823,8 @@ namespace Strategy.Menu
                 return;
 
             Resolution resolution = _resolutions[_resolutionDropdown.value];
-            Screen.SetResolution(resolution.width, resolution.height, Screen.fullScreenMode);
+            if (!Application.isMobilePlatform)
+                Screen.SetResolution(resolution.width, resolution.height, Screen.fullScreenMode);
             PlayerPrefs.SetInt("Settings.ResolutionWidth", resolution.width);
             PlayerPrefs.SetInt("Settings.ResolutionHeight", resolution.height);
             PlayerPrefs.Save();

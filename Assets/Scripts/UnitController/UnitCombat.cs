@@ -1,4 +1,5 @@
 using Strategy.Networking;
+using Strategy.Presentation;
 using System;
 using System.Collections;
 using Strategy.Buildings;
@@ -303,6 +304,7 @@ namespace Strategy.Units
         /// </summary>
         private void Die()
         {
+            BattleAudio.Emit(_unitData && _unitData.IsInfantry ? AudioCue.Death : AudioCue.Explosion, transform.position);
             _loadout?.DisposeCarried();
             Squad?.Remove(this);
             EventManager.RaiseUnitDestroyed(gameObject);
@@ -642,6 +644,7 @@ namespace Strategy.Units
                     var victim = target.GetComponentInParent<UnitCombat>();
                     if (victim != null && victim.UnitData != null && !victim.UnitData.IsInfantry)
                         damage *= victim.UnitData.MeleeArmourScale;
+                    BattleAudio.Emit(AudioCue.Melee, ContactPoint(target));
                     target.GetComponentInParent<IDamageable>().TakeDamage(damage);
                 }
                 yield break;
@@ -670,7 +673,9 @@ namespace Strategy.Units
             }
             bulletController.Initialize(DamageTo(weapon, target), weapon.Speed, target, gameObject, weapon.ArmourMultiplier);
             AttackStarted?.Invoke(weapon);
-            _shotEffects?.PlayShotEffect();
+            if (_shotEffects) _shotEffects.PlayShotEffect();
+            else BattleAudio.Emit(BattleAudio.Shot(CombatFxProfile.Classify(this)), _pointPosition.position);
+            if (firearm != null && firearm.IsReloading) BattleAudio.Emit(AudioCue.Reload, transform.position);
         }
 
         /// <summary>

@@ -24,6 +24,150 @@ namespace Strategy.Tests
         private const string InputSystemModuleTypeName = "UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem";
 
         [UnityTest]
+        public IEnumerator BattlefieldAudioBankPlaybackAndVolumeControls()
+        {
+            Type audioType = RequireType("Strategy.Presentation.BattleAudio, Assembly-CSharp");
+            Type channelType = RequireType("Strategy.Presentation.AudioChannel, Assembly-CSharp");
+            Type volumesType = RequireType("Strategy.Presentation.AudioVolumes, Assembly-CSharp");
+            Type cueType = RequireType("Strategy.Presentation.AudioCue, Assembly-CSharp");
+            Type panelType = RequireType("Strategy.UI.AudioVolumePanel, Assembly-CSharp");
+            var get = volumesType.GetMethod("Get");
+            var set = volumesType.GetMethod("Set");
+            float[] old = new float[5];
+            for (int i = 0; i < old.Length; i++)
+                old[i] = (float)get.Invoke(null, new[] { Enum.ToObject(channelType, i) });
+            float oldTime = Time.timeScale;
+            try
+            {
+                for (int i = 0; i < old.Length; i++)
+                    set.Invoke(null, new[] { Enum.ToObject(channelType, i), (object).8f });
+                yield return LaunchWithOccupiedSlots("frontier_junction", new[] { 0, 1, 2, 3 });
+                var audio = (Component)UnityEngine.Object.FindAnyObjectByType(audioType);
+                Assert.NotNull(audio);
+                Assert.AreEqual(1, CountActiveComponents(audioType.AssemblyQualifiedName));
+                const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+                Assert.AreEqual(16, audioType.GetProperty("AvailableCueCount", instance).GetValue(audio));
+                Assert.That((int)audioType.GetProperty("VoiceCapacity", instance).GetValue(audio), Is.InRange(16, 24));
+                var play = audioType.GetMethod("Play", instance);
+                Assert.NotNull(Camera.main);
+                var point = Camera.main.transform.position + Camera.main.transform.forward * 12f;
+                Assert.IsTrue((bool)play.Invoke(audio, new[] { Enum.Parse(cueType, "Cannon"), (object)point }));
+                AudioSource cannon = null;
+                foreach (var source in audio.GetComponentsInChildren<AudioSource>())
+                    if (source.clip && source.clip.name == "cannon") { cannon = source; break; }
+                Assert.NotNull(cannon);
+                Assert.AreEqual(1f, cannon.spatialBlend);
+                Assert.AreEqual(point, cannon.transform.position);
+                int rifleVoices = 0;
+                for (int i = 0; i < 20; i++)
+                    if ((bool)play.Invoke(audio, new[] { Enum.Parse(cueType, "Rifle"), (object)point })) rifleVoices++;
+                Assert.That(rifleVoices, Is.InRange(1, 4));
+
+                var fogType = RequireType("Strategy.Maps.FogOfWar, Assembly-CSharp");
+                var fog = fogType.GetProperty("Active").GetValue(null);
+                Assert.NotNull(fog);
+                fogType.GetMethod("Refresh").Invoke(fog, null);
+                var team = RequireType("Strategy.Core.LocalPlayerContext, Assembly-CSharp").GetProperty("LocalTeam").GetValue(null);
+                var hidden = Array.Find(new[] { Vector3.forward, Vector3.back, Vector3.left, Vector3.right },
+                    direction => !(bool)fogType.GetMethod("CanSee").Invoke(null,
+                        new[] { team, (object)(Camera.main.transform.position + direction * 60f) }));
+                Assert.AreNotEqual(Vector3.zero, hidden);
+                var hiddenPoint = Camera.main.transform.position + hidden * 60f;
+                audioType.GetMethod("Receive", BindingFlags.Static | BindingFlags.NonPublic)
+                    .Invoke(null, new[] { Enum.Parse(cueType, "ConstructionStart"), (object)hiddenPoint });
+                Assert.IsFalse(Array.Exists(audio.GetComponentsInChildren<AudioSource>(), source =>
+                    source.clip && source.clip.name == "construction_start" && source.transform.position == hiddenPoint));
+
+                // Підтверджуємо події реального циклу будівництва, а не звук кнопки.
+                var constructionType = RequireType("Strategy.Buildings.BuildingConstructionState, Assembly-CSharp");
+                var spawnerType = RequireType("Strategy.Core.MatchStartSpawner, Assembly-CSharp");
+                var spawner = GameObject.Find("Match Systems").GetComponent(spawnerType);
+                var bases = (IList)spawnerType.GetProperty("SpawnedBases").GetValue(spawner);
+                var localBase = (GameObject)bases[0];
+                var constructionObject = new GameObject("Audio construction test");
+                constructionObject.transform.position = localBase.transform.position;
+                var construction = constructionObject.AddComponent(constructionType);
+                constructionType.GetField("_fallbackBuildTime", instance).SetValue(construction, .12f);
+                constructionType.GetMethod("Begin").Invoke(construction, new object[] { null });
+                Assert.IsTrue(Array.Exists(audio.GetComponentsInChildren<AudioSource>(), source =>
+                    source.clip && source.clip.name == "construction_start"));
+                yield return new WaitForSecondsRealtime(.4f);
+                Assert.IsTrue(Array.Exists(audio.GetComponentsInChildren<AudioSource>(), source =>
+                    source.clip && source.clip.name == "construction_complete"));
+                UnityEngine.Object.Destroy(constructionObject);
+                RequireType("Strategy.Core.EventManager, Assembly-CSharp").GetMethod("RaiseBuildingSelected")
+                    .Invoke(null, new object[] { localBase });
+                var uiSource = audio.transform.Find("Interface").GetComponent<AudioSource>();
+                Assert.AreEqual("building_select", uiSource.clip.name);
+                var nature = audio.transform.Find("Nature ambience").GetComponent<AudioSource>();
+                Assert.NotNull(nature.clip);
+                Assert.IsTrue(nature.loop);
+                Assert.Greater(nature.volume, .001f);
+                Assert.NotNull(Resources.Load<AudioClip>("Audio/Battlefield/distant_battle_1"));
+                Assert.NotNull(Resources.Load<AudioClip>("Audio/Battlefield/distant_battle_2"));
+
+
+                var rainType = RequireType("Strategy.Weather.Rain, Assembly-CSharp");
+                var rain = UnityEngine.Object.FindAnyObjectByType(rainType);
+                Assert.NotNull(rain);
+                rainType.GetMethod("Apply").Invoke(rain, new object[] { 1f });
+                yield return new WaitForSecondsRealtime(.4f);
+                var rainSource = audio.transform.Find("Rain ambience").GetComponent<AudioSource>();
+                Assert.IsTrue(rainSource.loop);
+                Assert.NotNull(rainSource.clip);
+                Assert.Greater(rainSource.volume, .01f);
+                rainType.GetMethod("Apply").Invoke(rain, new object[] { 0f });
+                yield return new WaitForSecondsRealtime(.7f);
+                Assert.LessOrEqual(rainSource.volume, .01f);
+                var engine = audio.transform.Find("Engine idle 0").GetComponent<AudioSource>();
+                Assert.IsTrue(engine.loop);
+                Assert.NotNull(engine.clip);
+                var pauseType = RequireType("Strategy.UI.InGamePauseMenuUI, Assembly-CSharp");
+                var pause = (Component)UnityEngine.Object.FindAnyObjectByType(pauseType);
+                Assert.NotNull(pause.GetComponentInChildren(panelType, true));
+                pauseType.GetMethod("Open").Invoke(pause, null);
+                yield return null;
+                yield return null;
+                Assert.IsTrue(AudioListener.pause);
+                Assert.IsFalse((bool)play.Invoke(audio, new[] { Enum.Parse(cueType, "Cannon"), (object)point }));
+                pauseType.GetMethod("Close").Invoke(pause, null);
+                yield return null;
+                yield return null;
+                Assert.IsFalse(AudioListener.pause);
+
+                yield return LoadMainMenu();
+                Assert.AreEqual(1, CountActiveComponents(audioType.AssemblyQualifiedName));
+                Assert.IsFalse(AudioListener.pause);
+                var menu = FindMenuController();
+                Click(GetButton(menu, "_settingsButton"));
+                yield return null;
+                Canvas.ForceUpdateCanvases();
+                var panel = (Component)UnityEngine.Object.FindAnyObjectByType(panelType);
+                Assert.NotNull(panel);
+                var sliders = panel.GetComponentsInChildren<Slider>();
+                Assert.AreEqual(5, sliders.Length);
+                sliders[1].value = .31f;
+                Assert.That((float)get.Invoke(null, new[] { Enum.ToObject(channelType, 1) }), Is.EqualTo(.31f).Within(.001f));
+                var corners = new Vector3[4];
+                ((RectTransform)panel.transform).GetWorldCorners(corners);
+                foreach (var corner in corners)
+                {
+                    var screen = RectTransformUtility.WorldToScreenPoint(null, corner);
+                    Assert.That(screen.x, Is.InRange(-1f, Screen.width + 1f), "Audio panel horizontal overflow");
+                    Assert.That(screen.y, Is.InRange(-1f, Screen.height + 1f), "Audio panel vertical overflow");
+                }
+            }
+            finally
+            {
+                Time.timeScale = oldTime;
+                AudioListener.pause = false;
+                for (int i = 0; i < old.Length; i++) set.Invoke(null, new[] { Enum.ToObject(channelType, i), (object)old[i] });
+                volumesType.GetMethod("Save").Invoke(null, null);
+            }
+        }
+
+
+        [UnityTest]
         public IEnumerator MainMenuSceneStartsWithEditableExpectedState()
         {
             yield return LoadMainMenu();
@@ -1070,35 +1214,128 @@ namespace Strategy.Tests
             yield return OfflineBotSkirmishLaunchesFromMenuAndSpawnsMatch();
             RectTransform deck = GameObject.Find("CommandDeck").GetComponent<RectTransform>();
             RectTransform tabs = deck.Find("CommandTabs").GetComponent<RectTransform>();
-            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 520f);
-            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 218f);
-            Canvas.ForceUpdateCanvases();
+            Assert.AreEqual(5, tabs.childCount);
+            string[] names = { "BuildTab", "DefenseTab", "InfantryTab", "UnitsTab", "OutpostTab" };
+            for (int i = 0; i < names.Length; i++)
+                Assert.AreEqual(names[i], tabs.GetChild(i).name);
+
             Click(tabs.Find("BuildTab").GetComponent<Button>());
             yield return null;
             Canvas.ForceUpdateCanvases();
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "ExpandedBattlefieldHud.png"));
+                yield return null;
+                yield return null;
+            }
+            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 520f);
+            deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 218f);
+            Canvas.ForceUpdateCanvases();
+            foreach (var entry in new[] {
+                ("BuildTab", "ConstructionPanel", "ConstructionScrollContent", 4),
+                ("DefenseTab", "ConstructionPanel", "ConstructionScrollContent", 4),
+                ("InfantryTab", "FactoryPanel", "ProductionScrollContent", 4),
+                ("UnitsTab", "FactoryPanel", "ProductionScrollContent", 3)
+            })
+            {
+                Click(tabs.Find(entry.Item1).GetComponent<Button>());
+                yield return null;
+                Canvas.ForceUpdateCanvases();
+                RectTransform viewport = deck.Find("CommandContent/" + entry.Item2).GetComponent<RectTransform>();
+                RectTransform content = viewport.Find(entry.Item3).GetComponent<RectTransform>();
+                GridLayoutGroup grid = content.GetComponent<GridLayoutGroup>();
+                Assert.NotNull(viewport.GetComponent<RectMask2D>());
+                Assert.NotNull(viewport.GetComponent<ScrollRect>());
+                Assert.AreEqual(4, grid.constraintCount);
+                Assert.LessOrEqual(BoundsIn(deck, viewport).max.y, BoundsIn(deck, tabs).min.y + 1f);
+                int active = 0;
+                foreach (Transform card in content)
+                {
+                    if (!card.gameObject.activeSelf) continue;
+                    active++;
+                    AssertInside(viewport, (RectTransform)card);
+                    Assert.NotNull(card.Find("Icon")?.GetComponent<Image>()?.sprite, card.name);
+                    if (entry.Item2 != "FactoryPanel") continue;
+                    var component = card.GetComponent(RequireType("Strategy.UI.ProductionButtonUI, Assembly-CSharp"));
+                    var item = component.GetType().GetProperty("Item").GetValue(component);
+                    var squad = item.GetType().GetProperty("Squad").GetValue(item) as UnityEngine.Object;
+                    Assert.AreEqual(entry.Item1 == "InfantryTab", squad != null);
+                    Assert.IsFalse(card.GetComponent<Button>().interactable, "A factory or barracks is required in a new match.");
+                }
+                Assert.AreEqual(entry.Item4, active, entry.Item1);
+            }
 
-            RectTransform viewport = deck.Find("CommandContent/ConstructionPanel").GetComponent<RectTransform>();
-            RectTransform content = viewport.Find("ConstructionScrollContent").GetComponent<RectTransform>();
-            GridLayoutGroup grid = content.GetComponent<GridLayoutGroup>();
-            ScrollRect scroll = viewport.GetComponent<ScrollRect>();
-            Assert.NotNull(viewport.GetComponent<RectMask2D>());
-            Assert.NotNull(scroll);
-            Assert.AreEqual(4, grid.constraintCount);
-            Assert.GreaterOrEqual(content.childCount, 4);
-            Assert.LessOrEqual(BoundsIn(deck, viewport).max.y, BoundsIn(deck, tabs).min.y + 1f);
-            for (int i = 0; i < 4; i++)
-                AssertInside(viewport, (RectTransform)content.GetChild(i));
-
+            Click(tabs.Find("DefenseTab").GetComponent<Button>());
+            yield return null;
+            var narrowViewport = deck.Find("CommandContent/ConstructionPanel").GetComponent<RectTransform>();
+            var narrowContent = narrowViewport.Find("ConstructionScrollContent").GetComponent<RectTransform>();
             deck.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 270f);
             yield return null;
             Canvas.ForceUpdateCanvases();
-            Assert.AreEqual(2, grid.constraintCount);
-            Assert.Greater(content.rect.height, viewport.rect.height);
-            scroll.verticalNormalizedPosition = 0f;
+            Assert.AreEqual(2, narrowContent.GetComponent<GridLayoutGroup>().constraintCount);
+            Assert.Greater(narrowContent.rect.height, narrowViewport.rect.height);
+            narrowViewport.GetComponent<ScrollRect>().verticalNormalizedPosition = 0f;
             yield return null;
             Canvas.ForceUpdateCanvases();
-            AssertInside(viewport, (RectTransform)content.GetChild(content.childCount - 1));
-            Assert.LessOrEqual(BoundsIn(deck, viewport).max.y, BoundsIn(deck, tabs).min.y + 1f);
+            RectTransform last = null;
+            foreach (Transform card in narrowContent)
+                if (card.gameObject.activeSelf) last = (RectTransform)card;
+            Assert.NotNull(last);
+            AssertInside(narrowViewport, last);
+            Assert.LessOrEqual(BoundsIn(deck, narrowViewport).max.y, BoundsIn(deck, tabs).min.y + 1f);
+            AssertBarracksOrders(deck, tabs);
+        }
+
+        private static void AssertBarracksOrders(RectTransform deck, RectTransform tabs)
+        {
+            var registry = Resources.Load("GameAssetRegistry");
+            var data = registry.GetType().GetMethod("GetBuilding").Invoke(registry, new object[] { "barracks" });
+            var prefab = (GameObject)data.GetType().GetProperty("Prefab").GetValue(data);
+            var team = RequireType("Strategy.Core.LocalPlayerContext, Assembly-CSharp").GetProperty("LocalTeam").GetValue(null);
+            var teamType = RequireType("Strategy.Units.TeamComponent, Assembly-CSharp");
+            var production = RequireType("Strategy.Buildings.BuildingProduction, Assembly-CSharp");
+            var inputType = RequireType("Strategy.Units.UnitCommandController, Assembly-CSharp");
+            var input = UnityEngine.Object.FindAnyObjectByType(inputType);
+            var resources = RequireType("Strategy.Core.ResourceManager, Assembly-CSharp").GetProperty("Instance").GetValue(null);
+            var setResource = resources.GetType().GetMethod("SetResource");
+            var oldAmount = resources.GetType().GetMethod("GetResource").Invoke(resources, new[] { team });
+            var facilities = new GameObject[2];
+            try
+            {
+                for (int i = 0; i < facilities.Length; i++)
+                {
+                    facilities[i] = UnityEngine.Object.Instantiate(prefab, Vector3.right * (10 * i), Quaternion.identity);
+                    teamType.GetMethod("SetTeam").Invoke(facilities[i].GetComponent(teamType), new[] { team });
+                }
+                inputType.GetMethod("SelectObjects").Invoke(input, new object[] { facilities });
+                var panel = deck.Find("CommandContent/FactoryPanel");
+                var card = panel.Find("ProductionScrollContent").GetChild(0);
+                var button = card.GetComponent<Button>();
+                var component = card.GetComponent(RequireType("Strategy.UI.ProductionButtonUI, Assembly-CSharp"));
+                var item = component.GetType().GetProperty("Item").GetValue(component);
+                Assert.NotNull(item.GetType().GetProperty("Squad").GetValue(item));
+                Click(tabs.Find("BuildTab").GetComponent<Button>());
+                Click(tabs.Find("InfantryTab").GetComponent<Button>());
+                var panelUI = panel.GetComponent(RequireType("Strategy.UI.ProductionPanelUI, Assembly-CSharp"));
+                Assert.AreEqual(2, GetField<IList>(panelUI, "_selectedFactories").Count);
+
+                inputType.GetMethod("ClearSelection").Invoke(input, null);
+                Click(tabs.Find("InfantryTab").GetComponent<Button>());
+                setResource.Invoke(resources, new[] { team, (object)0 });
+                Assert.IsFalse(button.interactable);
+                setResource.Invoke(resources, new[] { team, (object)1000 });
+                Assert.IsTrue(button.interactable);
+                Click(button);
+                int Pending(GameObject obj) => (int)production.GetProperty("PendingWorkCount").GetValue(obj.GetComponent(production));
+                Assert.AreEqual(1, Pending(facilities[0]) + Pending(facilities[1]));
+                Assert.IsTrue(GetField<GameObject>(component, "_queueBadgeRoot").activeSelf);
+            }
+            finally
+            {
+                inputType.GetMethod("ClearSelection").Invoke(input, null);
+                foreach (var building in facilities) if (building) UnityEngine.Object.Destroy(building);
+                setResource.Invoke(resources, new[] { team, oldAmount });
+            }
         }
 
         private static Bounds BoundsIn(RectTransform space, RectTransform rect)

@@ -68,6 +68,7 @@ public static class RtsHudBuilder
         Sprite windowSprite = LoadSprite(SfWindowPath);
         Sprite genericSprite = LoadSprite(SfGenericPath);
         Sprite buttonSprite = LoadSprite(SfButtonPath);
+        RtsHudCategorySetup.UpdateProductionCard();
         SelectionUnitCardUI selectionUnitCardPrefab = EnsureSelectionUnitCardPrefab(genericSprite);
 
         RectTransform canvasRect = canvas.transform as RectTransform;
@@ -98,6 +99,7 @@ public static class RtsHudBuilder
         if (manager == null)
             manager = commandDeck.gameObject.AddComponent<UIManager>();
         ConfigureUIManager(manager, commandPanels);
+        RtsHudCategorySetup.ApplyToDeck(commandDeck);
 
         RtsHudResponsiveLayout layout = hudRoot.gameObject.AddComponent<RtsHudResponsiveLayout>();
         SetObject(layout, "_canvasRoot", canvasRect);
@@ -915,7 +917,7 @@ public static class RtsHudBuilder
         SerializedObject serialized = new SerializedObject(manager);
         SerializedProperty panels = serialized.FindProperty("_panels");
 
-        if (panels == null || panels.arraySize < 4)
+        if (panels == null || panels.arraySize < 6)
         {
             errors.Add("UIManager should have command deck panel entries.");
             return;
@@ -939,10 +941,12 @@ public static class RtsHudBuilder
 
         if (!found.Contains((int)PanelType.MainMenu) ||
             !found.Contains((int)PanelType.Factory) ||
+            !found.Contains((int)PanelType.Barracks) ||
             !found.Contains((int)PanelType.Construction) ||
+            !found.Contains((int)PanelType.Defense) ||
             !found.Contains((int)PanelType.Outpost))
         {
-            errors.Add("UIManager command panels should include MainMenu, Factory, Construction, and Outpost.");
+            errors.Add("UIManager should include MainMenu and all five command tabs.");
         }
     }
 
@@ -1075,9 +1079,7 @@ public static class RtsHudBuilder
         if (Mathf.Abs(bottom.anchoredPosition.y) > 0.1f)
             errors.Add("BottomHud frame should stay inside the screen vertically.");
 
-        if (bottom.sizeDelta.y < 300f)
-            errors.Add("BottomHud frame should be taller than the child panels so they sit inside the frame.");
-
+        // Висота адаптивна, тож перевіряємо фактичні відступи дочірніх панелей.
         ValidateChildInsideBottom(bottom, "MinimapSlot", errors);
         ValidateChildInsideBottom(bottom, "SelectionInfoPanel", errors);
         ValidateChildInsideBottom(bottom, "ControlGroupBar", errors, 1f);
@@ -1127,8 +1129,8 @@ public static class RtsHudBuilder
         Button button = prefab.GetComponent<Button>();
         if (background == null || button == null)
             errors.Add("ProductionButtonPrefab should have Image and Button components.");
-        else if (background.color.a < 0.95f || background.sprite != null)
-            errors.Add("ProductionButtonPrefab should use a visible solid background image.");
+        else if (background.color.a < 0.95f || (background.sprite && background.sprite.name != "CommandConsoleButton"))
+            errors.Add("ProductionButtonPrefab should use a visible solid or command console background.");
 
         if (prefab.GetComponent<Outline>() == null)
             errors.Add("ProductionButtonPrefab should have a visible outline.");
@@ -1137,6 +1139,7 @@ public static class RtsHudBuilder
         ValidateObjectReference(serialized, "_nameText", errors, "ProductionButtonPrefab should reference NameText.");
         ValidateObjectReference(serialized, "_costText", errors, "ProductionButtonPrefab should reference CostText.");
         ValidateObjectReference(serialized, "_timeText", errors, "ProductionButtonPrefab should reference TimeText.");
+        ValidateObjectReference(serialized, "_availabilityText", errors, "ProductionButtonPrefab should reference AvailabilityText.");
         ValidateObjectReference(serialized, "_fallbackText", errors, "ProductionButtonPrefab should reference FallbackIcon text.");
         ValidateObjectReference(serialized, "_queueBadgeRoot", errors, "ProductionButtonPrefab should reference QueueBadge root.");
         ValidateObjectReference(serialized, "_queueCountText", errors, "ProductionButtonPrefab should reference QueueCountText.");

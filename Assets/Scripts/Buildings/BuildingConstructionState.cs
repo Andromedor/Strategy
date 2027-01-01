@@ -1,4 +1,5 @@
 using Strategy.Networking;
+using Strategy.Presentation;
 using System;
 using Strategy.Data;
 using UnityEngine;
@@ -56,6 +57,7 @@ namespace Strategy.Buildings
             if (_duration <= 0f)
             {
                 CompleteImmediately();
+                BattleAudio.Emit(AudioCue.ConstructionComplete, transform.position);
                 return;
             }
 
@@ -64,6 +66,7 @@ namespace Strategy.Buildings
             SyncConstructionHealth();
             ApplyAvailability(false);
             ProgressChanged?.Invoke(this);
+            BattleAudio.Emit(AudioCue.ConstructionStart, transform.position);
         }
 
         public void CompleteImmediately()
@@ -144,6 +147,7 @@ namespace Strategy.Buildings
             ApplyAvailability(true);
             ProgressChanged?.Invoke(this);
             ConstructionCompleted?.Invoke(this);
+            BattleAudio.Emit(AudioCue.ConstructionComplete, transform.position);
         }
 
         private void SyncConstructionHealth()

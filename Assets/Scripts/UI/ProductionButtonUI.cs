@@ -37,6 +37,8 @@ namespace Strategy.UI
         private Action<ProductionItemData> _onClick;
         private ProductionItemViewModel _model;
         private Image _background;
+        [SerializeField] private TMP_Text _availabilityText;
+        private string _availabilityReason = string.Empty;
         private Vector2 _lastTooltipPointerPosition;
         private static ProductionButtonUI _tooltipOwner;
         private static RectTransform _tooltipRoot;
@@ -66,6 +68,8 @@ namespace Strategy.UI
             }
 
             Bind(ProductionItemViewModel.From(item, int.MaxValue));
+            _availabilityReason = string.Empty;
+            if (_availabilityText) _availabilityText.text = string.Empty;
             SetProductionState(ProductionButtonRuntimeState.Empty);
 
             if (_tooltipOwner == this)
@@ -88,6 +92,17 @@ namespace Strategy.UI
                 return;
 
             BindAvailability(_item.Cost <= playerResource);
+        }
+
+        public void SetAvailabilityReason(string reason)
+        {
+            reason ??= string.Empty;
+            bool changed = _availabilityReason != reason;
+            _availabilityReason = reason;
+            if (_availabilityText) _availabilityText.text = _availabilityReason;
+            BindAvailability(string.IsNullOrEmpty(_availabilityReason));
+            if (changed && _tooltipOwner == this)
+                ShowTooltip(_lastTooltipPointerPosition);
         }
 
         public void SetProductionState(ProductionButtonRuntimeState state)
@@ -324,7 +339,8 @@ namespace Strategy.UI
                 return;
 
             _tooltipOwner = this;
-            _tooltipText.text = _model.TooltipText;
+            _tooltipText.text = string.IsNullOrEmpty(_availabilityReason)
+                ? _model.TooltipText : _availabilityReason + "\n\n" + _model.TooltipText;
             _tooltipText.ForceMeshUpdate();
 
             _tooltipRoot.sizeDelta = new Vector2(

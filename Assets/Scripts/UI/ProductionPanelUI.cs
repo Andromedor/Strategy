@@ -10,11 +10,9 @@ using UnityEngine.UI;
 using Strategy.UI;
 namespace Strategy.UI
 {
-    /// <summary>
-    /// Відображає кнопки черги виробництва для поточного вибраного (або першого доступного)
-    /// заводу гравця <see cref="BuildingProduction"/>. Перебудовує рядки кнопок при зміні заводу
-    /// та робить неактивними позиції, які гравець не може собі дозволити, через <see cref="ResourceManager"/>.
-    /// </summary>
+    public enum ProductionCategory { All, Infantry, Vehicles }
+
+    /// <summary>Показує каталог підрозділів і черги доступних виробників команди.</summary>
     public class ProductionPanelUI : MonoBehaviour
     {
         [Header("UI")]
@@ -30,26 +28,52 @@ namespace Strategy.UI
         private readonly Stack<ProductionButtonUI> _spareButtons = new();
         private readonly List<BuildingProduction> _selectedFactories = new();
         private readonly List<ProductionItemData> _displayItems = new();
-        private readonly List<BuildingProduction> _stateFactories = new();
         private readonly List<GameObject> _factoryCommandTargets = new();
         private BuildingProduction _currentFactory;
+        private ProductionCategory _category;
+        private GameAssetRegistry _registry;
+        private readonly List<BuildingProduction> _eligibleFactories = new();
+
+        public void SetCategory(ProductionCategory category)
+        {
+            _category = category;
+            if (isActiveAndEnabled) RebuildForCurrentSelection();
+        }
+
+        private static ProductionCategory CategoryOf(ProductionItemData item) =>
+            item.Squad || (item.UnitData && item.UnitData.IsInfantry)
+                ? ProductionCategory.Infantry : ProductionCategory.Vehicles;
+
+        private bool MatchesCategory(ProductionItemData item) =>
+            IsValidProductionItem(item) && (_category == ProductionCategory.All || _category == CategoryOf(item));
+
+        private void Awake() => _registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
         private float _nextProductionStateRefreshTime;
 
         private void OnEnable()
         {
             EventManager.OnFactorySelected += OpenFactory;
             EventManager.OnSelectionChanged += OnSelectionChanged;
-            ResourceManager.OnResourceChanged += RefreshButtons;
+            ResourceManager.OnTeamResourceChanged += OnTeamResourceChanged;
             BuildingProduction.FactoriesChanged += RefreshCurrentFactory;
             ApplyLayout();
-            OpenFactory(GetInitialFactory());
+            // Вкладка визначає категорію; вибрана споруда лише визначає виробника.
+            PruneSelectedFactories();
+            _currentFactory = GetInitialFactory();
+            var selected = SelectionManager.SelectedFactory;
+            if (!selected || _selectedFactories.Count == 0 || _selectedFactories[0] != selected)
+            {
+                _selectedFactories.Clear();
+                if (selected && BelongsToTeam(selected)) _selectedFactories.Add(selected);
+            }
+            RebuildForCurrentSelection();
         }
 
         private void OnDisable()
         {
             EventManager.OnFactorySelected -= OpenFactory;
             EventManager.OnSelectionChanged -= OnSelectionChanged;
-            ResourceManager.OnResourceChanged -= RefreshButtons;
+            ResourceManager.OnTeamResourceChanged -= OnTeamResourceChanged;
             BuildingProduction.FactoriesChanged -= RefreshCurrentFactory;
         }
 
@@ -76,9 +100,8 @@ namespace Strategy.UI
                 return;
             }
 
-            OpenFactory(_currentFactory != null && _currentFactory.isActiveAndEnabled
-                ? _currentFactory
-                : GetInitialFactory());
+            _currentFactory = GetInitialFactory();
+            RebuildForCurrentSelection();
         }
 
         private void OpenFactory(BuildingProduction factory)
@@ -88,16 +111,21 @@ namespace Strategy.UI
 
             _currentFactory = factory;
 
-            if (factory != null && (_selectedFactories.Count == 0 || !_selectedFactories.Contains(factory)))
-            {
-                _selectedFactories.Clear();
-                _selectedFactories.Add(factory);
-            }
+            _selectedFactories.Clear();
+            if (factory) _selectedFactories.Add(factory);
+            SelectFactoryCategory(factory);
+            RebuildForCurrentSelection();
+        }
 
-            BuildDisplayItems();
-            SetEmptyText(string.Empty);
-            SyncButtons();
-            RefreshButtons(ResourceManager.Instance != null ? ResourceManager.Instance.Resource : 0);
+        private void SelectFactoryCategory(BuildingProduction factory)
+        {
+            if (_category == ProductionCategory.All || !factory) return;
+            foreach (var item in factory.Items)
+            {
+                if (!IsValidProductionItem(item)) continue;
+                _category = CategoryOf(item);
+                break;
+            }
         }
 
         /// <summary>
@@ -108,21 +136,12 @@ namespace Strategy.UI
             if (item == null)
                 return;
 
-            PruneSelectedFactories();
             _factoryCommandTargets.Clear();
 
-            if (_selectedFactories.Count > 0)
-            {
-                for (int i = 0; i < _selectedFactories.Count; i++)
-                {
-                    if (_selectedFactories[i] != null)
-                        _factoryCommandTargets.Add(_selectedFactories[i].gameObject);
-                }
-            }
-            else if (_currentFactory != null)
-            {
-                _factoryCommandTargets.Add(_currentFactory.gameObject);
-            }
+            ResolveEligibleFactories(item);
+            if (_eligibleFactories.Count == 0) return;
+            for (int i = 0; i < _eligibleFactories.Count; i++)
+                _factoryCommandTargets.Add(_eligibleFactories[i].gameObject);
 
             PlayerCommand command = PlayerCommand.ProduceUnit(
                 ResolveTeam(),
@@ -131,58 +150,47 @@ namespace Strategy.UI
                 item);
             CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
 
-            RefreshButtons(ResourceManager.Instance != null ? ResourceManager.Instance.Resource : 0);
+            RefreshProductionStates();
         }
 
-        /// <summary>
-        /// Оновлює стан інтерактивності та колір кожної кнопки залежно від поточних ресурсів гравця.
-        /// Викликається на <see cref="ResourceManager.OnResourceChanged"/>.
-        /// </summary>
-        private void RefreshButtons(int playerResource)
+        private void OnTeamResourceChanged(TeamType team, int amount)
         {
-            foreach (ProductionButtonUI button in _buttons)
-            {
-                if (button != null)
-                    button.RefreshAvailability(playerResource);
-            }
-
-            RefreshProductionStates();
+            if (team == ResolveTeam()) RefreshProductionStates();
         }
 
         private void RefreshProductionStates()
         {
-            BuildStateFactories();
-
+            int playerResource = ResourceManager.Instance != null ? ResourceManager.Instance.GetResource(ResolveTeam()) : 0;
             for (int i = 0; i < _buttons.Count; i++)
             {
                 ProductionButtonUI button = _buttons[i];
                 if (button == null)
                     continue;
 
-                button.SetProductionState(
-                    ProductionButtonStateAggregator.Build(_stateFactories, button.Item));
+                ResolveEligibleFactories(button.Item);
+                // Заборонені накази не передаються до черги; авторитетний виконавець перевіряє повторно.
+                string reason = _eligibleFactories.Count == 0
+                    ? (CategoryOf(button.Item) == ProductionCategory.Infantry ? "Потрібна казарма" : "Потрібен завод")
+                    : playerResource < button.Item.Cost ? "Бракує коштів" : string.Empty;
+                button.SetAvailabilityReason(reason);
+                button.SetProductionState(ProductionButtonStateAggregator.Build(_eligibleFactories, button.Item));
             }
         }
 
-        private void BuildStateFactories()
+        private void ResolveEligibleFactories(ProductionItemData item)
         {
-            _stateFactories.Clear();
+            _eligibleFactories.Clear();
             PruneSelectedFactories();
+            foreach (var factory in _selectedFactories)
+                if (factory.CanAcceptOrders && factory.TryResolveProductionItem(item, out _)) _eligibleFactories.Add(factory);
+            if (_eligibleFactories.Count > 0) return;
 
-            if (_selectedFactories.Count > 0)
+            // Показуємо черги всіх придатних споруд. Виконавець команди вибере одну з них.
+            foreach (var factory in BuildingProduction.All)
             {
-                for (int i = 0; i < _selectedFactories.Count; i++)
-                {
-                    BuildingProduction factory = _selectedFactories[i];
-                    if (factory != null && !_stateFactories.Contains(factory))
-                        _stateFactories.Add(factory);
-                }
-
-                return;
+                if (factory && factory.CanAcceptOrders && BelongsToTeam(factory) && factory.TryResolveProductionItem(item, out _))
+                    _eligibleFactories.Add(factory);
             }
-
-            if (_currentFactory != null && _currentFactory.isActiveAndEnabled && BelongsToTeam(_currentFactory))
-                _stateFactories.Add(_currentFactory);
         }
 
         private void SyncButtons()
@@ -273,17 +281,18 @@ namespace Strategy.UI
                 }
             }
 
-            if (_selectedFactories.Count == 0)
-                return;
-
-            _currentFactory = _selectedFactories[0];
+            _currentFactory = _selectedFactories.Count > 0 ? _selectedFactories[0] : GetInitialFactory();
+            // Під час вибору рамкою панель відкривається між подіями вибору споруди та групи.
+            if (_selectedFactories.Count > 0) SelectFactoryCategory(_currentFactory);
             RebuildForCurrentSelection();
         }
 
         private void RebuildForCurrentSelection()
         {
-            _currentFactory = _selectedFactories.Count > 0 ? _selectedFactories[0] : _currentFactory;
-            OpenFactory(_currentFactory);
+            BuildDisplayItems();
+            SetEmptyText(_displayItems.Count == 0 ? "Немає доступних підрозділів" : string.Empty);
+            SyncButtons();
+            RefreshProductionStates();
         }
 
         private void PruneSelectedFactories()
@@ -302,15 +311,24 @@ namespace Strategy.UI
         {
             _displayItems.Clear();
             PruneSelectedFactories();
-
-            if (_selectedFactories.Count > 0)
+            if (_category != ProductionCategory.All)
             {
-                for (int i = 0; i < _selectedFactories.Count; i++)
-                    AddFactoryItems(_selectedFactories[i]);
-
+                // Каталог береться з чинного ProductionConfig споруди.
+                if (_registry == null) _registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+                if (_registry)
+                {
+                    var building = _registry.GetBuilding(_category == ProductionCategory.Infantry ? "barracks" : "heavy_factory");
+                    if (building && building.Prefab) AddFactoryItems(building.Prefab.GetComponent<BuildingProduction>());
+                }
+                foreach (var factory in BuildingProduction.All)
+                    if (factory && BelongsToTeam(factory)) AddFactoryItems(factory);
                 return;
             }
-
+            if (_selectedFactories.Count > 0)
+            {
+                foreach (var factory in _selectedFactories) AddFactoryItems(factory);
+                return;
+            }
             AddFactoryItems(_currentFactory);
         }
 
@@ -321,7 +339,7 @@ namespace Strategy.UI
 
             foreach (ProductionItemData item in factory.Items)
             {
-                if (IsValidProductionItem(item) && !ContainsEquivalentItem(_displayItems, item))
+                if (MatchesCategory(item) && !ContainsEquivalentItem(_displayItems, item))
                     _displayItems.Add(item);
             }
         }
@@ -377,7 +395,7 @@ namespace Strategy.UI
         private bool BelongsToTeam(Component component)
         {
             TeamComponent teamComponent = component.GetComponentInParent<TeamComponent>();
-            return teamComponent == null || teamComponent.Team == ResolveTeam();
+            return teamComponent != null ? teamComponent.Team == ResolveTeam() : _category == ProductionCategory.All;
         }
 
         private TeamType ResolveTeam()

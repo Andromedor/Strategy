@@ -222,20 +222,41 @@ namespace Strategy.Maps
                 foreach (var entry in entries)
                 {
                     if (entry == null || (int)entry.team < 0 || (int)entry.team >= TeamCount ||
-                        entry.width != _width || entry.height != _height ||
-                        !Mathf.Approximately(entry.minX, _bounds.min.x) || !Mathf.Approximately(entry.minZ, _bounds.min.z) ||
-                        !Mathf.Approximately(entry.sizeX, _bounds.size.x) || !Mathf.Approximately(entry.sizeZ, _bounds.size.z) ||
                         string.IsNullOrEmpty(entry.visited)) continue;
+                    bool sameGrid = entry.width == _width && entry.height == _height &&
+                        Mathf.Approximately(entry.minX, _bounds.min.x) && Mathf.Approximately(entry.minZ, _bounds.min.z) &&
+                        Mathf.Approximately(entry.sizeX, _bounds.size.x) && Mathf.Approximately(entry.sizeZ, _bounds.size.z);
+                    if (!sameGrid && !IsPreviousMapGrid(entry)) continue;
                     try
                     {
                         byte[] packed = Convert.FromBase64String(entry.visited);
                         var cells = _visited[(int)entry.team];
-                        if (packed.Length != (cells.Length+7)/8) continue;
-                        for (int i = 0; i < cells.Length; i++) cells[i] = (packed[i/8] & (1 << (i%8))) != 0;
+                        if (packed.Length != (entry.width * entry.height + 7) / 8) continue;
+                        // Переносимо центри старих клітинок у світових координатах. На Frontier
+                        // сітки зміщені на пів клітинки по Z, тому округлюємо в бік більшого індексу.
+                        int offsetX = (_width - entry.width + 1) / 2;
+                        int offsetZ = (_height - entry.height + 1) / 2;
+                        for (int z = 0, i = 0; z < entry.height; z++)
+                        {
+                            int dest = (z + offsetZ) * _width + offsetX;
+                            for (int x = 0; x < entry.width; x++, i++)
+                                cells[dest + x] = (packed[i/8] & (1 << (i%8))) != 0;
+                        }
                     }
                     catch (FormatException) { }
                 }
             Refresh();
+        }
+
+        private bool IsPreviousMapGrid(FogExplorationSnapshot entry)
+        {
+            // Дозволяємо лише відомі переходи бойових карт зі збережень до розширення.
+            bool expanded = (entry.width, entry.height, _width, _height) is
+                (90, 73, 126, 102) or (120, 90, 168, 126) or (150, 114, 210, 160);
+            return expanded && Mathf.Approximately(entry.sizeX, entry.width * CellSize) &&
+                Mathf.Approximately(entry.sizeZ, entry.height * CellSize) &&
+                Mathf.Approximately(entry.minX + entry.sizeX * .5f, _bounds.center.x) &&
+                Mathf.Approximately(entry.minZ + entry.sizeZ * .5f, _bounds.center.z);
         }
 
         private void HideIfUnseen(GameObject obj, TeamType local)

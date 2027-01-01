@@ -24,11 +24,11 @@ namespace Strategy.UI
 
         private const float WidePadding = 12f;
         private const float WideFrameExtra = 18f;
-        private const float MinimumCenterWidth = 692f;
+        private const float MinimumCenterWidth = 340f;
 
         private Vector2 _lastSize;
 
-        internal static readonly Vector2 CommandCardSize = new Vector2(116f, 108f);
+        internal static readonly Vector2 CommandCardSize = new Vector2(116f, 136f);
 
         internal static void ConfigureCommandGrid(Transform contentRoot)
         {
@@ -131,10 +131,10 @@ namespace Strategy.UI
 
             _lastSize = size;
 
-            float minimapWidth = Mathf.Clamp(size.x * 0.145f, 240f, 300f);
-            float commandWidth = Mathf.Clamp(size.x * 0.27f, 520f, 540f);
-            float centerWidth = size.x - minimapWidth - commandWidth - 2f * (WideFrameExtra + 2f * WidePadding);
-            bool narrow = centerWidth < MinimumCenterWidth || size.y > size.x * 1.15f;
+            float minimapWidth = Mathf.Clamp(size.x * 0.125f, 180f, 260f);
+            float centerWidth = Mathf.Clamp(size.x * .23f, MinimumCenterWidth, 440f);
+            float commandWidth = size.x - minimapWidth - centerWidth - 2f * (WideFrameExtra + 2f * WidePadding);
+            bool narrow = commandWidth < 520f || size.y > size.x * 1.15f;
 
             if (narrow)
                 ApplyNarrow(size);
@@ -148,11 +148,11 @@ namespace Strategy.UI
         /// </summary>
         private void ApplyWide(Vector2 size, float minimapWidth, float commandWidth)
         {
-            float baseBottomHeight = Mathf.Clamp(size.y * 0.22f, 216f, 252f);
+            float baseBottomHeight = Mathf.Clamp(size.y * 0.23f, 244f, 276f);
             float padding = WidePadding;
             float frameExtra = WideFrameExtra;
             float framePadding = padding + frameExtra;
-            float controlGroupHeight = 48f;
+            float controlGroupHeight = 38f;
             float controlGroupGap = 8f;
             float sideContentHeight = baseBottomHeight - padding * 2f;
             float selectionContentHeight = Mathf.Max(96f, sideContentHeight - controlGroupHeight - controlGroupGap);
@@ -176,6 +176,7 @@ namespace Strategy.UI
                 framePadding,
                 controlGroupHeight,
                 controlGroupGap);
+            FitSelectionControls();
         }
 
         /// <summary>
@@ -184,20 +185,20 @@ namespace Strategy.UI
         /// </summary>
         private void ApplyNarrow(Vector2 size)
         {
-            float baseBottomHeight = Mathf.Clamp(size.y * 0.5f, 400f, 450f);
+            float baseBottomHeight = Mathf.Clamp(size.y * 0.5f, 438f, 460f);
             float minimapWidth = Mathf.Clamp(size.x * 0.34f, 128f, 164f);
             float minimapHeight = 108f;
-            float commandHeight = Mathf.Clamp(baseBottomHeight * 0.5f, 172f, 220f);
+            float commandHeight = Mathf.Clamp(baseBottomHeight * 0.5f, 218f, 230f);
             float padding = 10f;
             float frameExtra = 14f;
             float framePadding = padding + frameExtra;
-            float controlGroupHeight = 48f;
+            float controlGroupHeight = 38f;
             float controlGroupGap = 8f;
             float minInfoHeight = 118f;
             float infoHeight = baseBottomHeight - commandHeight - padding * 2f - controlGroupHeight - controlGroupGap;
             if (infoHeight < minInfoHeight)
             {
-                commandHeight = Mathf.Max(190f, commandHeight - (minInfoHeight - infoHeight));
+                commandHeight = Mathf.Max(218f, commandHeight - (minInfoHeight - infoHeight));
                 infoHeight = minInfoHeight;
             }
             float bottomHeight = baseBottomHeight + frameExtra * 2f;
@@ -218,9 +219,47 @@ namespace Strategy.UI
                 framePadding + controlGroupHeight + controlGroupGap,
                 infoHeight);
             SetBottomStretchInside(_commandDeck, commandHeight, framePadding);
+            FitSelectionControls();
         }
 
         /// <summary>Прив'язує RectTransform для розтягування на повну ширину знизу батьківського об'єкта із заданою висотою.</summary>
+        // Клавіші груп та картки вибраних військ уміщуються навіть у вузькій інформаційній зоні.
+        private void FitSelectionControls()
+        {
+            if (_controlGroupBar != null)
+            {
+                float width = _controlGroupBar.rect.width;
+                var layout = _controlGroupBar.GetComponent<HorizontalLayoutGroup>();
+                if (layout != null)
+                {
+                    layout.spacing = 3f;
+                    layout.childForceExpandWidth = true;
+                    layout.childForceExpandHeight = true;
+                    foreach (Transform slot in _controlGroupBar)
+                    {
+                        var element = slot.GetComponent<LayoutElement>();
+                        if (element == null) continue;
+                        element.minWidth = 0f;
+                        element.preferredWidth = Mathf.Max(1f, (width - 24f) / 9f);
+                        element.minHeight = 0f;
+                        element.preferredHeight = 38f;
+                    }
+                }
+            }
+
+            var cards = _selectionInfoPanel != null ? _selectionInfoPanel.Find("SelectedUnitCards") as RectTransform : null;
+            var grid = cards != null ? cards.GetComponent<GridLayoutGroup>() : null;
+            if (grid != null)
+            {
+                float width = Mathf.Max(1f, cards.rect.width);
+                float height = Mathf.Max(1f, cards.rect.height);
+                float cell = Mathf.Min(64f, (height - 6f) * .5f, (width - 18f) * .25f);
+                grid.cellSize = Vector2.one * Mathf.Max(1f, cell);
+                grid.spacing = new Vector2(6f, 6f);
+                grid.constraintCount = 4;
+            }
+        }
+
         private static void SetStretchBottom(RectTransform rect, float height)
         {
             if (rect == null)

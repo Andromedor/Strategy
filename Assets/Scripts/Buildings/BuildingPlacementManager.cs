@@ -110,8 +110,24 @@ namespace Strategy.Buildings
 
         private void Update()
         {
-            if (!IsPlacing || _previewObject == null || Mouse.current == null)
+            if (!IsPlacing || _previewObject == null || (!BattleTouchInput.Enabled && Mouse.current == null))
                 return;
+
+            if (BattleTouchInput.Enabled)
+            {
+                BattleTouchInput.Poll();
+                if (!BattleTouchInput.Held && !BattleTouchInput.Released) return;
+                bool mobileGround = TryPositionObject();
+                CheckPlacement(mobileGround);
+                UpdatePreviewColor();
+                UpdateBuildAreaGridMarkers();
+                if (BattleTouchInput.Tap && _isValidPlacement)
+                {
+                    _lastPlacementClickFrame = Time.frameCount;
+                    ConfirmPlacement();
+                }
+                return;
+            }
 
             bool hasGround = TryPositionObject();
             HandleRotation();
@@ -216,10 +232,10 @@ namespace Strategy.Buildings
             if (_camera == null)
                 _camera = UnityEngine.Camera.main;
 
-            if (_camera == null || Mouse.current == null)
+            if (_camera == null || (!BattleTouchInput.Enabled && Mouse.current == null))
                 return false;
 
-            Ray ray = _camera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Ray ray = _camera.ScreenPointToRay((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue()));
             if (!Physics.Raycast(ray, out var hit, 1000f, _groundMask))
                 return false;
 
@@ -240,6 +256,24 @@ namespace Strategy.Buildings
         }
 
         /// <summary>Обертає об'єкт попереднього перегляду на _rotationStep градусів навколо осі Y при натисканні Q або E.</summary>
+        public void CancelMobilePlacement()
+        {
+            if (!IsPlacing) return;
+            _lastPlacementClickFrame = Time.frameCount;
+            EndPlacement();
+        }
+
+        public void RotateMobilePlacement()
+        {
+            if (!IsPlacing || _previewObject == null) return;
+            _rotationSteps = BuildingGridPlacementService.NormalizeRotationSteps(_rotationSteps + ResolveRotationStepCells());
+            if (IsGridPlacementActive()) TryPositionObject();
+            else _previewObject.transform.Rotate(Vector3.up, _rotationStep);
+            CheckPlacement(true);
+            UpdatePreviewColor();
+            UpdateBuildAreaGridMarkers();
+        }
+
         private void HandleRotation()
         {
             if (Keyboard.current == null)

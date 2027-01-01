@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Strategy.Buildings;
 using Strategy.Core;
+using Strategy.Maps;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -203,6 +204,10 @@ public static partial class BattlefieldMapsBuilder
         EditorUtility.SetDirty(ground);
     }
 
+    private static int StreetAxis(Spec s) => s.Test ? 120 : s.Players == 4 ? 36 : 48;
+
+    private static int DenseCount(Spec s, int count) => s.Test ? count : Mathf.CeilToInt(count * 2.1f);
+
     private static void Populate(Spec s,Transform root,List<Vector3> starts,List<Vector3> points,List<Vector3> decor)
     {
         var ground=GameObject.Find("Plane").GetComponent<Renderer>().sharedMaterial;
@@ -217,7 +222,7 @@ public static partial class BattlefieldMapsBuilder
                 layout.Reserve(Area(new Vector3(21*side,0,-48),15,5));
             }
         }
-        int axis=s.Test?120:s.Players==4?24:36;
+        int axis=StreetAxis(s);
         var rows=starts.Select(p=>Mathf.RoundToInt(p.z)+12).Distinct().ToList();
         if(s.Test) rows.Add(48);
         if(s.Players==8) rows.Add(0);
@@ -241,17 +246,17 @@ public static partial class BattlefieldMapsBuilder
         if(layout.Ridge(ground,0))ridges++;
         string[] types=s.Test?new[]{"Warehouse","RuinHouse","Clinic"}:
             new[]{"TransitHall","Clinic","Substation","Warehouse","RuinHouse"};
-        for(int i=0;i<(s.Test?3:s.Players+1);i++)
+        for(int i=0;i<DenseCount(s,s.Test?3:s.Players+1);i++)
         {
             var name=types[i%types.Length];
             if(!layout.Pair(name,1,(i%2)*90,1.1f))
                 layout.Pair(name,1,(1-i%2)*90,1.1f);
         }
-        for(int i=1;i<s.Players/2+1;i++)
+        for(int i=1;i<DenseCount(s,s.Players/2+1);i++)
             if(layout.Ridge(ground,(s.Players+i)%3))ridges++;
-        for(int i=0;i<s.Players;i++)
+        for(int i=0;i<DenseCount(s,s.Players);i++)
             layout.Pair(i%4==0?"WatchTower":i%3==0?"CrateStack":"CoverBarrier",1,90*(i%2),1.55f);
-        for(int i=0;i<s.Players*8;i++)
+        for(int i=0;i<DenseCount(s,s.Players*8);i++)
         {
             bool rock=(i+s.Players)%3==0 || s.Players==6 && i%2==0;
             layout.Pair(rock?"RockCluster":"TreeCluster", (rock?.55f:.64f)+.06f*(i%5),37*i,1.65f);
@@ -321,11 +326,28 @@ public static partial class BattlefieldMapsBuilder
             CheckRoads(parent.transform,errors);
             var starts=Object.FindObjectsByType<PlayerStartPoint>(FindObjectsInactive.Include);
             var zones=Object.FindObjectsByType<OutpostCaptureZone>(FindObjectsInactive.Include);
-            if(starts.Select(p=>p.SlotIndex).Distinct().Count()!=spec.Players || starts.Length!=spec.Players || zones.Length==0)
+            if(starts.Select(p=>p.SlotIndex).Distinct().Count()!=spec.Players || starts.Length!=spec.Players || zones.Length!=spec.RelayCount)
                 errors.Add(id+" invalid slots or flags");
             var used=new List<(string label,Rect bounds)>();
             foreach(var spawn in starts)used.Add((spawn.name,Area(spawn.transform.position,17.95f,17.95f)));
             var ground=GameObject.Find("Plane").GetComponent<Renderer>().bounds;
+            if(Mathf.Abs(ground.size.x-spec.Width)>.1f || Mathf.Abs(ground.size.z-spec.Depth)>.1f)
+                errors.Add(id+" wrong terrain dimensions "+ground.size);
+            if(!spec.Test && zones.Length>1)
+            {
+                var map=Require<MapDefinition>(MapDir+spec.Scene+".asset");
+                foreach(var start in starts)
+                {
+                    var p=start.transform.position;
+                    var uv=new Vector2(p.x/spec.Width+.5f,p.z/spec.Depth+.5f);
+                    if(start.SlotIndex>=map.PreviewStartPositions.Count || map.PreviewStartPositions[start.SlotIndex]!=uv)
+                        errors.Add(id+" preview mismatch for "+start.name);
+                }
+                float minimum=zones.Min(a=>zones.Where(b=>b!=a).Min(b=>Vector3.Distance(a.Flag,b.Flag)));
+                if(minimum<spec.Depth*.10f)
+                    errors.Add(id+" capture spacing too small "+minimum.ToString("F1"));
+                Debug.Log($"[Audit] {id} dimensions {ground.size.x:F0}x{ground.size.z:F0}; nearest relay distance={minimum:F1}");
+            }
             foreach(var zone in zones)
             {
                 var b=zone.GetComponent<BoxCollider>().bounds;

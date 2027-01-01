@@ -62,8 +62,9 @@ namespace Strategy.Presentation
         }
 
         // Повертає true, якщо спалах і дим уже повністю відтворені спільними системами.
-        internal bool Muzzle(Vector3 point, Vector3 forward, ShotKind kind)
+        internal bool Muzzle(Vector3 point, Vector3 forward, ShotKind kind, bool machineGun = false)
         {
+            BattleAudio.Emit(BattleAudio.Shot(kind, machineGun), point);
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return false;
 #endif
@@ -82,6 +83,7 @@ namespace Strategy.Presentation
 
         internal void Impact(Vector3 point, Vector3 normal, ShotKind kind)
         {
+            BattleAudio.Emit(kind == ShotKind.Rifle || kind == ShotKind.Autocannon ? AudioCue.Impact : AudioCue.Explosion, point);
             if (!Strategy.Maps.FogOfWar.CanSee(LocalPlayerContext.LocalTeam, point)) return;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
@@ -106,6 +108,7 @@ namespace Strategy.Presentation
 
         internal void Ricochet(Vector3 point, Vector3 direction)
         {
+            BattleAudio.Emit(AudioCue.Ricochet, point);
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
 #endif

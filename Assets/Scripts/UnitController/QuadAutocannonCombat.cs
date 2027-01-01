@@ -1,4 +1,5 @@
 using System.Collections;
+using Strategy.Presentation;
 using UnityEngine;
 
 using Strategy.Core;
@@ -66,7 +67,8 @@ namespace Strategy.Units
             }
 
             bulletController.Initialize(_unitData.Damage, _unitData.Speed, target, gameObject);
-            _autocannonEffects?.PlayShotEffect(muzzleIndex);
+            if (_autocannonEffects) _autocannonEffects.PlayShotEffect(muzzleIndex);
+            else BattleAudio.Emit(AudioCue.MachineGun, muzzle.position);
         }
 
         /// <summary>

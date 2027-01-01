@@ -95,7 +95,7 @@ namespace Strategy.Buildings
             if(planar.sqrMagnitude>.001f)_visualPivot.rotation=Quaternion.LookRotation(planar);
             var fx=CombatFx.InScene();
             var kind=_profile.Role==DefenseRole.Infantry?ShotKind.Rifle:_profile.Role==DefenseRole.Armour?ShotKind.Tank:ShotKind.Artillery;
-            fx.Muzzle(_effectPoint.position,_effectPoint.forward,kind);
+            fx.Muzzle(_effectPoint.position,_effectPoint.forward,kind,_profile.Role==DefenseRole.Infantry);
             if(_profile.Role==DefenseRole.Area)
             {
                 // Повторно використовуємо аркадний ігровий снаряд та ефект площі Strategy.

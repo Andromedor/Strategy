@@ -59,10 +59,12 @@ namespace Strategy.UI
         private bool _isOpen;
         private float _previousTimeScale = 1f;
         private Coroutine _statusCoroutine;
+        private AudioVolumePanel _audioPanel;
 
         private void Awake()
         {
             CacheReferences();
+            _audioPanel = AudioVolumePanel.Attach(_windowRect);
             ResolveDependencies();
             SetVisible(false, restoreTimeScale: false);
         }
@@ -108,6 +110,12 @@ namespace Strategy.UI
                 Open();
         }
 
+        public void ToggleMobileMenu()
+        {
+            if (_isOpen) Close();
+            else Open();
+        }
+
         public void Open()
         {
             _previousTimeScale = Time.timeScale;
@@ -125,6 +133,7 @@ namespace Strategy.UI
 
         public void Close()
         {
+            Strategy.Presentation.AudioVolumes.Save();
             SetVisible(false, restoreTimeScale: true);
         }
 
@@ -133,6 +142,7 @@ namespace Strategy.UI
             if (!_isOpen || eventData == null || _windowRect == null)
                 return;
 
+            if (_audioPanel && _audioPanel.ContainsScreenPoint(eventData.position, eventData.pressEventCamera)) return;
             if (!RectTransformUtility.RectangleContainsScreenPoint(_windowRect, eventData.position, eventData.pressEventCamera))
                 Close();
         }

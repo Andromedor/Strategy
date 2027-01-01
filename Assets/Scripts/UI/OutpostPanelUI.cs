@@ -148,7 +148,7 @@ namespace Strategy.UI
                 _upgradeButtonText = _upgradeButton.GetComponentInChildren<TMP_Text>(true);
         }
 
-        /// <summary>Розтягує панель для заповнення батьківського об'єкта та позиціонує всі RectTransform піделементів.</summary>
+        /// <summary>Розміщення текстів і кнопки задає редактор під час налаштування командної панелі.</summary>
         private void ApplyLayout()
         {
             RectTransform panelRect = transform as RectTransform;
@@ -165,16 +165,13 @@ namespace Strategy.UI
             SetTextStyle(_resourceText, 16f, TextAlignmentOptions.Center);
             SetTextStyle(_upgradeButtonText, 16f, TextAlignmentOptions.Center);
             if (_upgradeButtonText != null)
+            {
                 _upgradeButtonText.color = Color.white;
-
-            SetRect(_costText != null ? _costText.rectTransform : null, new Vector2(0f, -26f), new Vector2(300f, 58f), true);
-            SetRect(_resourceText != null ? _resourceText.rectTransform : null, new Vector2(0f, -90f), new Vector2(300f, 28f), true);
-
-            if (_upgradeButton != null)
-                SetRect(_upgradeButton.transform as RectTransform, new Vector2(0f, 38f), new Vector2(260f, 42f), false);
-
-            if (_upgradeButtonText != null)
-                SetRect(_upgradeButtonText.rectTransform, Vector2.zero, Vector2.zero, false, true);
+                var label = _upgradeButtonText.rectTransform;
+                label.anchorMin = Vector2.zero;
+                label.anchorMax = Vector2.one;
+                label.offsetMin = label.offsetMax = Vector2.zero;
+            }
         }
 
         /// <summary>Застосовує налаштування шрифту, автопідбору розміру, вирівнювання та кольору до мітки TMP.</summary>
@@ -193,36 +190,6 @@ namespace Strategy.UI
             text.alignment = alignment;
             text.color = new Color(0.04f, 0.075f, 0.11f, 1f);
             text.raycastTarget = false;
-        }
-
-        /// <summary>
-        /// Позиціонує RectTransform, прив'язаний до верхнього або нижнього центру батьківського об'єкта,
-        /// або розтягує його для заповнення, якщо <paramref name="stretch"/> є true.
-        /// </summary>
-        private static void SetRect(
-            RectTransform rectTransform,
-            Vector2 anchoredPosition,
-            Vector2 size,
-            bool top,
-            bool stretch = false)
-        {
-            if (rectTransform == null)
-                return;
-
-            if (stretch)
-            {
-                rectTransform.anchorMin = Vector2.zero;
-                rectTransform.anchorMax = Vector2.one;
-                rectTransform.offsetMin = Vector2.zero;
-                rectTransform.offsetMax = Vector2.zero;
-                return;
-            }
-
-            rectTransform.anchorMin = top ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0f);
-            rectTransform.anchorMax = top ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0f);
-            rectTransform.pivot = top ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0f);
-            rectTransform.anchoredPosition = anchoredPosition;
-            rectTransform.sizeDelta = size;
         }
     }
 }

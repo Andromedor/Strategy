@@ -39,13 +39,19 @@ namespace Strategy.Buildings
 
         private void Update()
         {
-            if (Mouse.current == null || !Mouse.current.leftButton.wasReleasedThisFrame)
+            if (BattleTouchInput.Enabled)
+            {
+                BattleTouchInput.Poll();
+                if (!BattleTouchInput.Tap) return;
+            }
+            else if (Mouse.current == null || !Mouse.current.leftButton.wasReleasedThisFrame)
                 return;
 
-            if (BuildingPlacementManager.IsPlacing)
+            if (BuildingPlacementManager.ConsumesWorldClick)
                 return;
 
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            if (BattleTouchInput.Enabled ? BattleTouchInput.IsOverUi(BattleTouchInput.Position) :
+                EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return;
 
             if (UnitCommandController.IsSelectionDragActive ||
@@ -64,10 +70,10 @@ namespace Strategy.Buildings
             if (_camera == null)
                 _camera = UnityEngine.Camera.main;
 
-            if (_camera == null || Mouse.current == null)
+            if (_camera == null || (!BattleTouchInput.Enabled && Mouse.current == null))
                 return;
 
-            Ray ray = _camera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Ray ray = _camera.ScreenPointToRay((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue()));
             if (!Physics.Raycast(ray, out RaycastHit hit, 1000f, _buildingMask))
             {
                 ClearBuildingSelection();
@@ -186,14 +192,14 @@ namespace Strategy.Buildings
             if (_camera == null)
                 _camera = UnityEngine.Camera.main;
 
-            if (_camera == null || Mouse.current == null)
+            if (_camera == null || (!BattleTouchInput.Enabled && Mouse.current == null))
                 return false;
 
             int playerUnitMask = LayerMask.GetMask("PlayerUnit");
             if (playerUnitMask == 0)
                 return false;
 
-            Ray ray = _camera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Ray ray = _camera.ScreenPointToRay((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue()));
             if (!Physics.Raycast(ray, out RaycastHit hit, 1000f, playerUnitMask))
                 return false;
 

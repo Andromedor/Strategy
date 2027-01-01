@@ -1,4 +1,5 @@
 using System.Collections;
+using Strategy.Presentation;
 using UnityEngine;
 
 using Strategy.Core;
@@ -87,7 +88,8 @@ namespace Strategy.Units
 
             impactPoint = SnapToGround(impactPoint);
 
-            _shotEffects?.PlayShotEffect();
+            if (_shotEffects) _shotEffects.PlayShotEffect();
+            else BattleAudio.Emit(AudioCue.Artillery, _pointPosition.position);
 
             float flightTime = Mathf.Lerp(_minFlightTime, _maxFlightTime, distanceRatio);
             float arcHeight = Mathf.Lerp(_minArcHeight, _maxArcHeight, distanceRatio);

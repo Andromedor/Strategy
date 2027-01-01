@@ -1,4 +1,5 @@
 using Strategy.Networking;
+using Strategy.Presentation;
 using System;
 using Strategy.Core;
 using UnityEngine;
@@ -162,6 +163,7 @@ namespace Strategy.Buildings
                 return;
 
             _isDead = true;
+            BattleAudio.Emit(AudioCue.Explosion, transform.position);
             Destroyed?.Invoke(this);
             EventManager.RaiseBuildingDestroyed(gameObject);
             EventManager.RaiseBuildingDeselected(gameObject);

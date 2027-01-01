@@ -26,7 +26,7 @@ namespace Strategy.Presentation
             if (forward.sqrMagnitude > 0)
             {
                 var fx = CombatFx.InScene();
-                fx.Muzzle(transform.position, forward, ShotKind.Rifle);
+                fx.Muzzle(transform.position, forward, ShotKind.Rifle, true);
                 fx.Impact(impact, -forward, ShotKind.Rifle);
             }
             _line.SetPosition(0, transform.position);

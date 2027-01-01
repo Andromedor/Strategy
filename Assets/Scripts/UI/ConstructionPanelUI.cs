@@ -34,6 +34,24 @@ namespace Strategy.UI
         private readonly List<Button> _buttons = new();
         private readonly List<BuildingData> _buttonBuildings = new();
         private readonly List<TMP_Text> _costTexts = new();
+        private readonly List<TMP_Text> _statusTexts = new();
+        private bool? _defenseCategory;
+
+        public void SetDefenseCategory(bool defense)
+        {
+            _defenseCategory = defense;
+            if (_buttons.Count == 0) return;
+            RefreshAvailability();
+            RebuildGrid();
+        }
+
+        private static bool IsDefense(BuildingData building)
+        {
+            var registry = Resources.Load<GameAssetRegistry>("GameAssetRegistry");
+            return registry && building && (building == registry.GetBuilding("DefenseInfantry") ||
+                building == registry.GetBuilding("DefenseArmour") || building == registry.GetBuilding("DefenseArea") ||
+                building == registry.GetBuilding("InfantryShelter"));
+        }
 
         private void Awake()
         {
@@ -90,10 +108,11 @@ namespace Strategy.UI
                 if (building == null)
                     continue;
 
-                Button button = CreateButton(building, out TMP_Text costText);
+                Button button = CreateButton(building, out TMP_Text costText, out TMP_Text statusText);
                 _buttons.Add(button);
                 _buttonBuildings.Add(building);
                 _costTexts.Add(costText);
+                _statusTexts.Add(statusText);
             }
 
             RebuildGrid();
@@ -104,7 +123,7 @@ namespace Strategy.UI
         /// Процедурно будує повністю стилізований GameObject кнопки для однієї будівлі,
         /// включаючи іконку або резервний текст, мітку назви, вартість та піделементи часу будівництва.
         /// </summary>
-        private Button CreateButton(BuildingData building, out TMP_Text costText)
+        private Button CreateButton(BuildingData building, out TMP_Text costText, out TMP_Text statusText)
         {
             GameObject buttonObject = new GameObject(
                 "Build_" + GetDisplayName(building),
@@ -145,12 +164,15 @@ namespace Strategy.UI
             }
 
             CreateText(buttonObject.transform, "Name", GetDisplayName(building), 16f, FontStyles.Bold,
-                TextAlignmentOptions.Center, new Vector2(0f, -44f), new Vector2(106f, 34f), true);
+                TextAlignmentOptions.Center, new Vector2(0f, -52f), new Vector2(106f, 33f), true);
             costText = CreateText(buttonObject.transform, "Cost", "$" + Mathf.Max(0, building.EconomyCost), 14f, FontStyles.Normal,
                 TextAlignmentOptions.Left, new Vector2(9f, 8f), new Vector2(48f, 21f), false);
             CreateText(buttonObject.transform, "Time", FormatSeconds(building.BuildTime), 14f, FontStyles.Normal,
                 TextAlignmentOptions.Right, new Vector2(-9f, 8f), new Vector2(50f, 20f), false);
 
+            statusText = CreateText(buttonObject.transform, "Status", string.Empty, 11f, FontStyles.Normal,
+                TextAlignmentOptions.Center, new Vector2(0f, -86f), new Vector2(108f, 19f), true);
+            statusText.color = new Color(.9f, .75f, .54f);
             return button;
         }
 
@@ -172,8 +194,8 @@ namespace Strategy.UI
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -8f);
-            rect.sizeDelta = new Vector2(54f, 34f);
+            rect.anchoredPosition = new Vector2(0f, -5f);
+            rect.sizeDelta = new Vector2(88f, 44f);
 
             Image image = iconObject.GetComponent<Image>();
             image.sprite = icon;
@@ -238,7 +260,7 @@ namespace Strategy.UI
             label.text = text;
             label.fontSize = fontSize;
             label.enableAutoSizing = true;
-            label.fontSizeMin = 12f;
+            label.fontSizeMin = Mathf.Min(12f, fontSize);
             label.fontSizeMax = fontSize;
             label.fontStyle = style;
             label.alignment = alignment;
@@ -284,6 +306,8 @@ namespace Strategy.UI
                     continue;
 
                 BuildingData building = i < _buttonBuildings.Count ? _buttonBuildings[i] : null;
+                bool visible = !_defenseCategory.HasValue || IsDefense(building) == _defenseCategory.Value;
+                button.gameObject.SetActive(visible);
                 bool hasResources = CanAfford(building);
                 bool isAvailable = hasBuildArea && hasResources;
 
@@ -291,6 +315,9 @@ namespace Strategy.UI
 
                 if (button.targetGraphic is Image background)
                     background.color = isAvailable ? ButtonFillColor : DisabledFillColor;
+
+                if (i < _statusTexts.Count && _statusTexts[i] != null)
+                    _statusTexts[i].text = !hasBuildArea ? "Потрібна база" : !hasResources ? "Бракує коштів" : string.Empty;
 
                 if (i < _costTexts.Count && _costTexts[i] != null)
                     _costTexts[i].color = hasResources ? CostAffordableColor : CostUnaffordableColor;
@@ -314,6 +341,7 @@ namespace Strategy.UI
             _buttons.Clear();
             _buttonBuildings.Clear();
             _costTexts.Clear();
+            _statusTexts.Clear();
         }
 
         /// <summary>Налаштовує GridLayoutGroup та ContentSizeFitter для 3-колонкового макету з автоматичною висотою.</summary>

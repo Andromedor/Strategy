@@ -1,4 +1,5 @@
 using Strategy.Networking;
+using Strategy.Presentation;
 using System.Collections.Generic;
 using Strategy.Buildings;
 using Strategy.Core;
@@ -110,6 +111,12 @@ namespace Strategy.Units
 
         private void Update()
         {
+            if (BattleTouchInput.Enabled)
+            {
+                UpdateTouch();
+                return;
+            }
+
             if (Mouse.current == null)
             {
                 SetCaptureCursor(false);
@@ -208,6 +215,29 @@ namespace Strategy.Units
         }
 
         /// <summary>Кидає промінь від позиції правого кліку до шарів ворогів та землі, направляючи до відповідного обробника — атаки або переміщення.</summary>
+        private void UpdateTouch()
+        {
+            BattleTouchInput.Poll();
+            SetCaptureCursor(false);
+            if (BattleTouchInput.Cancelled || BattleTouchInput.Command)
+            {
+                _isSelectionPressActive = false;
+                _isSelectionDragActive = false;
+                HideSelectionVisual();
+                if (BattleTouchInput.Command && _selections.Count > 0 &&
+                    !BuildingPlacementManager.ConsumesWorldClick)
+                    ControlUnits();
+                return;
+            }
+            if (BattleTouchInput.Pressed) StartSelectionPress();
+            if (BattleTouchInput.Held && _isSelectionPressActive) UpdateSelectionPress();
+            if (BattleTouchInput.Released)
+            {
+                if (_isSelectionPressActive) UpdateSelectionPress();
+                EndSelection();
+            }
+        }
+
         private void ControlUnits()
         {
             RemoveDeadSelections();
@@ -259,7 +289,7 @@ namespace Strategy.Units
             bool attackMove = Keyboard.current != null && Keyboard.current.aKey.isPressed;
             bool show = Application.isFocused && !attackMove && !_isSelectionPressActive &&
                 !BuildingPlacementManager.ConsumesWorldClick && !IsPointerOverUi() &&
-                _camera && _camera.pixelRect.Contains(Mouse.current.position.ReadValue()) &&
+                _camera && _camera.pixelRect.Contains((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue())) &&
                 TryCreateMouseRay(out var ray) && TryRaycastCaptureZone(ray, out _) &&
                 !TryRaycastAttackTarget(ray, out _) && !TryRaycastInterior(ray, out _);
             SetCaptureCursor(show);
@@ -344,7 +374,7 @@ namespace Strategy.Units
         {
             var command = PlayerCommand.Order(type, LocalPlayerContext.LocalTeam, LocalPlayerContext.LocalPlayerId,
                 SnapshotCommandableUnits(), position, target);
-            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
+            if (CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute)) BattleAudio.AcknowledgeOrder();
         }
 
         private void DispatchAttackCommand(Transform enemy)
@@ -356,7 +386,7 @@ namespace Strategy.Units
                 targets,
                 enemy);
 
-            CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute);
+            if (CommandDispatcher.Dispatch(command, PlayerCommandExecutor.Execute)) BattleAudio.AcknowledgeOrder();
         }
 
         private bool TryRaycastAttackTarget(Ray ray, out Transform target)
@@ -428,7 +458,8 @@ namespace Strategy.Units
                 targets,
                 targetPoint);
 
-            CommandDispatcher.Dispatch(command, NetworkSessionService.IsOnline ? PlayerCommandExecutor.Execute : ExecuteMoveCommand);
+            if (CommandDispatcher.Dispatch(command, NetworkSessionService.IsOnline ? PlayerCommandExecutor.Execute : ExecuteMoveCommand))
+                BattleAudio.AcknowledgeOrder();
         }
 
         private bool ExecuteMoveCommand(PlayerCommand command)
@@ -801,7 +832,7 @@ namespace Strategy.Units
             if (BuildingPlacementManager.IsPlacing || IsPointerOverUi() || !TryCreateMouseRay(out _))
                 return;
 
-            _dragStartScreenPoint = Mouse.current.position.ReadValue();
+            _dragStartScreenPoint = (BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue());
             _dragCurrentScreenPoint = _dragStartScreenPoint;
             _hasDragStartGroundPoint = RaycastToGround(out _startPoint);
             _isCtrlSelectionPress = IsCtrlPressed();
@@ -811,13 +842,14 @@ namespace Strategy.Units
         /// <summary>Ініціює куб виділення перетягуванням, як тільки переміщення перевищує поріг, потім змінює його розмір для відстеження курсора.</summary>
         private void UpdateSelectionPress()
         {
-            _dragCurrentScreenPoint = Mouse.current.position.ReadValue();
+            _dragCurrentScreenPoint = (BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue());
 
             if (!_isSelectionDragActive)
             {
                 float screenThreshold = Mathf.Max(
                     _selectionDragScreenThreshold,
                     _selectionDragThreshold * 16f);
+                if (BattleTouchInput.Enabled) screenThreshold = BattleTouchInput.DragThreshold;
 
                 if ((_dragCurrentScreenPoint - _dragStartScreenPoint).sqrMagnitude <
                     screenThreshold * screenThreshold)
@@ -934,7 +966,7 @@ namespace Strategy.Units
                 return;
             }
 
-            _dragCurrentScreenPoint = Mouse.current.position.ReadValue();
+            _dragCurrentScreenPoint = (BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue());
             ApplyScreenDragSelection(GetDragScreenRect());
             HideSelectionVisual();
             _isSelectionDragActive = false;
@@ -1466,18 +1498,19 @@ namespace Strategy.Units
             if (_camera == null)
                 _camera = GetComponent<UnityEngine.Camera>();
 
-            if (_camera == null || Mouse.current == null)
+            if (_camera == null || (!BattleTouchInput.Enabled && Mouse.current == null))
             {
                 ray = default;
                 return false;
             }
 
-            ray = _camera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            ray = _camera.ScreenPointToRay((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue()));
             return true;
         }
 
         private static bool IsPointerOverUi() =>
-            EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            BattleTouchInput.Enabled ? BattleTouchInput.IsOverUi(BattleTouchInput.Position) :
+                EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 
         private static bool IsCtrlPressed()
         {

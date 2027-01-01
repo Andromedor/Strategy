@@ -180,7 +180,7 @@ namespace Strategy.UI
             ClearUnits();
             _selectedObject = null;
             SetInfoTextVisible(true);
-            SetText("No selection", "Select units or buildings", "Orders and object data will appear here.");
+            SetText("Не вибрано", "Виберіть загін або споруду", "");
         }
 
         private void RefreshUnits()
@@ -296,7 +296,7 @@ namespace Strategy.UI
                     factory.TryGetComponent(out BuildingGridOccupancy grid) && grid.BuildingData != null &&
                     !string.IsNullOrWhiteSpace(grid.BuildingData.BuildingName) ? grid.BuildingData.BuildingName : GetDisplayName(factory.name),
                     FormatOwner(team, "production"),
-                    $"{FormatHealth(health)}\nQueue available\nUnits: {itemCount}\nUse the Units tab to train units.");
+                    $"{FormatHealth(health)}\nВиробництво: {itemCount} типів\nЧерга: {factory.PendingWorkCount}");
                 SetCompactRows(null);
                 SetUnitCards(null);
                 return;
@@ -310,7 +310,7 @@ namespace Strategy.UI
                 SetText(
                     GetDisplayName(center.name),
                     FormatOwner(team, "construction center"),
-                    $"{FormatHealth(health)}\nBuild radius {FormatNumber(center.BuildRadius)}\nUse the Build tab to place structures.");
+                    $"{FormatHealth(health)}\nРадіус будівництва: {FormatNumber(center.BuildRadius)}");
                 SetCompactRows(null);
                 SetUnitCards(null);
                 return;

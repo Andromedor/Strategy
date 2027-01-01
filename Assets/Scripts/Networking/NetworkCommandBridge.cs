@@ -4,6 +4,7 @@ using System.IO;
 using Strategy.Core;
 using Strategy.Data;
 using Strategy.Maps;
+using Strategy.Presentation;
 using Strategy.Save;
 using Strategy.Units;
 using Unity.Collections;
@@ -25,6 +26,10 @@ namespace Strategy.Networking
         private const string Frame = "strategy/frame";
         private const string FrameAck = "strategy/frame-ack";
         private const string Result = "strategy/result";
+        private const string Audio = "strategy/audio";
+        private const int MaxAudioCues = 24;
+        private readonly List<(AudioCue Cue, Vector3 Point)> _audioCues = new(MaxAudioCues);
+        private float _nextAudio;
         private const ulong NoRemote = ulong.MaxValue;
         private NetworkManager _manager;
         private OnlineWorldReplication _world;
@@ -92,6 +97,8 @@ namespace Strategy.Networking
             _frameReceiving = _lastFrame = -1;
             _frameParts = null;
             _receivedParts = 0;
+            _audioCues.Clear();
+            _nextAudio = 0f;
         }
 
         internal void StopSession()
@@ -104,6 +111,11 @@ namespace Strategy.Networking
         {
             if (!SessionActive || !_manager || !_manager.IsListening) return;
             if (!_registered) Register();
+            if (_manager.IsServer && _matchReady && Time.unscaledTime >= _nextAudio)
+            {
+                _nextAudio = Time.unscaledTime + .1f;
+                FlushAudio();
+            }
             if (_clientFlow && !_remoteReady)
             {
                 if (Time.unscaledTime >= _handshakeDeadline)
@@ -147,6 +159,7 @@ namespace Strategy.Networking
             messages.RegisterNamedMessageHandler(Frame, OnFrame);
             messages.RegisterNamedMessageHandler(FrameAck, OnFrameAck);
             messages.RegisterNamedMessageHandler(Result, OnResult);
+            messages.RegisterNamedMessageHandler(Audio, OnAudio);
             if (_manager.IsServer && _manager.SceneManager != null)
                 _manager.SceneManager.OnLoadEventCompleted += OnSceneLoadCompleted;
             _registered = true;
@@ -157,11 +170,69 @@ namespace Strategy.Networking
             if (!_registered || !_manager) return;
             var messages = _manager.CustomMessagingManager;
             if (messages != null)
-                foreach (string name in new[] { Hello, Config, Ready, Order, Reply, Frame, FrameAck, Result })
+                foreach (string name in new[] { Hello, Config, Ready, Order, Reply, Frame, FrameAck, Result, Audio })
                     messages.UnregisterNamedMessageHandler(name);
             if (_manager.SceneManager != null)
                 _manager.SceneManager.OnLoadEventCompleted -= OnSceneLoadCompleted;
             _registered = false;
+        }
+
+        // Звукові події не змінюють ігровий стан, відкидання пакетів допустиме.
+        internal void QueueAudio(AudioCue cue, Vector3 point)
+        {
+            if (!BattleAudio.IsNetworkCue(cue) || !_registered || !SessionActive || !IsHost || !_matchReady || _ended ||
+                _remote == NoRemote || _remoteSlot == null ||
+                !FogOfWar.CanSee(_remoteSlot.Team, point)) return;
+            if (_audioCues.Count >= MaxAudioCues)
+            {
+                if (cue is AudioCue.Cannon or AudioCue.Artillery or AudioCue.Explosion or AudioCue.Death)
+                {
+                    int index = _audioCues.FindIndex(item => item.Cue is AudioCue.Rifle or AudioCue.MachineGun or AudioCue.Impact);
+                    if (index >= 0) _audioCues[index] = (cue, point);
+                }
+                return;
+            }
+            _audioCues.Add((cue, point));
+        }
+
+        private void FlushAudio()
+        {
+            if (_audioCues.Count == 0) return;
+            if (_registered && !_ended && _remote != NoRemote && _remoteSlot != null)
+            {
+                // Видимість могла змінитися за час очікування пакета в черзі.
+                for (int i = _audioCues.Count - 1; i >= 0; i--)
+                    if (!FogOfWar.CanSee(_remoteSlot.Team, _audioCues[i].Point))
+                        _audioCues.RemoveAt(i);
+                if (_audioCues.Count == 0) return;
+
+                using var writer = new FastBufferWriter(1 + MaxAudioCues * 13, Allocator.Temp);
+                writer.WriteValueSafe((byte)_audioCues.Count);
+                foreach (var item in _audioCues)
+                {
+                    writer.WriteValueSafe((byte)item.Cue);
+                    writer.WriteValueSafe(item.Point);
+                }
+                _manager.CustomMessagingManager.SendNamedMessage(Audio, _remote, writer, NetworkDelivery.Unreliable);
+            }
+            _audioCues.Clear();
+        }
+
+        private void OnAudio(ulong sender, FastBufferReader reader)
+        {
+            if (!_clientFlow || !_matchReady || _ended || sender != NetworkManager.ServerClientId) return;
+            int remaining = reader.Length - reader.Position;
+            if (remaining < 1 || remaining > 1 + MaxAudioCues * 13) return;
+            reader.ReadValueSafe(out byte count);
+            if (count > MaxAudioCues || reader.Length - reader.Position != count * 13) return;
+            for (int i = 0; i < count; i++)
+            {
+                reader.ReadValueSafe(out byte cue);
+                reader.ReadValueSafe(out Vector3 point);
+                if (!BattleAudio.IsNetworkCue((AudioCue)cue) || !float.IsFinite(point.x) ||
+                    !float.IsFinite(point.y) || !float.IsFinite(point.z)) continue;
+                BattleAudio.Receive((AudioCue)cue, point);
+            }
         }
 
         private void Send(string name, ulong recipient, string payload, NetworkDelivery delivery = NetworkDelivery.ReliableFragmentedSequenced)

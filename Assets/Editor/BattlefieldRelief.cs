@@ -91,7 +91,7 @@ public static partial class BattlefieldMapsBuilder
             if(continuation)Object.DestroyImmediate(continuation.gameObject);
             var key=Grid(t.position);
             // На полігоні бічні обрізки ізольовані, на Meridian додатковий ряд дублював сусідню вулицю.
-            if(spec.Test && Abs(key.x)>2 || spec.Players==8 && key.y==0 && Abs(key.x)!=3)
+            if(spec.Test && Abs(key.x)>2 || spec.Players==8 && key.y==0 && Abs(key.x)!=StreetAxis(spec)/12)
                 Object.DestroyImmediate(t.gameObject);
             else grid.Add(key,t);
         }
