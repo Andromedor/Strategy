@@ -23,6 +23,8 @@ namespace Strategy.Networking
         private readonly Dictionary<GameObject, int> _clientIds = new();
         private readonly HashSet<int> _dynamic = new();
         private readonly HashSet<int> _seen = new();
+        private readonly HashSet<int> _visibleTargets = new();
+        private readonly HashSet<int> _previousInteriors = new();
         private readonly List<int> _remove = new();
         private readonly Dictionary<int, Pose> _positions = new();
         private readonly Dictionary<string, SquadController> _squads = new();
@@ -98,8 +100,9 @@ namespace Strategy.Networking
         private static bool Visible(TeamType viewer, TeamType team, Vector3 position) =>
             TeamRelations.AreAllied(viewer, team) || FogOfWar.CanSee(viewer, position);
 
-        private static void Filter(SaveGameSnapshot state, TeamType viewer)
+        private void Filter(SaveGameSnapshot state, TeamType viewer)
         {
+            _visibleTargets.Clear();
             var units = new List<UnitSnapshot>();
             var buildings = new List<BuildingSnapshot>();
             int[] unitMap = new int[state.units.Count];
@@ -112,7 +115,12 @@ namespace Strategy.Networking
                 if (unit.networkId <= 0 || !Visible(viewer, unit.team, unit.position.ToVector3())) continue;
                 unitMap[i] = units.Count;
                 // Ворожий загін не розкриває прихований склад/спорядження.
-                if (!TeamRelations.AreAllied(viewer, unit.team)) unit.squadId = null;
+                if (!TeamRelations.AreAllied(viewer, unit.team))
+                {
+                    unit.squadId = null;
+                    unit.slot = -1;
+                }
+                _visibleTargets.Add(unit.networkId);
                 units.Add(unit);
             }
             for (int i = 0; i < state.buildings.Count; i++)
@@ -120,6 +128,7 @@ namespace Strategy.Networking
                 var building = state.buildings[i];
                 if (building.networkId <= 0 || !Visible(viewer, building.team, building.position.ToVector3())) continue;
                 buildingMap[i] = buildings.Count;
+                _visibleTargets.Add(building.networkId);
                 if (!TeamRelations.AreAllied(viewer, building.team)) building.factory = null;
                 buildings.Add(building);
             }
@@ -128,6 +137,9 @@ namespace Strategy.Networking
             state.squads.RemoveAll(s => !TeamRelations.AreAllied(viewer, s.team));
             foreach (var squad in state.squads)
             {
+                // Повна ідентичність ворожого загону зберігається тільки на хості та в локальному сейві.
+                squad.targetSquadId = null;
+                squad.lastKnownTarget = default;
                 squad.targetUnit = squad.targetUnit >= 0 && squad.targetUnit < unitMap.Length ? unitMap[squad.targetUnit] : -1;
                 squad.targetBuilding = squad.targetBuilding >= 0 && squad.targetBuilding < buildingMap.Length ?
                     buildingMap[squad.targetBuilding] : -1;
@@ -136,6 +148,15 @@ namespace Strategy.Networking
             state.outposts.RemoveAll(p => p.networkId <= 0 ||
                 !(p.hasOwner && TeamRelations.AreAllied(viewer, p.owner)) && !FogOfWar.CanSee(viewer, p.position.ToVector3()));
             state.interiors.RemoveAll(p => !FogOfWar.CanSee(viewer, p.networkPosition.ToVector3()));
+            foreach (var interior in state.interiors) _visibleTargets.Add(interior.networkId);
+            // Між оновленнями бою юніт може ще цілитися у вже приховану репліку.
+            for (int i = 0; i < units.Count; i++)
+            {
+                var unit = units[i];
+                if (unit.aimTargetId == 0 || _visibleTargets.Contains(unit.aimTargetId)) continue;
+                unit.aimTargetId = 0;
+                units[i] = unit;
+            }
             state.craters.RemoveAll(c => !FogOfWar.CanSee(viewer, new Vector3(c.x, c.y, c.z)));
             state.resources.RemoveAll(r => !TeamRelations.AreAllied(viewer, r.team));
             state.research.RemoveAll(r => !TeamRelations.AreAllied(viewer, r.team));
@@ -181,10 +202,15 @@ namespace Strategy.Networking
                 {
                     if (!interior || interior.IsOwnedStructure ||
                         (interior.transform.position - entry.networkPosition.ToVector3()).sqrMagnitude > .5f) continue;
+                    // Після повернення видимості відразу показуємо руїни без повторного обвалу.
+                    bool knownInterior = _previousInteriors.Contains(entry.networkId);
                     Bind(entry.networkId, interior.gameObject, false);
-                    if (!Mathf.Approximately(interior.CurrentHealth, entry.health)) interior.RestoreHealth(entry.health);
+                    if (!Mathf.Approximately(interior.CurrentHealth, entry.health))
+                        interior.ApplyReplicatedHealth(entry.health, knownInterior);
                     break;
                 }
+            _previousInteriors.Clear();
+            foreach (var entry in frame.interiors) _previousInteriors.Add(entry.networkId);
             if (BattlefieldTerrain.Active) BattlefieldTerrain.Active.ApplyNetworkCraters(frame.craters);
 
             ApplySquads(frame);
@@ -391,6 +417,7 @@ namespace Strategy.Networking
             foreach (int id in _remove) RemoveReplica(id);
             _clientObjects.Clear(); _clientIds.Clear(); _squads.Clear(); _rosters.Clear();
             _serverIds.Clear(); _serverObjects.Clear(); _positions.Clear();
+            _previousInteriors.Clear(); _visibleTargets.Clear();
             _nextId = 0; _save = null; _registry = null; _cameraFocused = false;
         }
     }

@@ -29,6 +29,9 @@ namespace Strategy.Units
         private float _splashDamageMinMultiplier;
         private float _splashDamageMaxMultiplier;
         private Vector3 _lastPosition;
+        private MeshRenderer _shell;
+        private TrailRenderer _trail;
+        private bool _visible;
 
         /// <summary>
         /// Створює GameObject снаряду (сфера-примітив без колайдера) у заданій позиції
@@ -45,11 +48,11 @@ namespace Strategy.Units
             if (collider != null)
                 Destroy(collider);
 
-            MeshRenderer renderer = projectileObject.GetComponent<MeshRenderer>();
-            if (renderer != null)
-                CombatFx.InScene().StyleShell(renderer);
-
-            return projectileObject.AddComponent<ArtilleryProjectile>();
+            var projectile = projectileObject.AddComponent<ArtilleryProjectile>();
+            projectile._shell = projectileObject.GetComponent<MeshRenderer>();
+            if (projectile._shell)
+                projectile._trail = CombatFx.InScene().StyleShell(projectile._shell);
+            return projectile;
         }
 
         /// <summary>
@@ -88,6 +91,14 @@ namespace Strategy.Units
             _splashDamageMinMultiplier = splashDamageMinMultiplier;
             _splashDamageMaxMultiplier = splashDamageMaxMultiplier;
             _lastPosition = start;
+            SetVisible(CombatFx.CanShowProjectile(start, owner));
+        }
+
+        private void SetVisible(bool visible)
+        {
+            _visible = visible;
+            if (_shell) _shell.forceRenderingOff = !visible;
+            if (_trail) CombatFx.SetTrailVisible(_trail, visible);
         }
 
         /// <summary>
@@ -101,6 +112,8 @@ namespace Strategy.Units
             Vector3 direction = nextPosition - _lastPosition;
 
             transform.position = nextPosition;
+            bool visible = CombatFx.CanShowProjectile(nextPosition);
+            if (visible != _visible) SetVisible(visible);
 
             if (direction.sqrMagnitude > 0.001f)
                 transform.rotation = Quaternion.LookRotation(direction.normalized);

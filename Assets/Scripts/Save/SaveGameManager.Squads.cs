@@ -39,6 +39,18 @@ namespace Strategy.Save
             foreach (var member in _unitIndices.Keys)
             {
                 var squad = member.Squad;
+                if (!_networkViewer.HasValue && squad == null && member.ManualAttackSquad is { } enemy)
+                {
+                    // Записуємо лише активні накази техніки, без посилань на ворогів у мережевому кадрі.
+                    var preferred = member.ManualAttackTarget;
+                    snapshot.vehicleSquadAttacks ??= new List<VehicleSquadAttackSnapshot>();
+                    snapshot.vehicleSquadAttacks.Add(new VehicleSquadAttackSnapshot
+                    {
+                        vehicleIndex = _unitIndices[member],
+                        targetSquadId = enemy.Id,
+                        preferredSlot = preferred ? Array.IndexOf(enemy.Members, preferred.GetComponent<UnitCombat>()) : -1
+                    });
+                }
                 if (squad == null || squad.Leader != member) continue;
                 var saved = new SquadSnapshot
                 {
@@ -47,7 +59,9 @@ namespace Strategy.Save
                     leader = Array.IndexOf(squad.Members, member),
                     carrier = squad.Carrier ? Array.IndexOf(squad.Members, squad.Carrier) : -1,
                     paid = squad.Recovery.PaidSlots, remaining = squad.Recovery.Remaining,
-                    populatedSlots = squad.CopyPopulatedSlots()
+                    populatedSlots = squad.CopyPopulatedSlots(),
+                    targetSquadId = squad.TargetSquad?.Id,
+                    lastKnownTarget = new SerializableVector3(squad.LastKnownTarget)
                 };
                 if (squad.Zone) saved.outpost = new SerializableVector3(squad.Zone.Point.transform.position);
                 if (squad.Target)
@@ -56,6 +70,8 @@ namespace Strategy.Save
                     var building = squad.Target.GetComponentInParent<BuildingHealth>();
                     if (unit && _unitIndices.TryGetValue(unit, out int index)) saved.targetUnit = index;
                     if (building && _buildingIndices.TryGetValue(building, out int b)) saved.targetBuilding = b;
+                    else if (!_networkViewer.HasValue && squad.Target.GetComponentInParent<BattlefieldInterior>()
+                             is { IsOwnedStructure: false } interior) saved.targetInteriorId = interior.name;
                 }
                 snapshot.squads.Add(saved);
             }
@@ -66,6 +82,7 @@ namespace Strategy.Save
         private void RestoreSquads(SaveGameSnapshot snapshot, UnitCombat[] units)
         {
             var rosters = new Dictionary<string, UnitCombat[]>();
+            var formed = new Dictionary<string, SquadController>();
             if (snapshot.squads != null)
             {
                 foreach (var saved in snapshot.squads)
@@ -93,9 +110,22 @@ namespace Strategy.Save
                     squad.RestorePopulatedSlots(saved.populatedSlots);
                     squad.Recovery.Restore(saved.paid, saved.remaining);
                     squad.SetStance(saved.stance);
-                    Resume(saved, squad, units);
+                    formed[saved.id] = squad;
+                }
+                // Усі загони вже створені, тож наказ може посилатися на повний склад ворожого загону.
+                for (int pass = 0; pass < 2; pass++)
+                foreach (var saved in snapshot.squads)
+                {
+                    if ((saved.carrier >= 0) != (pass == 0) || string.IsNullOrEmpty(saved.id) ||
+                        !formed.TryGetValue(saved.id, out var squad)) continue;
+                    Resume(saved, squad, units, formed);
                 }
             }
+            if (snapshot.vehicleSquadAttacks != null)
+                foreach (var order in snapshot.vehicleSquadAttacks)
+                    if (order.vehicleIndex >= 0 && order.vehicleIndex < units.Length && units[order.vehicleIndex] &&
+                        !string.IsNullOrEmpty(order.targetSquadId) && formed.TryGetValue(order.targetSquadId, out var enemy))
+                        units[order.vehicleIndex].RestoreManualSquadTarget(enemy, order.preferredSlot);
             _restoredBuildings = Array.Empty<Transform>();
             // Для v1/v2 зберігаємо об'єкт, HP, зброю і позицію. Решта слотів залишаються вакансіями.
             foreach (var unit in units)
@@ -105,7 +135,8 @@ namespace Strategy.Save
             }
         }
 
-        private void Resume(SquadSnapshot saved, SquadController squad, UnitCombat[] units)
+        private void Resume(SquadSnapshot saved, SquadController squad, UnitCombat[] units,
+            Dictionary<string, SquadController> formed)
         {
             switch (saved.order)
             {
@@ -119,8 +150,18 @@ namespace Strategy.Save
                         target = units[saved.targetUnit].transform;
                     else if (saved.targetBuilding >= 0 && saved.targetBuilding < _restoredBuildings.Length)
                         target = _restoredBuildings[saved.targetBuilding];
-                    if (target && target.GetComponentInParent<ITeam>() is { } owner &&
-                        TeamRelations.AreHostile(squad.Team, owner.Team)) squad.Attack(target);
+                    else if (!string.IsNullOrEmpty(saved.targetInteriorId))
+                        foreach (var interior in BattlefieldInterior.All)
+                            if (interior && !interior.IsOwnedStructure && interior.name == saved.targetInteriorId)
+                            { target = interior.transform; break; }
+                    if (!string.IsNullOrEmpty(saved.targetSquadId) && formed.TryGetValue(saved.targetSquadId, out var enemy))
+                        squad.RestoreSquadAttack(enemy, target, saved.lastKnownTarget.ToVector3());
+                    else if (target)
+                    {
+                        var oldEnemy = target.GetComponentInParent<UnitCombat>()?.Squad;
+                        if (oldEnemy != null) squad.RestoreSquadAttack(oldEnemy, target, saved.goal.ToVector3());
+                        else if (PlayerCommandExecutor.CanAttackTarget(squad.Team, target)) squad.Attack(target);
+                    }
                     break;
                 case SquadOrder.Idle:
                 case SquadOrder.Reinforce:

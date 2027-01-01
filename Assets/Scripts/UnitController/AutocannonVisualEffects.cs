@@ -6,9 +6,7 @@ using UnityEngine;
 namespace Strategy.Units
 {
     /// <summary>
-    /// Керує візуальними ефектами для кожного дула Quad Autocannon: спалах, дим та необов'язкове
-    /// точкове світло для кожного ствола, плюс єдина спільна анімація відкату гармати. Усі системи
-    /// частинок та світла створюються процедурно під час виконання.
+    /// Стволи мають окремі системи частинок і спільну анімацію відкату.
     /// </summary>
     public class AutocannonVisualEffects : MonoBehaviour
     {
@@ -48,8 +46,7 @@ namespace Strategy.Units
         }
 
         /// <summary>
-        /// Випромінює частинки спалаху та диму для вказаного індексу дула, спалахує його точкове світло,
-        /// та запускає спільний відкат гармати. Будь-яка поточна корутина світла або відкату перезапускається.
+        /// Відкат гармати не залежить від видимості спалаху й доступності спільного пулу світла.
         /// </summary>
         public void PlayShotEffect(int muzzleIndex)
         {
@@ -60,7 +57,8 @@ namespace Strategy.Units
 
             int index = Mathf.Clamp(muzzleIndex, 0, _effectSets.Count - 1);
             MuzzleEffectSet effectSet = _effectSets[index];
-            bool compact = CombatFx.InScene().Muzzle(effectSet.Muzzle.position, effectSet.Muzzle.forward, ShotKind.Autocannon);
+            var fx = CombatFx.InScene();
+            bool compact = fx.Muzzle(effectSet.Muzzle.position, effectSet.Muzzle.forward, ShotKind.Autocannon, source: transform);
 
             if (!compact && effectSet.Flash != null)
                 effectSet.Flash.Emit(_flashParticles);
@@ -68,13 +66,8 @@ namespace Strategy.Units
             if (!compact && effectSet.Smoke != null)
                 effectSet.Smoke.Emit(_smokeParticles);
 
-            if (!compact && _useMuzzleLight && effectSet.Light != null)
-            {
-                if (effectSet.LightCoroutine != null)
-                    StopCoroutine(effectSet.LightCoroutine);
-
-                effectSet.LightCoroutine = StartCoroutine(FlashMuzzleLight(effectSet));
-            }
+            if (!compact && _useMuzzleLight)
+                fx.FlashMuzzle(effectSet.Muzzle.position,2.2f,5f,.032f);
 
             if (_gun != null)
             {
@@ -111,8 +104,7 @@ namespace Strategy.Units
                 _effectSets.Add(new MuzzleEffectSet(
                     muzzle,
                     CreateMuzzleFlash(muzzle),
-                    CreateSmoke(muzzle),
-                    _useMuzzleLight ? CreateMuzzleLight(muzzle) : null));
+                    CreateSmoke(muzzle)));
             }
         }
 
@@ -144,6 +136,7 @@ namespace Strategy.Units
             ParticleSystem.MainModule main = particles.main;
             main.loop = false;
             main.playOnAwake = false;
+            main.maxParticles = 50;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.025f, 0.055f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(3.6f, 6.2f);
@@ -180,6 +173,7 @@ namespace Strategy.Units
             ParticleSystem.MainModule main = particles.main;
             main.loop = false;
             main.playOnAwake = false;
+            main.maxParticles = 50;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.38f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 0.85f);
@@ -240,27 +234,6 @@ namespace Strategy.Units
             return particles;
         }
 
-        /// <summary>
-        /// Створює мале помаранчеве точкове світло у позиції дула, спочатку вимкнене, для використання
-        /// корутиною FlashMuzzleLight.
-        /// </summary>
-        private Light CreateMuzzleLight(Transform muzzle)
-        {
-            GameObject lightObject = new GameObject("Autocannon Muzzle Light");
-            lightObject.layer = gameObject.layer;
-            lightObject.transform.SetParent(muzzle, false);
-            lightObject.transform.localPosition = Vector3.zero;
-            lightObject.transform.localRotation = Quaternion.identity;
-
-            Light light = lightObject.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.color = new Color(1f, 0.56f, 0.12f);
-            light.range = 2.2f;
-            light.intensity = 0f;
-            light.enabled = false;
-
-            return light;
-        }
 
         /// <summary>
         /// Корутина, що переміщує гармату до позиції відкату за _recoilBackDuration, потім повертає
@@ -310,38 +283,22 @@ namespace Strategy.Units
             _gun.localPosition = to;
         }
 
-        /// <summary>
-        /// Корутина, що вмикає задане підсвітку дула на повну інтенсивність на 32 мс, потім вимикає її.
-        /// </summary>
-        private IEnumerator FlashMuzzleLight(MuzzleEffectSet effectSet)
-        {
-            effectSet.Light.enabled = true;
-            effectSet.Light.intensity = 5f;
-            yield return new WaitForSeconds(0.032f);
-            effectSet.Light.intensity = 0f;
-            effectSet.Light.enabled = false;
-            effectSet.LightCoroutine = null;
-        }
 
         /// <summary>
-        /// Групує системи частинок, світло та трансформ дула для одного ствола.
-        /// LightCoroutine є змінним, щоб посилання на корутину спалаху можна було перезапустити для кожного пострілу.
+        /// Групує системи частинок та трансформ дула для одного ствола.
         /// </summary>
         private sealed class MuzzleEffectSet
         {
-            public MuzzleEffectSet(Transform muzzle, ParticleSystem flash, ParticleSystem smoke, Light light)
+            public MuzzleEffectSet(Transform muzzle, ParticleSystem flash, ParticleSystem smoke)
             {
                 Muzzle = muzzle;
                 Flash = flash;
                 Smoke = smoke;
-                Light = light;
             }
 
             public Transform Muzzle { get; }
             public ParticleSystem Flash { get; }
             public ParticleSystem Smoke { get; }
-            public Light Light { get; }
-            public Coroutine LightCoroutine { get; set; }
         }
     }
 }

@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace Strategy.Tests
 {
-    public sealed class InfantrySquadTests
+    public sealed partial class InfantrySquadTests
     {
         private static Type Script(string name) => Type.GetType("Strategy." + name + ", Assembly-CSharp", true);
         private static readonly Type Combat = Script("Units.UnitCombat");
@@ -84,6 +84,59 @@ namespace Strategy.Tests
             return (bool)Script("Core.PlayerCommandExecutor").GetMethod("Execute").Invoke(null, new[] { cmd });
         }
 
+        [UnityTest]
+        public IEnumerator AggressiveMeleeChargesUnderPressureAndRespectsHold()
+        {
+            var blade = Spawn("Vega", Vector3.zero).GetComponent(Combat);
+            var enemy = Spawn("Iris", Vector3.forward * 8f, 1).GetComponent(Combat);
+            var roster = Array.CreateInstance(Combat, 4);
+            roster.SetValue(blade, 3);
+            var squad = Squad.GetMethod("Form").Invoke(null, new object[] { Data("Assault"), roster });
+            Assert.IsNotNull(squad);
+            var gear = blade.GetComponent(Script("Units.InfantryLoadout"));
+            var motor = blade.GetComponent(Script("Units.NavMeshVehicleMotor"));
+            var agent = blade.GetComponent<NavMeshAgent>();
+            yield return null;
+            Assert.IsTrue(agent.isOnNavMesh);
+            Physics.SyncTransforms();
+
+            Call(gear, "RestorePressure", 1f, 1.5f);
+            Assert.Greater((float)Get(gear, "Suppression"), .55f);
+            Assert.AreEqual("Standing", Get(gear, "Posture").ToString());
+            Assert.GreaterOrEqual((float)Get(motor, "Mobility"), .89f);
+
+            // Дальність виявлення більша за фізичну дальність удару.
+            Call(squad, "Tick", 1f);
+            Call(blade, "CheckEnemies");
+            Assert.IsTrue(agent.hasPath || agent.pathPending);
+            Assert.Less(Vector3.Distance(agent.destination, enemy.transform.position), 3f);
+
+            // Підтримка строю не повертає ближника на старий слот у розпал атаки.
+            Call(squad, "Tick", 1.6f);
+            Assert.Less(Vector3.Distance(agent.destination, enemy.transform.position), 3f);
+            Assert.IsTrue((bool)Call(squad, "Hold"));
+            Call(blade, "CheckEnemies");
+            Assert.IsFalse(agent.hasPath || agent.pathPending);
+
+            Assert.IsTrue((bool)Call(squad, "Move", Vector3.forward * 15f, true));
+            Call(blade, "CheckEnemies");
+            Call(squad, "Tick", 2.2f);
+            Call(blade, "CheckEnemies");
+            Assert.Less(Vector3.Distance(agent.destination, enemy.transform.position), 3f);
+
+            // Завершення зближення й справжній удар по цілі, а не лише наведення.
+            Assert.IsTrue(agent.Warp(enemy.transform.position - Vector3.forward * 1.15f));
+            Physics.SyncTransforms();
+            float health = (float)Get(enemy, "CurrentHealth");
+            float timeout = Time.time + 2f;
+            while (Time.time < timeout && (float)Get(enemy, "CurrentHealth") >= health)
+            {
+                Call(blade, "CheckEnemies");
+                yield return null;
+            }
+            Assert.Less((float)Get(enemy, "CurrentHealth"), health);
+        }
+
         [TestCase("Assault", "IIOVAIVIOA")]
         [TestCase("AntiTank", "BBOOIBOBOI")]
         [TestCase("Generalist", "OOIVBIAOIL")]
@@ -149,6 +202,29 @@ namespace Strategy.Tests
             Assert.Greater(Vector3.Distance(guard.transform.position, destination), 2f);
             Call(squad, "Tick", 1f);
             Assert.Less(Vector3.Distance(guard.destination, destination), .25f);
+        }
+
+        [Test]
+        public void NeutralInteriorRespectsOtherSquadsSlots()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Battlefield/SettlementConfigured/CityApartment.prefab");
+            var center = Vector3.forward * 20f;
+            var house = Object.Instantiate(prefab, center, Quaternion.identity, _root.transform);
+            var interior = house.GetComponent(Script("Buildings.BattlefieldInterior"));
+            int capacity = (int)Get(interior, "Capacity");
+            Assert.AreEqual(8, capacity);
+            var first = Form();
+            var second = Form();
+            Assert.IsTrue((bool)Call(first, "Move", center, true));
+            Assert.IsTrue((bool)Call(second, "Move", center, true));
+
+            var property = Combat.GetProperty("SlotDestination", BindingFlags.Instance | BindingFlags.NonPublic);
+            var destinations = All.Select(member => (Vector3)property.GetValue(member)).ToArray();
+            for (int i = 0; i < capacity; i++)
+            {
+                var point = (Vector3)Call(interior, "Slot", i);
+                Assert.AreEqual(1, destinations.Count(p => (p - point).sqrMagnitude < .8f), $"Slot {i}");
+            }
         }
 
         [Test]
@@ -363,18 +439,21 @@ namespace Strategy.Tests
         }
 
         [Test]
-        public void BridgeAppliesTeamAndAllianceChecksToSquadTargets()
+        public void DispatcherAppliesTeamAndAllianceChecksToSquadTargets()
         {
             var squad = Form();
             var actors = All.Select(c => c.gameObject).ToArray();
             var other = Spawn("LightTank", Vector3.forward*28, 3);
-            var bridge = _root.AddComponent(Script("Networking.NetworkCommandBridge"));
+            var commandType = Script("Core.PlayerCommand");
+            var execute = Script("Core.PlayerCommandExecutor").GetMethod("Execute");
+            var dispatch = Script("Core.CommandDispatcher").GetMethod("Dispatch");
+            var executor = Delegate.CreateDelegate(typeof(Func<,>).MakeGenericType(commandType, typeof(bool)), execute);
             var alliance = Script("Core.TeamRelations").GetMethod("SetAlliance");
             void Attack(int team)
             {
                 var cmd = Script("Core.PlayerCommand").GetMethod("AttackTarget").Invoke(null,
                     new object[] { Team(team), 1, actors, other.transform });
-                Call(bridge,"SubmitCommand",cmd);
+                dispatch.Invoke(null, new object[] { cmd, executor });
             }
             try
             {
@@ -396,6 +475,192 @@ namespace Strategy.Tests
             }
             finally { alliance.Invoke(null,new object[] {Team(0),Team(3),false}); }
         }
+
+        [Test]
+        public void AttackAnyEnemyMemberRetargetsSquadForInfantryAndVehicle()
+        {
+            var attackers = Form();
+            var leader = ((Component)Get(attackers, "Leader")).gameObject;
+            var tank = Spawn("LightTank", Vector3.left * 8);
+            var roster = Array.CreateInstance(Combat, 5);
+            for (int i = 0; i < 3; i++)
+                roster.SetValue(Spawn("Orion", new Vector3(i * 2, 0, 18), 1).GetComponent(Combat), i);
+            var enemies = Squad.GetMethod("Form").Invoke(null, new object[] { Data("Generalist"), roster });
+            Assert.IsNotNull(enemies);
+            var first = (Component)roster.GetValue(1); // Не командир — наказ усе одно спрямовано на весь загін.
+            var remaining = roster.Cast<Component>().Where(member => member != null && member != first).ToArray();
+            var manual = Combat.GetProperty("ManualAttackTarget", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            var input = _root.AddComponent(Script("Units.UnitCommandController"));
+            Call(input, "SelectUnits", (object)new[] { leader, tank });
+            Assert.IsTrue((bool)Call(input, "IsAttackableTarget", first.transform));
+            Assert.IsFalse((bool)Call(input, "IsAttackableTarget", leader.transform));
+            var relations = Script("Core.TeamRelations").GetMethod("SetAlliance");
+            try
+            {
+                relations.Invoke(null, new object[] { Team(0), Team(1), true });
+                Assert.IsFalse((bool)Call(input, "IsAttackableTarget", first.transform));
+            }
+            finally { relations.Invoke(null, new object[] { Team(0), Team(1), false }); }
+
+            var command = Script("Core.PlayerCommand").GetMethod("AttackTarget").Invoke(null,
+                new object[] { Team(0), 0, new[] { leader, tank }, first.transform });
+            Assert.IsTrue((bool)Script("Core.PlayerCommandExecutor").GetMethod("Execute").Invoke(null, new[] { command }));
+            Assert.AreSame(first.transform, Get(attackers, "Target"));
+            Assert.AreSame(first.transform, manual.GetValue(tank.GetComponent(Combat)));
+
+            Call(first, "TakeDamage", 10000f);
+            Call(attackers, "Tick", 1f);
+            Combat.GetMethod("RefreshManualSquadTarget", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(tank.GetComponent(Combat), null);
+            Assert.AreEqual("Attack", Get(attackers, "Order").ToString());
+            CollectionAssert.Contains(remaining.Select(m => m.transform).ToArray(), Get(attackers, "Target"));
+            CollectionAssert.Contains(remaining.Select(m => m.transform).ToArray(), manual.GetValue(tank.GetComponent(Combat)));
+            Assert.IsFalse((bool)Call(input, "IsAttackableTarget", first.transform));
+
+            // Явний Hold припиняє переслідування загону.
+            Assert.IsTrue(Order("Hold", new[] { leader }));
+            foreach (var member in remaining) Call(member, "TakeDamage", 10000f);
+            Call(attackers, "Tick", 2f);
+            Combat.GetMethod("RefreshManualSquadTarget", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(tank.GetComponent(Combat), null);
+            Assert.AreEqual("Hold", Get(attackers, "Order").ToString());
+            Assert.IsNull(manual.GetValue(tank.GetComponent(Combat)));
+            Call(input, "ClearSelection");
+            Assert.IsFalse((bool)Call(input, "IsAttackableTarget", first.transform));
+        }
+
+
+        [Test]
+        public void NeutralHouseAcceptsInfantryWhileVehicleAndFenceKeepAttackOrders()
+        {
+            const string directory = "Assets/Prefabs/Battlefield/SettlementConfigured/";
+            var house = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(directory + "CityApartment.prefab"),
+                Vector3.forward * 20, Quaternion.identity, _root.transform);
+            var fence = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(directory + "SettlementFence.prefab"),
+                Vector3.left * 20, Quaternion.identity, _root.transform);
+            var squad = Form();
+            var leader = (Component)Get(squad, "Leader");
+            var input = _root.AddComponent(Script("Units.UnitCommandController"));
+            Call(input, "SelectUnits", (object)new[] { leader.gameObject });
+            Physics.SyncTransforms();
+            var ray = new Ray(house.transform.position + Vector3.up * 25, Vector3.down);
+            Assert.IsFalse((bool)Call(input, "TryRaycastAttackTarget", ray, null));
+            Assert.IsTrue((bool)Call(input, "TryRaycastInterior", ray, null));
+            var fenceTarget = fence.transform.Find("InteriorSelection");
+            Assert.IsTrue((bool)Call(input, "IsAttackableTarget", fenceTarget));
+            Assert.IsTrue((bool)Call(squad, "Attack", fenceTarget));
+            Call(squad, "Tick", 1f);
+            Assert.AreEqual("Attack", Get(squad, "Order").ToString());
+            Call(input, "ClearSelection");
+            Call(input, "SelectUnits", (object)new[] { Spawn("LightTank", Vector3.right * 15) });
+            Assert.IsTrue((bool)Call(input, "TryRaycastAttackTarget", ray, null));
+        }
+
+        [Test]
+        public void HiddenSquadLosesAimAndNetworkReferencesUntilVisibleAgain()
+        {
+            var attackers = Form();
+            var roster = Array.CreateInstance(Combat, 2);
+            var first = Spawn("Orion", Vector3.forward * 18, 1);
+            var second = Spawn("Orion", Vector3.forward * 56, 1);
+            roster.SetValue(first.GetComponent(Combat), 0);
+            roster.SetValue(second.GetComponent(Combat), 1);
+            Assert.IsNotNull(Squad.GetMethod("Form").Invoke(null, new object[] { Data("Generalist"), roster }));
+            var fog = _root.AddComponent(Script("Maps.FogOfWar"));
+            Call(fog, "Initialize", new Bounds(Vector3.zero, Vector3.one * 160), false);
+            var input = _root.AddComponent(Script("Units.UnitCommandController"));
+            Call(input, "SelectUnits", (object)new[] { ((Component)Get(attackers, "Leader")).gameObject });
+            Assert.IsTrue((bool)Call(input, "IsAttackableTarget", first.transform));
+            Assert.IsFalse((bool)Call(input, "IsAttackableTarget", second.transform));
+            Assert.IsTrue((bool)Call(attackers, "Attack", first.transform));
+            Vector3 lastSeen = first.transform.position;
+            first.transform.position = Vector3.forward * 60;
+            Call(fog, "Refresh");
+
+            // Кадр сервера може бути сформований до наступного бойового такту.
+            var frame = Call(_root.AddComponent(Script("Save.SaveGameManager")), "CaptureSnapshot");
+            var units = (IList)frame.GetType().GetField("units").GetValue(frame);
+            var unitType = Script("Save.UnitSnapshot");
+            int hiddenId = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var item = units[i];
+                unitType.GetField("networkId").SetValue(item, i + 1);
+                if (Equals(unitType.GetField("team").GetValue(item), Team(1))) hiddenId = i + 1;
+                units[i] = item;
+            }
+            Assert.Greater(hiddenId, 0);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var item = units[i];
+                unitType.GetField("aimTargetId").SetValue(item, hiddenId);
+                units[i] = item;
+            }
+            Call(Activator.CreateInstance(Script("Networking.OnlineWorldReplication"), true), "Filter", frame, Team(0));
+            var visible = (IList)frame.GetType().GetField("units").GetValue(frame);
+            Assert.AreEqual(5, visible.Count);
+            foreach (var item in visible) Assert.AreEqual(0, unitType.GetField("aimTargetId").GetValue(item));
+            var squad = ((IList)frame.GetType().GetField("squads").GetValue(frame))[0];
+            Assert.IsNull(squad.GetType().GetField("targetSquadId").GetValue(squad));
+            Assert.AreEqual(-1, squad.GetType().GetField("targetUnit").GetValue(squad));
+
+            Call(attackers, "Tick", 1f);
+            Assert.IsNull(Get(attackers, "Target"));
+            Assert.AreEqual(lastSeen, Get(attackers, "Goal"));
+            second.transform.position = Vector3.forward * 15;
+            Call(fog, "Refresh");
+            Call(attackers, "Tick", 2f);
+            Assert.AreSame(second.transform, Get(attackers, "Target"));
+        }
+
+        [Test]
+        public void SquadAttackRestoresAgainstEnemySquadAfterSaving()
+        {
+            var attackers = Form();
+            var tank = Spawn("LightTank", Vector3.left * 8);
+            var roster = Array.CreateInstance(Combat, 5);
+            for (int i = 0; i < 2; i++)
+                roster.SetValue(Spawn("Orion", new Vector3(i * 2, 0, 18), 1).GetComponent(Combat), i);
+            var enemies = Squad.GetMethod("Form").Invoke(null, new object[] { Data("Generalist"), roster });
+            string enemyId = (string)Get(enemies, "Id");
+            string attackerId = (string)Get(attackers, "Id");
+            var leader = (Component)Get(attackers, "Leader");
+            var target = (Component)roster.GetValue(1);
+            var fog = _root.AddComponent(Script("Maps.FogOfWar"));
+            Call(fog, "Initialize", new Bounds(Vector3.zero, Vector3.one * 160), false);
+            var cmd = Script("Core.PlayerCommand").GetMethod("AttackTarget").Invoke(null,
+                new object[] { Team(0), 0, new[] { leader.gameObject, tank }, target.transform });
+            Assert.IsTrue((bool)Script("Core.PlayerCommandExecutor").GetMethod("Execute").Invoke(null, new[] { cmd }));
+
+            var manager = _root.AddComponent(Script("Save.SaveGameManager"));
+            var snapshot = Call(manager, "CaptureSnapshot");
+            var saved = JsonUtility.FromJson(JsonUtility.ToJson(snapshot), snapshot.GetType());
+            foreach (var unit in All)
+                if (Equals(Get(unit, "Team"), Team(0))) unit.transform.position += Vector3.back * 45;
+            Call(fog, "Refresh");
+            Call(manager, "RestoreSnapshot", saved);
+            object restored = All.Select(m => Get(m, "Squad"))
+                .First(s => s != null && (string)Get(s, "Id") == attackerId);
+            Assert.AreEqual("Attack", Get(restored, "Order").ToString());
+            var restoredTarget = (Transform)Get(restored, "Target");
+            Assert.IsNotNull(restoredTarget);
+            var restoredTank = All.Single(unit => Get(unit, "Squad") == null);
+            var manual = Combat.GetProperty("ManualAttackTarget", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.AreSame(restoredTarget, manual.GetValue(restoredTank));
+            var first = restoredTarget.GetComponent(Combat);
+            Assert.AreEqual(enemyId, Get(Get(first, "Squad"), "Id"));
+            Call(first, "TakeDamage", 10000f);
+            Call(restored, "Tick", 1f);
+            var next = (Transform)Get(restored, "Target");
+            Assert.IsNotNull(next);
+            Assert.AreNotSame(restoredTarget, next);
+            Assert.AreEqual(enemyId, Get(Get(next.GetComponent(Combat), "Squad"), "Id"));
+            Call(next.GetComponent(Combat), "TakeDamage", 10000f);
+            Call(restored, "Tick", 2f);
+            Assert.AreEqual("Idle", Get(restored, "Order").ToString());
+        }
+
 
         [Test]
         public void BaseIncomeIsOncePerTeamAndStopsWithoutBase()

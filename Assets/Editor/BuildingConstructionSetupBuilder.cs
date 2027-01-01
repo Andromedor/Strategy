@@ -150,7 +150,8 @@ public static class BuildingConstructionSetupBuilder
             new Color(0.18f, 0.95f, 1f, 0.95f),
             new Color(1f, 1f, 1f, 0.85f));
         main.simulationSpace = ParticleSystemSimulationSpace.Local;
-        main.maxParticles = 140;
+        main.maxParticles = 50;
+        main.cullingMode = ParticleSystemCullingMode.Pause;
 
         ParticleSystem.EmissionModule emission = particles.emission;
         emission.enabled = true;
@@ -168,6 +169,8 @@ public static class BuildingConstructionSetupBuilder
         if (renderer == null)
             renderer = sparks.AddComponent<ParticleSystemRenderer>();
         renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
         renderer.sortingOrder = 10;
         renderer.material = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Particle.mat");
 

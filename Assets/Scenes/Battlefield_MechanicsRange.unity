@@ -1824,6 +1824,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 1836710697309532279, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1396006715}
+    - targetCorrespondingSourceObject: {fileID: 6971714228331166175, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 75697894}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 6505539516420013759, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
       insertIndex: -1
@@ -1831,6 +1834,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 6505539516420013759, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
       insertIndex: -1
       addedObject: {fileID: 44921757}
+    - targetCorrespondingSourceObject: {fileID: 6505539516420013759, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 44921759}
   m_SourcePrefab: {fileID: 100100000, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
 --- !u!4 &44921746 stripped
 Transform:
@@ -1918,6 +1924,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!114 &44921759
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 44921756}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21c914583b42001409c6e2acd0832c09, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.DestructibleBuilding
+  _collapseDuration: 1.2
+  _smokeThreshold: 0.5
+  _smokePoint: {fileID: 0}
 --- !u!1001 &47307482
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2474,6 +2495,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7530115433074741423, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 484844914}
+    - targetCorrespondingSourceObject: {fileID: 166215284884690204, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 914675043}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 4734220919914050469, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
       insertIndex: -1
@@ -2481,6 +2505,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 4734220919914050469, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 60091691}
+    - targetCorrespondingSourceObject: {fileID: 4734220919914050469, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 60091693}
   m_SourcePrefab: {fileID: 100100000, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
 --- !u!4 &60091680 stripped
 Transform:
@@ -2568,6 +2595,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!114 &60091693
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 60091690}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21c914583b42001409c6e2acd0832c09, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.DestructibleBuilding
+  _collapseDuration: 1.2
+  _smokeThreshold: 0.5
+  _smokePoint: {fileID: 0}
 --- !u!1 &66672141
 GameObject:
   m_ObjectHideFlags: 0
@@ -2788,6 +2830,73 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 1.39, y: 1.6488, z: -0.65}
   m_TimeToStationary: 0.5
+--- !u!1 &75697893
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 75697894}
+  - component: {fileID: 75697896}
+  - component: {fileID: 75697895}
+  m_Layer: 9
+  m_Name: RubbleCover
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &75697894
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 75697893}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.6272006, y: 0.2, z: -1.6574419}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 228331039}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &75697895
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 75697893}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1
+--- !u!65 &75697896
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 75697893}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.35, y: 0.4, z: 0.89778095}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &80151792
 GameObject:
   m_ObjectHideFlags: 0
@@ -2864,6 +2973,11 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 80151792}
   m_CullTransparentMesh: 1
+--- !u!4 &84149297 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 166215284884690204, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
+  m_PrefabInstance: {fileID: 60091679}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &93981271
 GameObject:
   m_ObjectHideFlags: 0
@@ -6415,6 +6529,96 @@ MonoBehaviour:
   m_Spacing: {x: 0, y: 0}
   m_Constraint: 0
   m_ConstraintCount: 2
+--- !u!1 &202363088
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 202363091}
+  - component: {fileID: 202363090}
+  - component: {fileID: 202363089}
+  m_Layer: 0
+  m_Name: BattlefieldRoadShoulders
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!23 &202363089
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 202363088}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 0
+  m_ReflectionProbeUsage: 0
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: e32f44c035a6680488cc5725ff1bc1e7, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!33 &202363090
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 202363088}
+  m_Mesh: {fileID: 4300000, guid: d28885b8009d86248b7435f6d20b1b52, type: 2}
+--- !u!4 &202363091
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 202363088}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &203075588
 GameObject:
   m_ObjectHideFlags: 0
@@ -7081,6 +7285,11 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0.83, y: 1.6600001, z: 0}
   m_TimeToStationary: 0.5
+--- !u!4 &228331039 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6971714228331166175, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
+  m_PrefabInstance: {fileID: 44921745}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &231382528
 GameObject:
   m_ObjectHideFlags: 0
@@ -11408,6 +11617,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 1836710697309532279, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
       insertIndex: -1
       addedObject: {fileID: 96427734}
+    - targetCorrespondingSourceObject: {fileID: 6971714228331166175, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 375081775}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 6505539516420013759, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
       insertIndex: -1
@@ -11415,6 +11627,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 6505539516420013759, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
       insertIndex: -1
       addedObject: {fileID: 350595080}
+    - targetCorrespondingSourceObject: {fileID: 6505539516420013759, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 350595082}
   m_SourcePrefab: {fileID: 100100000, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
 --- !u!4 &350595069 stripped
 Transform:
@@ -11502,6 +11717,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!114 &350595082
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 350595079}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21c914583b42001409c6e2acd0832c09, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.DestructibleBuilding
+  _collapseDuration: 1.2
+  _smokeThreshold: 0.5
+  _smokePoint: {fileID: 0}
 --- !u!1 &359684929
 GameObject:
   m_ObjectHideFlags: 0
@@ -12395,6 +12625,73 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 374736531}
   m_CullTransparentMesh: 1
+--- !u!1 &375081774
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 375081775}
+  - component: {fileID: 375081777}
+  - component: {fileID: 375081776}
+  m_Layer: 9
+  m_Name: RubbleCover
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &375081775
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 375081774}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.6272006, y: 0.2, z: -1.6574419}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 446356603}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &375081776
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 375081774}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1
+--- !u!65 &375081777
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 375081774}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.35, y: 0.4, z: 0.89778095}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &377512661
 GameObject:
   m_ObjectHideFlags: 0
@@ -12757,6 +13054,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!4 &389066580 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4774424213321467293, guid: 8996b118fbc361a458372241212c8409, type: 3}
+  m_PrefabInstance: {fileID: 1382715440}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &389524148
 GameObject:
   m_ObjectHideFlags: 0
@@ -13245,6 +13547,7 @@ GameObject:
   - component: {fileID: 410087041}
   - component: {fileID: 410087040}
   - component: {fileID: 410087042}
+  - component: {fileID: 410087043}
   m_Layer: 0
   m_Name: Directional Light
   m_TagString: Untagged
@@ -13294,7 +13597,7 @@ Light:
       e32: 0
       e33: 1
     m_UseCullingMatrixOverride: 0
-  m_Cookie: {fileID: 0}
+  m_Cookie: {fileID: 2800000, guid: 4358442d432b4c647b1269f4c6885c2b, type: 3}
   m_DrawHalo: 0
   m_Flare: {fileID: 0}
   m_RenderMode: 0
@@ -13347,7 +13650,7 @@ MonoBehaviour:
   m_UsePipelineSettings: 1
   m_AdditionalLightsShadowResolutionTier: 2
   m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
+  m_LightCookieSize: {x: 145, y: 145}
   m_LightCookieOffset: {x: 0, y: 0}
   m_SoftShadowQuality: 1
   m_RenderingLayersMask:
@@ -13361,6 +13664,20 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!114 &410087043
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 410087039}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f892f833d47c30145b350418ffdb9878, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Weather.CloudShadowDrift
+  _size: {x: 145, y: 145}
+  _velocity: {x: 0.65, y: 0.32}
 --- !u!1 &412192955
 GameObject:
   m_ObjectHideFlags: 0
@@ -14516,6 +14833,11 @@ PrefabInstance:
 Transform:
   m_CorrespondingSourceObject: {fileID: 4244082946202273156, guid: b3f815ad64ba0db4da4063a2fd575aeb, type: 3}
   m_PrefabInstance: {fileID: 445453413}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &446356603 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6971714228331166175, guid: 035c70c68af1c9f4a98d42a533f21105, type: 3}
+  m_PrefabInstance: {fileID: 350595068}
   m_PrefabAsset: {fileID: 0}
 --- !u!1 &446814698
 GameObject:
@@ -25368,6 +25690,11 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 846412349}
   m_CullTransparentMesh: 1
+--- !u!4 &850399423 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4774424213321467293, guid: 8996b118fbc361a458372241212c8409, type: 3}
+  m_PrefabInstance: {fileID: 1991407596}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &852542820
 GameObject:
   m_ObjectHideFlags: 0
@@ -27103,6 +27430,73 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 914608780}
   m_CullTransparentMesh: 1
+--- !u!1 &914675042
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 914675043}
+  - component: {fileID: 914675045}
+  - component: {fileID: 914675044}
+  m_Layer: 9
+  m_Name: RubbleCover
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &914675043
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 914675042}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.992, y: 0.2, z: -2.3136003}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 84149297}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &914675044
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 914675042}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1
+--- !u!65 &914675045
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 914675042}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.35, y: 0.4, z: 0.9}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &914978806
 GameObject:
   m_ObjectHideFlags: 0
@@ -27675,6 +28069,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7530115433074741423, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 495488759}
+    - targetCorrespondingSourceObject: {fileID: 166215284884690204, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2050078556}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 4734220919914050469, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
       insertIndex: -1
@@ -27682,6 +28079,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 4734220919914050469, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 936030215}
+    - targetCorrespondingSourceObject: {fileID: 4734220919914050469, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 936030217}
   m_SourcePrefab: {fileID: 100100000, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
 --- !u!4 &936030204 stripped
 Transform:
@@ -27769,6 +28169,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!114 &936030217
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 936030214}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21c914583b42001409c6e2acd0832c09, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.DestructibleBuilding
+  _collapseDuration: 1.2
+  _smokeThreshold: 0.5
+  _smokePoint: {fileID: 0}
 --- !u!1 &938837597
 GameObject:
   m_ObjectHideFlags: 0
@@ -28797,6 +29212,96 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 972364569}
   m_CullTransparentMesh: 1
+--- !u!1 &973986036
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 973986039}
+  - component: {fileID: 973986038}
+  - component: {fileID: 973986037}
+  m_Layer: 0
+  m_Name: BattlefieldVisualDetails
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!23 &973986037
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 973986036}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 0
+  m_ReflectionProbeUsage: 0
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: 64060b2ed15d9674b9aae67333570648, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!33 &973986038
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 973986036}
+  m_Mesh: {fileID: 4300000, guid: 4200934178e00694689f02cdbfe67da5, type: 2}
+--- !u!4 &973986039
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 973986036}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &976837207
 GameObject:
   m_ObjectHideFlags: 0
@@ -34184,6 +34689,11 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: -4}
   m_SizeDelta: {x: 240, y: 50}
   m_Pivot: {x: 0.5, y: 1}
+--- !u!4 &1282186714 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 166215284884690204, guid: 12bea80a2ca0e854f8231108b664ba2f, type: 3}
+  m_PrefabInstance: {fileID: 936030203}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1283532224
 GameObject:
   m_ObjectHideFlags: 0
@@ -37050,6 +37560,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 2336249658140136321, guid: 8996b118fbc361a458372241212c8409, type: 3}
       insertIndex: -1
       addedObject: {fileID: 749429992}
+    - targetCorrespondingSourceObject: {fileID: 4774424213321467293, guid: 8996b118fbc361a458372241212c8409, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1905806147}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 4459574803245855195, guid: 8996b118fbc361a458372241212c8409, type: 3}
       insertIndex: -1
@@ -37057,6 +37570,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 4459574803245855195, guid: 8996b118fbc361a458372241212c8409, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1382715452}
+    - targetCorrespondingSourceObject: {fileID: 4459574803245855195, guid: 8996b118fbc361a458372241212c8409, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1382715454}
   m_SourcePrefab: {fileID: 100100000, guid: 8996b118fbc361a458372241212c8409, type: 3}
 --- !u!4 &1382715441 stripped
 Transform:
@@ -37144,6 +37660,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!114 &1382715454
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1382715451}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21c914583b42001409c6e2acd0832c09, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.DestructibleBuilding
+  _collapseDuration: 1.2
+  _smokeThreshold: 0.5
+  _smokePoint: {fileID: 0}
 --- !u!1 &1382876000
 GameObject:
   m_ObjectHideFlags: 0
@@ -43298,6 +43829,73 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.46, z: 0}
   m_TimeToStationary: 0.5
+--- !u!1 &1638383057
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1638383058}
+  - component: {fileID: 1638383060}
+  - component: {fileID: 1638383059}
+  m_Layer: 9
+  m_Name: RubbleCover
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1638383058
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1638383057}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 3.536001, y: 0.2, z: -2.2296019}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 850399423}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1638383059
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1638383057}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1
+--- !u!65 &1638383060
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1638383057}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.35, y: 0.4, z: 0.9}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &1643477405
 GameObject:
   m_ObjectHideFlags: 0
@@ -51783,6 +52381,73 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 1.105, z: 0}
   m_TimeToStationary: 0.5
+--- !u!1 &1905806146
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1905806147}
+  - component: {fileID: 1905806149}
+  - component: {fileID: 1905806148}
+  m_Layer: 9
+  m_Name: RubbleCover
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1905806147
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1905806146}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 3.536001, y: 0.2, z: -2.2296016}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 389066580}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1905806148
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1905806146}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1
+--- !u!65 &1905806149
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1905806146}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.35, y: 0.4, z: 0.9}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &1918179405
 GameObject:
   m_ObjectHideFlags: 0
@@ -53659,6 +54324,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 2336249658140136321, guid: 8996b118fbc361a458372241212c8409, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2082380394}
+    - targetCorrespondingSourceObject: {fileID: 4774424213321467293, guid: 8996b118fbc361a458372241212c8409, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1638383058}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 4459574803245855195, guid: 8996b118fbc361a458372241212c8409, type: 3}
       insertIndex: -1
@@ -53666,6 +54334,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 4459574803245855195, guid: 8996b118fbc361a458372241212c8409, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1991407608}
+    - targetCorrespondingSourceObject: {fileID: 4459574803245855195, guid: 8996b118fbc361a458372241212c8409, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1991407610}
   m_SourcePrefab: {fileID: 100100000, guid: 8996b118fbc361a458372241212c8409, type: 3}
 --- !u!4 &1991407597 stripped
 Transform:
@@ -53753,6 +54424,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
   _grade: 2
+--- !u!114 &1991407610
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1991407607}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21c914583b42001409c6e2acd0832c09, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.DestructibleBuilding
+  _collapseDuration: 1.2
+  _smokeThreshold: 0.5
+  _smokePoint: {fileID: 0}
 --- !u!1 &1992158507
 GameObject:
   m_ObjectHideFlags: 0
@@ -55062,6 +55748,73 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2043796755}
   m_CullTransparentMesh: 1
+--- !u!1 &2050078555
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2050078556}
+  - component: {fileID: 2050078558}
+  - component: {fileID: 2050078557}
+  m_Layer: 9
+  m_Name: RubbleCover
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2050078556
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2050078555}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.992, y: 0.2, z: -2.3136003}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1282186714}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2050078557
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2050078555}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1
+--- !u!65 &2050078558
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2050078555}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.35, y: 0.4, z: 0.9}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &2050948338
 GameObject:
   m_ObjectHideFlags: 0
@@ -57307,3 +58060,5 @@ SceneRoots:
   - {fileID: 988931808}
   - {fileID: 2106589729}
   - {fileID: 1945607559}
+  - {fileID: 973986039}
+  - {fileID: 202363091}

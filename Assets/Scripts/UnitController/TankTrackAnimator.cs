@@ -35,6 +35,8 @@ namespace Strategy.Units
         [SerializeField, Min(.01f)] private float _roadWheelRadius = .306f;
         [SerializeField, Min(.01f)] private float _endWheelRadius = .353f;
         public float TrackHalfWidth => _trackHalfWidth;
+        internal float MarkRearOffset => _trackLength * .36f;
+        internal float MarkWidth => Mathf.Max(.22f, _segmentScale.x * 1.4f);
 
         private readonly List<TrackSegment> _segments = new List<TrackSegment>();
         private Transform _trackRoot;

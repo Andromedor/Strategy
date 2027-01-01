@@ -29,12 +29,22 @@ namespace Strategy.Units
         private Vector3 _lastForward;
         private float _currentSteerAngle;
         private float _wheelbase;
+        private float _rearHalfWidth, _rearOffset;
 
         private void Awake()
         {
             if (_agent == null) _agent = GetComponent<NavMeshAgent>();
             if (_vehicleMotor == null) _vehicleMotor = GetComponent<NavMeshVehicleMotor>();
             BuildWheelVisuals();
+        }
+
+        internal bool TryGetMarkGeometry(out float halfWidth, out float rearOffset, out float width)
+        {
+            var scale = transform.lossyScale;
+            halfWidth = _rearHalfWidth * Mathf.Abs(scale.x);
+            rearOffset = _rearOffset * Mathf.Abs(scale.z);
+            width = Mathf.Max(.2f, _wheelRadius * .65f * Mathf.Abs(scale.x));
+            return halfWidth > .05f;
         }
 
         private void OnEnable()
@@ -46,6 +56,7 @@ namespace Strategy.Units
         private void BuildWheelVisuals()
         {
             _wheels.Clear();
+            _rearHalfWidth = _rearOffset = 0f;
             var seen = new HashSet<Transform>();
             Vector3 rear = Vector3.zero;
             Vector3 front = Vector3.zero;
@@ -60,7 +71,12 @@ namespace Strategy.Units
                     if (wheel == null || !seen.Add(wheel)) continue;
                     var point = transform.InverseTransformPoint(wheel.position);
                     if (steer) { front += point; frontCount++; }
-                    else { rear += point; rearCount++; }
+                    else
+                    {
+                        rear += point;
+                        _rearHalfWidth += Mathf.Abs(point.x);
+                        rearCount++;
+                    }
                     _wheels.Add(new WheelVisual(wheel, point, steer));
                 }
             }
@@ -68,8 +84,11 @@ namespace Strategy.Units
             // Кермовані колеса можуть одночасно бути ведучими.
             AddAxle(_steeringWheels, true);
             AddAxle(_driveWheels, false);
-            if (rearCount == 0 || frontCount == 0) return;
+            if (rearCount == 0) return;
             rear /= rearCount;
+            _rearHalfWidth /= rearCount;
+            _rearOffset = -rear.z;
+            if (frontCount == 0) return;
             front /= frontCount;
             _wheelbase = front.z - rear.z;
             foreach (var wheel in _wheels) wheel.Offset -= rear;

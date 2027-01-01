@@ -1,0 +1,136 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &2373705197081383123
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8759612398630985293}
+  - component: {fileID: 5087528990130034401}
+  m_Layer: 0
+  m_Name: SettlementNavCarve_0
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8759612398630985293
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2373705197081383123}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 2086535050855415826}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!208 &5087528990130034401
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2373705197081383123}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 0
+  m_Extents: {x: 0.29, y: 1.28, z: 0.29}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 1.28, z: 0}
+  m_TimeToStationary: 0.5
+--- !u!1001 &2013539161446957495
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2504215461426906930, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6341966680741314081, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      propertyPath: m_Name
+      value: SettlementTree
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects:
+    - targetCorrespondingSourceObject: {fileID: 505911276417958309, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8759612398630985293}
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 6341966680741314081, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1469950432766391025}
+  m_SourcePrefab: {fileID: 100100000, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+--- !u!4 &2086535050855415826 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 505911276417958309, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+  m_PrefabInstance: {fileID: 2013539161446957495}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &4896176039456194454 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 6341966680741314081, guid: a5e15c85f9f77454ebd015ec55b3a0b3, type: 3}
+  m_PrefabInstance: {fileID: 2013539161446957495}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1469950432766391025
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4896176039456194454}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6c8bb7452d21454ba9792b493c441b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Strategy.Buildings.BattlefieldCover
+  _grade: 1

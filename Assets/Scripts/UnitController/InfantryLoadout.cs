@@ -85,16 +85,19 @@ namespace Strategy.Units
         {
             var squad = unit.Squad;
             bool moving = _motor.CurrentVelocity.sqrMagnitude > .12f;
-            bool canLie = !Staggered && !unit.IsDead && !_requested &&
+            bool fearless = !Staggered && !unit.IsDead && unit.MeleeAdvancePosture;
+            bool canLie = !fearless && !Staggered && !unit.IsDead && !_requested &&
                 (squad == null || (!squad.Locked && squad.Carrier != unit)) &&
                 !(unit.IsAiming && unit.WeaponData && unit.WeaponData.IsMelee) &&
                 Cover != CoverGrade.Interior;
             float pressure = Suppression;
-            Posture = canLie && pressure >= .55f
+            Posture = fearless ? InfantryPosture.Standing : canLie && pressure >= .55f
                 ? moving ? InfantryPosture.Crawling : InfantryPosture.Prone
                 : !moving && (pressure > .2f || Cover != CoverGrade.None)
                     ? InfantryPosture.Crouching : InfantryPosture.Standing;
-            _motor.Mobility = (Wounded ? .62f : 1f) * (Low ? .24f : Mathf.Lerp(1f, .65f, pressure));
+            // Придушення для наступаючого ближника все ще враховується, але не змушує повзти.
+            _motor.Mobility = (Wounded ? .62f : 1f) *
+                (fearless ? Mathf.Lerp(1f, .9f, pressure) : Low ? .24f : Mathf.Lerp(1f, .65f, pressure));
         }
 
         private void SeekShelter()
@@ -282,13 +285,19 @@ namespace Strategy.Units
             if (_held == null || _secondary == null || target == null || Switching) return;
             float active = _combat.WeaponScore(_held.Profile, target);
             float reserve = _combat.WeaponScore(_secondary.Profile, target);
-            if (reserve <= active * 1.08f) return;
+            // Профільний ближник проти піхоти використовує клинок, якщо наказ дозволяє
+            // зблизитися; проти броні чи під час оборони діє звичайна оцінка спорядження.
+            bool preferBlade = _combat.UnitData && _combat.UnitData.IsMelee &&
+                _combat.MeleeAdvanceAllowed && target.GetComponentInParent<UnitCombat>() is { } victim &&
+                victim.UnitData && victim.UnitData.IsInfantry && _held.Profile.IsMelee != _secondary.Profile.IsMelee;
+            if (preferBlade ? _held.Profile.IsMelee : reserve <= active * 1.08f) return;
             var next = _secondary;
             _secondary = _held;
             _secondary.PauseMagazine();
             _secondary.gameObject.SetActive(false);
             _switchReadyAt = Time.time + .3f;
             Equip(next);
+            RefreshMobility(_combat);
         }
 
         private void Equip(InfantryWeapon weapon)

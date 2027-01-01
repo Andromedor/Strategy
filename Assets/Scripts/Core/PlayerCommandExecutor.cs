@@ -94,11 +94,7 @@ namespace Strategy.Core
         public static bool ExecuteAttackTarget(PlayerCommand command)
         {
             Transform target = command.TargetTransform;
-            if (target == null || !target.gameObject.activeInHierarchy ||
-                target.GetComponentInParent<Outpost>() != null ||
-                target.GetComponentInParent<IDamageable>() is not Component damageable ||
-                !IsHostileTarget(command.Team, target) || command.Targets == null ||
-                !FogOfWar.CanSee(command.Team, damageable.transform.position))
+            if (command.Targets == null || !CanAttackTarget(command.Team, target))
                 return false;
 
             BuildCommandUnits(command);
@@ -226,6 +222,17 @@ namespace Strategy.Core
         {
             TeamComponent teamComponent = target != null ? target.GetComponentInParent<TeamComponent>() : null;
             return teamComponent != null && teamComponent.Team == team;
+        }
+
+        internal static bool CanAttackTarget(TeamType sourceTeam, Transform target)
+        {
+            return target && target.gameObject.activeInHierarchy &&
+                target.GetComponentInParent<Outpost>() == null &&
+                target.GetComponentInParent<UnitCombat>() is not { IsDead: true } &&
+                target.GetComponentInParent<BuildingHealth>() is not { IsDead: true } &&
+                target.GetComponentInParent<IDamageable>() is Component damageable &&
+                FogOfWar.CanSee(sourceTeam, damageable.transform.position) &&
+                IsHostileTarget(sourceTeam, target);
         }
 
         private static bool IsHostileTarget(TeamType sourceTeam, Transform target)

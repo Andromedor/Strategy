@@ -1,4 +1,5 @@
 using UnityEngine;
+using Strategy.Presentation;
 
 using Strategy.Core;
 using Strategy.Buildings;
@@ -15,6 +16,7 @@ namespace Strategy.Units
     {
         [Header("Selection Visual")]
         [SerializeField] private GameObject _selectionVisual;
+        private TerrainSelectionRing _selectionRing;
 
         public bool IsSelected { get; private set; }
 
@@ -28,6 +30,8 @@ namespace Strategy.Units
         {
             EventManager.OnUnitSelected -= Select;
             EventManager.OnUnitDeselected -= Deselect;
+            IsSelected = false;
+            HideSelection();
         }
 
         /// <summary>
@@ -64,8 +68,13 @@ namespace Strategy.Units
         /// </summary>
         private void ShowSelection()
         {
-            if (_selectionVisual != null)
-                _selectionVisual.SetActive(true);
+            if (!_selectionRing) _selectionRing = TerrainSelectionRing.Create(transform);
+            if (_selectionRing)
+            {
+                if (_selectionVisual) _selectionVisual.SetActive(false);
+                _selectionRing.gameObject.SetActive(true);
+            }
+            else if (_selectionVisual) _selectionVisual.SetActive(true);
         }
 
         /// <summary>
@@ -73,8 +82,8 @@ namespace Strategy.Units
         /// </summary>
         private void HideSelection()
         {
-            if (_selectionVisual != null)
-                _selectionVisual.SetActive(false);
+            if (_selectionRing) _selectionRing.gameObject.SetActive(false);
+            if (_selectionVisual) _selectionVisual.SetActive(false);
         }
     }
 }

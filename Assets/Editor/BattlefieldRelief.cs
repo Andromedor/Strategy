@@ -77,6 +77,7 @@ public static partial class BattlefieldMapsBuilder
         if(HasRiver(s))BuildRiver(s,root,roads);
         Physics.SyncTransforms();
         InstallWeather(s,roads,plane.GetComponent<Renderer>(),mesh);
+        ApplyTerrainVisuals(s,plane.scene,false);
     }
 
     static readonly Vector2Int[] Directions={Vector2Int.up,Vector2Int.right,Vector2Int.down,Vector2Int.left};
@@ -250,12 +251,10 @@ public static partial class BattlefieldMapsBuilder
             if(profile.TryGet<T>(out var item))return item;
             var added=profile.Add<T>(); AssetDatabase.AddObjectToAsset(added,profile);return added;
         }
-        var bloom=Override<Bloom>();
-        bloom.threshold.Override(1.05f);bloom.intensity.Override(.38f);bloom.scatter.Override(.62f);
-        Override<Tonemapping>().mode.Override(TonemappingMode.ACES);
+        Strategy.Editor.GraphicsSetupEditor.ConfigureAtmosphere(profile);
         var color=Override<ColorAdjustments>();
         color.postExposure.Override(.48f);color.contrast.Override(3);color.saturation.Override(-5);
-        Override<Vignette>().intensity.Override(.17f);
+
         foreach(var c in profile.components)EditorUtility.SetDirty(c);
         EditorUtility.SetDirty(profile);
         volume.sharedProfile=profile;
@@ -308,5 +307,6 @@ public static partial class BattlefieldMapsBuilder
         effects.Configure(Require<Material>(Art+"Aerosol.mat"),Require<Material>(Art+"LightShaft.mat"),
             lamps.ToArray(),roads.Keys.ToArray(),ground,rain,overlay);
         rain.Configure(sun);
+        Strategy.Editor.GraphicsSetupEditor.ConfigureCloudShadow(sun);
     }
 }

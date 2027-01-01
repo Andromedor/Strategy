@@ -25,6 +25,7 @@ namespace Strategy.Save
         public float baseIncomeElapsed;
         public List<UnitSnapshot> units = new();
         public List<SquadSnapshot> squads = new();
+        public List<VehicleSquadAttackSnapshot> vehicleSquadAttacks;
         public List<ResearchSnapshot> research = new();
         public List<GroundWeaponSnapshot> weapons = new();
         public List<BuildingSnapshot> buildings = new();
@@ -103,9 +104,18 @@ namespace Strategy.Save
         public SerializableVector3 goal, outpost;
         public int leader, carrier;
         public int targetUnit = -1, targetBuilding = -1;
+        public string targetSquadId, targetInteriorId;
+        public SerializableVector3 lastKnownTarget;
         public int[] paid;
         public bool[] populatedSlots;
         public float remaining;
+    }
+
+    [Serializable]
+    public struct VehicleSquadAttackSnapshot
+    {
+        public int vehicleIndex, preferredSlot;
+        public string targetSquadId;
     }
 
     [Serializable]

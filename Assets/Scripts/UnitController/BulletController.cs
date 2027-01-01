@@ -21,6 +21,8 @@ namespace Strategy.Units
         private Transform _target;
         private GameObject _owner;
         private TrailRenderer[] _trails;
+        private MeshRenderer _shell;
+        private bool _visible;
         private InfantryTracer _tracer;
         private ShotKind _shot;
         private Vector3 _launch;
@@ -29,8 +31,9 @@ namespace Strategy.Units
         private void Awake()
         {
             _trails = GetComponentsInChildren<TrailRenderer>(true);
-            if (_trails.Length > 0 && TryGetComponent<MeshRenderer>(out var shell))
-                _tracer = new InfantryTracer(shell, _trails[0]);
+            _shell = GetComponent<MeshRenderer>();
+            if (_trails.Length > 0 && _shell)
+                _tracer = new InfantryTracer(_shell, _trails[0]);
         }
 
         private void Update()
@@ -57,14 +60,23 @@ namespace Strategy.Units
             _target = target;
             _owner = owner;
             _spawnTime = Time.time;
-            ClearTrails();
             var unit = owner == null ? null : owner.GetComponent<UnitCombat>();
             // Зброю можна змінити, поки куля в польоті.
             _shot = CombatFxProfile.Classify(unit);
             _pressureMissChance = unit != null ? unit.PressureMissChance : 0f;
             _launch = transform.position;
             _tracer?.Apply(unit != null ? unit.WeaponData : null);
-            SetTrailEmission(true);
+            SetVisible(CombatFx.CanShowProjectile(_launch, owner));
+        }
+
+        private void SetVisible(bool visible)
+        {
+            _visible = visible;
+            // Профіль піхотного трасера окремо керує enabled на сітці кулі.
+            if (_shell) _shell.forceRenderingOff = !visible;
+            if (_trails == null) return;
+            foreach (var trail in _trails)
+                if (trail) CombatFx.SetTrailVisible(trail, visible);
         }
 
         /// <summary>
@@ -86,7 +98,10 @@ namespace Strategy.Units
             }
 
             float step = Time.deltaTime * _speed;
-            transform.position = Vector3.MoveTowards(transform.position, _target.position, step);
+            Vector3 point = Vector3.MoveTowards(transform.position, _target.position, step);
+            transform.position = point;
+            bool visible = CombatFx.CanShowProjectile(point);
+            if (visible != _visible) SetVisible(visible);
 
             if ((transform.position - _target.position).sqrMagnitude <= ImpactDistance * ImpactDistance)
                 TryApplyDamageToTarget(_target);

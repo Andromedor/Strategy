@@ -95,7 +95,7 @@ namespace Strategy.Buildings
             if(planar.sqrMagnitude>.001f)_visualPivot.rotation=Quaternion.LookRotation(planar);
             var fx=CombatFx.InScene();
             var kind=_profile.Role==DefenseRole.Infantry?ShotKind.Rifle:_profile.Role==DefenseRole.Armour?ShotKind.Tank:ShotKind.Artillery;
-            fx.Muzzle(_effectPoint.position,_effectPoint.forward,kind,_profile.Role==DefenseRole.Infantry);
+            fx.Muzzle(_effectPoint.position,_effectPoint.forward,kind,_profile.Role==DefenseRole.Infantry,transform);
             if(_profile.Role==DefenseRole.Area)
             {
                 // Повторно використовуємо аркадний ігровий снаряд та ефект площі Strategy.
@@ -120,7 +120,7 @@ namespace Strategy.Buildings
                 }
             }
             else building.TakeDamage(damage*(_profile.Role==DefenseRole.Infantry?.12f:.65f));
-            if(_streak)
+            if(_streak && CombatFx.CanShowTracer(transform,_effectPoint.position,point))
             {
                 _streak.SetPosition(0,_effectPoint.position);
                 _streak.SetPosition(1,point);

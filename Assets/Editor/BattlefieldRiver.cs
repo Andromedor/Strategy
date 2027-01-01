@@ -58,8 +58,8 @@ public static partial class BattlefieldMapsBuilder
     static Material RiverMaterial(string id,Color color,float roughness)
     {
         var material=GetOrMake(Art+id+".mat",()=>new Material(Shader.Find("Universal Render Pipeline/Lit")));
-        material.SetColor("_BaseColor",color);
-        material.SetFloat("_Smoothness",roughness);
+        if(material.HasProperty("_BaseColor"))material.SetColor("_BaseColor",color);
+        if(material.HasProperty("_Smoothness"))material.SetFloat("_Smoothness",roughness);
         EditorUtility.SetDirty(material);
         return material;
     }
@@ -74,21 +74,7 @@ public static partial class BattlefieldMapsBuilder
         var concrete=RiverMaterial("BridgeConcrete",new Color(.39f,.40f,.39f),.22f);
         var steel=RiverMaterial("BridgeSteel",new Color(.22f,.26f,.28f),.45f);
 
-        // Procedural water texture: long, soft ripples, low contrast, no costly transparency.
-        const int textureSize=128;
-        var ripples=GetOrMake(Art+"IronBasin_WaterRipples.asset",()=>new Texture2D(textureSize,textureSize,TextureFormat.RGBA32,false,true));
-        var colors=new Color32[textureSize*textureSize];
-        for(int j=0;j<textureSize;j++)for(int i=0;i<textureSize;i++)
-        {
-            float u=i/(float)textureSize,v=j/(float)textureSize;
-            float a=.5f+.5f*Mathf.Sin((v*13+Mathf.Sin(u*6.283f))*6.283f);
-            float b=.5f+.5f*Mathf.Sin((v*7-u*2)*6.283f);
-            float shade=.75f+.18f*a+.07f*b;
-            colors[j*textureSize+i]=new Color(shade,shade,shade,1);
-        }
-        ripples.SetPixels32(colors);ripples.wrapMode=TextureWrapMode.Repeat;ripples.Apply();
-        EditorUtility.SetDirty(ripples);
-        water.SetTexture("_BaseMap",ripples);
+        MilitaryWaterEditor.Configure(water);
         var vertices=new List<Vector3>();var uv=new List<Vector2>();var triangles=new List<int>();
         for(int i=0;i<=(int)s.Depth;i++)
         {
@@ -107,7 +93,8 @@ public static partial class BattlefieldMapsBuilder
         var surface=new GameObject("WaterSurface");
         surface.transform.SetParent(parent,false);
         surface.AddComponent<MeshFilter>().sharedMesh=mesh;
-        surface.AddComponent<MeshRenderer>().sharedMaterial=water;
+        var waterRenderer=surface.AddComponent<MeshRenderer>();
+        waterRenderer.sharedMaterial=water;waterRenderer.shadowCastingMode=ShadowCastingMode.Off;
 
         var crossingRows=roads.Keys.Where(k=>k.x==1&&roads.ContainsKey(k+Vector2Int.right))
             .Select(k=>k.y*12f).OrderBy(z=>z).ToArray();

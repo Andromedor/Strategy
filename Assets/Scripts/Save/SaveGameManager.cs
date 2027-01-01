@@ -451,7 +451,6 @@ namespace Strategy.Save
                         if (interior != null && interior.name == saved.id) { interior.RestoreHealth(saved.health); break; }
             RestoreUnits(snapshot);
             RestoreCamera(snapshot);
-            FogOfWar.Active?.RestoreExplored(snapshot.fog);
         }
 
         private void ClearRuntimeObjects()
@@ -596,6 +595,8 @@ namespace Strategy.Save
                     machineGun.RestoreThermalState(saved.machineGunHeat, saved.machineGunCoolingRemaining);
             }
 
+            // Поновлюємо видимість за відновленими позиціями до вибору цілей загонів.
+            FogOfWar.Active?.RestoreExplored(snapshot.fog);
             RestoreSquads(snapshot, restored);
             if (snapshot.weapons == null) return;
             foreach (var saved in snapshot.weapons)

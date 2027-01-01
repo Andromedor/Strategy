@@ -66,6 +66,7 @@ namespace Strategy.Units
             {
                 int interior = NavMesh.GetAreaFromName(Maps.BattlefieldTerrain.InteriorArea);
                 if (interior >= 0) _agent.areaMask &= ~(1 << interior);
+                Maps.RoadNetworkNavigation.ApplyToVehicle(_agent, gameObject.scene);
             }
             _trafficCoordinator = UnitTrafficCoordinator.Ensure(gameObject);
             Suspension = GetComponent<VehicleSuspension>();

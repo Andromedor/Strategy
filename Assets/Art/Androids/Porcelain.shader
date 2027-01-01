@@ -23,13 +23,13 @@ Shader "Strategy/Porcelain"
         TEXTURE2D(_Finish);
         float _FieldRain;
         // Одна сітка може належати різним командам і мати різні пошкодження в одному виклику малювання.
-        UNITY_INSTANCING_BUFFER_START(Appearance)
+        UNITY_INSTANCING_BUFFER_START(UnityPerMaterial)
             UNITY_DEFINE_INSTANCED_PROP(float4, _BaseColor)
             UNITY_DEFINE_INSTANCED_PROP(float4, _Livery)
             UNITY_DEFINE_INSTANCED_PROP(float, _Damage)
             UNITY_DEFINE_INSTANCED_PROP(float, _Blood)
             UNITY_DEFINE_INSTANCED_PROP(float4, _ClothMotion)
-        UNITY_INSTANCING_BUFFER_END(Appearance)
+        UNITY_INSTANCING_BUFFER_END(UnityPerMaterial)
         struct Vertex
         {
             UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -56,7 +56,7 @@ Shader "Strategy/Porcelain"
         };
         float3 Bent(inout Vertex v)
         {
-            float damage = UNITY_ACCESS_INSTANCED_PROP(Appearance, _Damage);
+            float damage = UNITY_ACCESS_INSTANCED_PROP(UnityPerMaterial, _Damage);
             float3 p = v.pos;
             if (v.occlusion.y < -1)
             {
@@ -76,7 +76,7 @@ Shader "Strategy/Porcelain"
             // Вага за довжиною тканини: точка кріплення нерухома, поділ рухається.
             if (v.fabric.x > 0)
             {
-                float4 motion=UNITY_ACCESS_INSTANCED_PROP(Appearance, _ClothMotion);
+                float4 motion=UNITY_ACCESS_INSTANCED_PROP(UnityPerMaterial, _ClothMotion);
                 float wave=sin(motion.z + p.x*15 + p.y*9);
                 float2 shift=(motion.xy + float2(.011*wave,.015*sin(motion.z*.87 + p.z*11+p.x*5))*motion.w)*v.fabric.y;
                 float weight=v.fabric.x;
@@ -113,9 +113,12 @@ Shader "Strategy/Porcelain"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma instancing_options renderinglayer
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
             #pragma multi_compile_fog
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _LIGHT_COOKIES
 
             float Hash(float2 p)
             {
@@ -147,14 +150,21 @@ Shader "Strategy/Porcelain"
                 return (1-smoothstep(-.006,.006,ink))*step(.064,length(p));
             }
 
-            half4 Frag(Surface i) : SV_Target
+            half4 Frag(Surface i
+                #ifdef _WRITE_RENDERING_LAYERS
+                , out uint outRenderingLayers : SV_Target1
+                #endif
+            ) : SV_Target0
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                float damage = UNITY_ACCESS_INSTANCED_PROP(Appearance, _Damage);
-                float blood = UNITY_ACCESS_INSTANCED_PROP(Appearance, _Blood);
+                #ifdef _WRITE_RENDERING_LAYERS
+                    outRenderingLayers = EncodeMeshRenderingLayer();
+                #endif
+                float damage = UNITY_ACCESS_INSTANCED_PROP(UnityPerMaterial, _Damage);
+                float blood = UNITY_ACCESS_INSTANCED_PROP(UnityPerMaterial, _Blood);
                 half3 n = normalize(i.normal);
                 half3 view = GetWorldSpaceNormalizeViewDir(i.world);
-                Light sun = GetMainLight(TransformWorldToShadowCoord(i.world));
+                Light sun = GetMainLight(TransformWorldToShadowCoord(i.world, false), i.world, half4(1,1,1,1), true, false);
                 half3 l = sun.direction;
                 half d = dot(n,l);
                 half band = .4h + .25h*smoothstep(-.33h,.05h,d) + .35h*smoothstep(.08h,.84h,d);
@@ -169,7 +179,7 @@ Shader "Strategy/Porcelain"
                 #ifndef UNITY_COLORSPACE_GAMMA
                     base = SRGBToLinear(base);
                 #endif
-                base = lerp(base,UNITY_ACCESS_INSTANCED_PROP(Appearance, _Livery).rgb,team);
+                base = lerp(base,UNITY_ACCESS_INSTANCED_PROP(UnityPerMaterial, _Livery).rgb,team);
                 half rim = pow(1.h-saturate(dot(n,view)), 3.h);
                 half spec = smoothstep(.87h,.94h,dot(n,SafeNormalize(view+l)));
                 half3 col = base * light;
@@ -268,7 +278,7 @@ Shader "Strategy/Porcelain"
                     col = lerp(col,half3(.014,.009,.012),burn);
                     col += half3(1.6,.25,.025) * (1-smoothstep(.0,.023,abs(scar*damage-.64)));
                 }
-                return half4(MixFog(col*UNITY_ACCESS_INSTANCED_PROP(Appearance, _BaseColor).rgb,i.fog),1);
+                return half4(MixFog(col*UNITY_ACCESS_INSTANCED_PROP(UnityPerMaterial, _BaseColor).rgb,i.fog),1);
             }
             ENDHLSL
         }

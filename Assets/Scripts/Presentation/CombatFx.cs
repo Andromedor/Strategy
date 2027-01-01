@@ -1,4 +1,5 @@
 using Strategy.Core;
+using Strategy.Maps;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -10,9 +11,11 @@ namespace Strategy.Presentation
         private BurstPool _jets, _fragments;
         private ImpactParticles _particles;
         private FieldEffects _field;
+        private int _groundMask;
         private readonly Light[] _lights = new Light[6];
         private readonly float[] _litAt = new float[6];
-        private int _nextLight;
+        readonly float[] _duration = new float[6], _strength = new float[6];
+        private int LightBudget => Application.isMobilePlatform ? 4 : 6;
         private float _releaseAt;
         private int _viewFrame = -1;
         private float _pixelsPerMetre;
@@ -30,6 +33,7 @@ namespace Strategy.Presentation
 
         private void Awake()
         {
+            _groundMask = LayerMask.GetMask("Ground");
             _profile = Resources.Load<CombatFxProfile>("WeaponFX/Combat");
             _jets = new BurstPool(transform, _profile.muzzleJets, .2f, 24);
             _fragments = new BurstPool(transform, _profile.hotFragments, .8f, 40);
@@ -61,10 +65,30 @@ namespace Strategy.Presentation
             return scale * _pixelsPerMetre < 10 * depth;
         }
 
-        // Повертає true, якщо спалах і дим уже повністю відтворені спільними системами.
-        internal bool Muzzle(Vector3 point, Vector3 forward, ShotKind kind, bool machineGun = false)
+        private static bool Visible(Vector3 point) => FogOfWar.CanSee(LocalPlayerContext.LocalTeam, point);
+
+        internal static bool CanShowTracer(Transform source, Vector3 start, Vector3 end) =>
+            source && Visible(source.position) && Visible(start) && Visible(end);
+
+        internal static bool CanShowProjectile(Vector3 position, GameObject launcher = null) =>
+            Visible(position) && (!launcher || Visible(launcher.transform.position));
+
+        internal static void SetTrailVisible(TrailRenderer trail, bool visible)
         {
-            BattleAudio.Emit(BattleAudio.Shot(kind, machineGun), point);
+            // Під час переходу з туману попередні точки не повинні розкрити місце пострілу.
+            trail.Clear();
+            trail.emitting = visible;
+            trail.forceRenderingOff = !visible;
+        }
+
+        // true забороняє додаткові локальні ефекти як для дальніх, так і для прихованих пострілів.
+        internal bool Muzzle(Vector3 point, Vector3 forward, ShotKind kind, bool machineGun = false, Transform source = null)
+        {
+            // Дуло може виступати у видиму клітинку, поки сам стрілець прихований.
+            // Хост окремо перевіряє видимість джерела звуку для кожного одержувача.
+            Vector3 origin = source ? source.position : point;
+            BattleAudio.Emit(BattleAudio.Shot(kind, machineGun), origin);
+            if (!Visible(origin) || !Visible(point)) return true;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return false;
 #endif
@@ -84,14 +108,14 @@ namespace Strategy.Presentation
         internal void Impact(Vector3 point, Vector3 normal, ShotKind kind)
         {
             BattleAudio.Emit(kind == ShotKind.Rifle || kind == ShotKind.Autocannon ? AudioCue.Impact : AudioCue.Explosion, point);
-            if (!Strategy.Maps.FogOfWar.CanSee(LocalPlayerContext.LocalTeam, point)) return;
+            if (!Visible(point)) return;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
 #endif
             var style = _profile.Style(kind);
             if (_field && normal.y > .45f && kind != ShotKind.Rifle &&
                 Physics.Raycast(point + Vector3.up * .4f, Vector3.down, out var ground, .95f,
-                    LayerMask.GetMask("Ground"), QueryTriggerInteraction.Ignore))
+                    _groundMask, QueryTriggerInteraction.Ignore))
                 _field.GroundHit(ground.point, style.impactScale);
             if (IsSmall(point, style.impactScale))
             {
@@ -109,13 +133,14 @@ namespace Strategy.Presentation
         internal void Ricochet(Vector3 point, Vector3 direction)
         {
             BattleAudio.Emit(AudioCue.Ricochet, point);
+            if (!Visible(point)) return;
 #if UNITY_EDITOR
             if (SkipBurstsForProfiling) return;
 #endif
             _particles.Ricochet(point, direction);
         }
 
-        internal void StyleShell(MeshRenderer shell)
+        internal TrailRenderer StyleShell(MeshRenderer shell)
         {
             shell.sharedMaterial = _profile.shell;
             shell.shadowCastingMode = ShadowCastingMode.Off;
@@ -127,25 +152,51 @@ namespace Strategy.Presentation
             trail.endWidth = .02f;
             trail.startColor = new Color(1, .87f, .56f);
             trail.endColor = new Color(1, .38f, .12f, 0);
+            return trail;
         }
 
-        private void LightBlast(Vector3 point, float scale)
+        private void LightBlast(Vector3 point, float scale) =>
+            FlashMuzzle(point, 4.2f*scale, 12f*scale, .19f);
+
+        // Один глобальний ліміт для спалахів гармат і вибухів; ближча подія
+        // замінює найдальшу активну, а не випадкове світло.
+        internal void FlashMuzzle(Vector3 point,float range,float intensity,float duration)
         {
-            int i = _nextLight;
-            _nextLight = (i + 1) % _lights.Length;
-            if (_lights[i] == null)
+            if (!Visible(point)) return;
+            var camera=UnityEngine.Camera.main;
+            Vector3 eye=camera ? camera.transform.position : point;
+            float distance=(point-eye).sqrMagnitude;
+            if(distance>70f*70f)return;
+            int slot=-1;
+            float farthest=distance;
+            int budget=LightBudget;
+            for(int i=0;i<budget;i++)
             {
-                var go = new GameObject("Blast Light");
-                go.transform.SetParent(transform, false);
-                _lights[i] = go.AddComponent<Light>();
-                _lights[i].type = LightType.Point;
-                _lights[i].color = new Color(1, .53f, .16f);
+                if(!_lights[i] || !_lights[i].enabled || Time.time-_litAt[i]>=_duration[i])
+                {slot=i;break;}
+                float existing=(_lights[i].transform.position-eye).sqrMagnitude;
+                if(existing>farthest){farthest=existing;slot=i;}
             }
-            _lights[i].transform.position = point;
-            _lights[i].range = 4.2f * scale;
-            _lights[i].intensity = 12 * scale;
-            _lights[i].enabled = true;
-            _litAt[i] = Time.time;
+            if(slot<0)return;
+            if(!_lights[slot])
+            {
+                var go=new GameObject("Pooled combat flash");
+                go.transform.SetParent(transform,false);
+                var light=go.AddComponent<Light>();
+                light.type=LightType.Point;
+                light.color=new Color(1,.53f,.16f);
+                light.shadows=LightShadows.None;
+                _lights[slot]=light;
+            }
+            var flash=_lights[slot];
+            flash.transform.position=point;
+            flash.range=range;
+            flash.intensity=intensity;
+            flash.enabled=true;
+            _strength[slot]=intensity;
+            _duration[slot]=Mathf.Max(.015f,duration);
+            _litAt[slot]=Time.time;
+            Wake();
         }
 
         private void Wake()
@@ -162,9 +213,9 @@ namespace Strategy.Presentation
             {
                 var light = _lights[i];
                 if (light == null || !light.enabled) continue;
-                float fade = Mathf.Clamp01(1 - (Time.time - _litAt[i]) / .19f);
-                light.intensity = light.range * 2.86f * fade * fade;
-                light.enabled = fade > 0;
+                float fade = Mathf.Clamp01(1 - (Time.time - _litAt[i]) / _duration[i]);
+                light.intensity = _strength[i] * fade * fade;
+                light.enabled = i < LightBudget && fade > 0 && Visible(light.transform.position);
             }
             if (Time.time >= _releaseAt) enabled = false;
         }

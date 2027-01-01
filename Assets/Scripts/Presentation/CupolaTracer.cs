@@ -26,8 +26,13 @@ namespace Strategy.Presentation
             if (forward.sqrMagnitude > 0)
             {
                 var fx = CombatFx.InScene();
-                fx.Muzzle(transform.position, forward, ShotKind.Rifle, true);
+                fx.Muzzle(transform.position, forward, ShotKind.Rifle, true, _weapon.transform);
                 fx.Impact(impact, -forward, ShotKind.Rifle);
+            }
+            if (!CombatFx.CanShowTracer(_weapon.transform, transform.position, impact))
+            {
+                _line.enabled = false;
+                return;
             }
             _line.SetPosition(0, transform.position);
             _line.SetPosition(1, impact);

@@ -245,17 +245,18 @@ namespace Strategy.Tests
                 var rifle = Enum.Parse(Script("Presentation.ShotKind"), "Rifle");
                 var muzzle = fx.GetType().GetMethod("Muzzle", flags);
                 var args = new object[] { Vector3.zero, Vector3.forward, rifle };
-                Assert.AreEqual(true, muzzle.Invoke(fx, args));
+                var muzzleArgs = new object[] { Vector3.zero, Vector3.forward, rifle, false, null };
+                Assert.AreEqual(true, muzzle.Invoke(fx, muzzleArgs));
                 fx.GetType().GetMethod("Impact", flags).Invoke(fx, args);
                 foreach (string layer in new[] { "Impact Flash", "Smoke and dust", "Sparks" })
                     Assert.Positive(fx.transform.Find(layer).GetComponent<ParticleSystem>().particleCount);
                 view.transform.position = Vector3.back * 3;
                 yield return null;
-                Assert.AreEqual(false, muzzle.Invoke(fx, args));
+                Assert.AreEqual(false, muzzle.Invoke(fx, muzzleArgs));
                 view.orthographic = true;
                 view.orthographicSize = 25;
                 yield return null;
-                Assert.AreEqual(true, muzzle.Invoke(fx, args));
+                Assert.AreEqual(true, muzzle.Invoke(fx, muzzleArgs));
             }
             finally
             {
@@ -361,6 +362,54 @@ namespace Strategy.Tests
                 Assert.AreEqual(2, flash.particleCount);
                 Assert.Positive(fire.particleCount);
                 Assert.Greater(smoke.particleCount, 2 * rifleSmoke);
+            }
+            finally { Object.DestroyImmediate(fx.gameObject); }
+        }
+
+        [Test]
+        public void ProjectilesHideLaunchInFogAndStartFreshTrailsOnEnteringVision()
+        {
+            var observer = Spawn("Iris");
+            var gun = Spawn("SelfPropelledArtillery");
+            Team(observer, 0);
+            Team(gun, 1);
+            observer.transform.position = Vector3.zero;
+            var start = gun.transform.position = Vector3.right * 52f;
+            var fog = _scene.AddComponent(Script("Maps.FogOfWar"));
+            Call(fog, "Initialize", new Bounds(Vector3.zero, Vector3.one * 160f), false);
+            var fx = CombatFx();
+            try
+            {
+                var shell = (Component)Script("Units.ArtilleryProjectile").GetMethod("Create")
+                    .Invoke(null, new object[] { start });
+                shell.transform.SetParent(_scene.transform);
+                Call(shell, "Initialize", start, Vector3.zero, 5f, 10f, gun,
+                    gun.GetComponent(Script("Units.TeamComponent")), null, false, 10f, 4f, 1f, 1f, .5f, .5f);
+                var round = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bullet.prefab"),
+                    start, Quaternion.identity, _scene.transform).GetComponent(Script("Units.BulletController"));
+                Call(round, "Initialize", 10f, 0f, observer.transform, gun, 1f);
+                void Check(Component shot, bool visible)
+                {
+                    var trail = shot.GetComponentInChildren<TrailRenderer>();
+                    Assert.AreEqual(!visible, shot.GetComponent<MeshRenderer>().forceRenderingOff);
+                    Assert.AreEqual(!visible, trail.forceRenderingOff);
+                    Assert.AreEqual(visible, trail.emitting);
+                    if (!visible) Assert.AreEqual(0, trail.positionCount);
+                    else for (int i = 0; i < trail.positionCount; i++)
+                        Assert.Less(trail.GetPosition(i).x, 14f);
+                }
+
+                Check(shell, false);
+                Check(round, false);
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance;
+                shell.GetType().GetField("_elapsed", flags).SetValue(shell, 7.5f);
+                shell.GetType().GetMethod("Update", flags).Invoke(shell, null);
+                Assert.Less(shell.transform.position.x, 14f);
+                round.transform.position = Vector3.right * 12f;
+                round.GetType().GetMethod("FlyBullet", flags).Invoke(round, null);
+                Check(shell, true);
+                Check(round, true);
             }
             finally { Object.DestroyImmediate(fx.gameObject); }
         }
@@ -861,7 +910,7 @@ namespace Strategy.Tests
         }
 
         [UnityTest]
-        public IEnumerator ProneRiflemanFiresAndAllModelsLowerTheirMuzzle()
+        public IEnumerator ProneRiflemanFiresAndMeleeModelsRemainStanding()
         {
             var profiles = new[] { "Iris", "Orion", "Lyra", "Vega", "Atlas", "Bastion" };
             var soldiers = profiles.Select(Spawn).ToArray();
@@ -889,9 +938,14 @@ namespace Strategy.Tests
                 foreach (var soldier in soldiers)
                 {
                     var gear = Gear(soldier);
-                    Assert.AreEqual("Prone", Read(gear, "Posture").ToString(), soldier.name);
-                    var muzzle = (Transform)Field(gear, "_muzzle");
-                    Assert.That(muzzle.position.y, Is.InRange(.03f, .98f), soldier.name);
+                    var weapon = Read(Combat(soldier), "WeaponData");
+                    bool melee = (bool)weapon.GetType().GetProperty("IsMelee").GetValue(weapon);
+                    Assert.AreEqual(melee ? "Standing" : "Prone", Read(gear, "Posture").ToString(), soldier.name);
+                    if (!melee)
+                    {
+                        var muzzle = (Transform)Field(gear, "_muzzle");
+                        Assert.That(muzzle.position.y, Is.InRange(.03f, .98f), soldier.name);
+                    }
                 }
                 var rifle = (Component)Read(Gear(soldiers[0]), "Held");
                 var rounds = (int)Read(rifle, "RoundsRemaining");

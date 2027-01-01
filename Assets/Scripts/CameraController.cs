@@ -110,12 +110,23 @@ namespace Strategy.Camera
         {
             BattleTouchInput.Poll();
             Vector2 pan = BattleTouchInput.Pan;
-            float scale = Mathf.Max(transform.position.y, 4f) * 1.6f / Mathf.Max(1, Screen.height);
-            Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
-            Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
-            transform.position -= (right * pan.x + forward * pan.y) * scale;
-            if (Mathf.Abs(BattleTouchInput.Zoom) > .01f)
-                SetZoomHeight(transform.position.y + transform.forward.y * BattleTouchInput.Zoom * scale);
+            float zoom = BattleTouchInput.ZoomFactor;
+            if (!_view || (pan == Vector2.zero && Mathf.Approximately(zoom, 1f))) return;
+
+            // Точка під пальцем або серединою пари залишається під жестом і після масштабування.
+            Vector2 point = BattleTouchInput.Position;
+            var plane = new Plane(Vector3.up, Vector3.zero);
+            var before = _view.ScreenPointToRay(point - pan);
+            if (!plane.Raycast(before, out float previousDistance)) return;
+            if (!Mathf.Approximately(zoom, 1f))
+            {
+                if (_view.orthographic)
+                    _view.orthographicSize = Mathf.Clamp(_view.orthographicSize * zoom, _minZoomHeight, _maxZoomHeight);
+                else SetZoomHeight(transform.position.y * zoom);
+            }
+            var after = _view.ScreenPointToRay(point);
+            if (plane.Raycast(after, out float distance))
+                transform.position += before.GetPoint(previousDistance) - after.GetPoint(distance);
         }
 
         private void HandleStartingBaseSpawned(GameObject baseObject, TeamType team)

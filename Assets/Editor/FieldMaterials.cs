@@ -34,6 +34,7 @@ internal static class FieldMaterials
         enamel.SetTexture("_Coating",Write("FieldPaint",n,n,albedo));
         enamel.SetTexture("_Relief",Write("FieldNormal",n,n,bump,true));
         enamel.SetTexture("_Finish",Write("FieldMask",n,n,packed,true));
+        HQTextureSetup.ApplyMetal(enamel);
         EditorUtility.SetDirty(enamel);
         var lamps=new Color32[512*256];
         for(int y=64;y<128;y++)for(int x=192;x<256;x++)lamps[y*512+x]=new Color(1,.86f,.61f);
@@ -41,6 +42,7 @@ internal static class FieldMaterials
         kit.SetColor("_EmissionColor",new Color(4.5f,3.8f,2.9f));
         kit.globalIlluminationFlags=MaterialGlobalIlluminationFlags.RealtimeDirectEmission;
         kit.EnableKeyword("_EMISSION");
+        HQTextureSetup.ApplyAtlas(kit,"Frontier");
         EditorUtility.SetDirty(kit);
     }
 
@@ -66,7 +68,9 @@ internal static class FieldMaterials
             }
             var loam=new Color(.48f,.395f,.275f);
             var grass=Color.Lerp(tint*.94f,tint*1.35f,InverseLerp(.27f,.72f,noise));
-            float margin=1-SmoothStep(0,1,InverseLerp(0,2.65f,edge+noise*3-1.65f));
+            // Безперервна облямівка доріг у світових координатах, без швів між тайлами.
+            float shoulder=1-SmoothStep(0,1,InverseLerp(.20f,3.35f,edge+(noise-.5f)*1.8f));
+            float margin=Clamp01(.87f*shoulder+.13f*(1-SmoothStep(0,1,InverseLerp(.1f,1.15f,edge))));
             var c=Color.Lerp(grass,loam,Max(.78f*margin,InverseLerp(.39f,.18f,noise)));
             if(river)
             {
@@ -74,7 +78,7 @@ internal static class FieldMaterials
                 var gravel=Color.Lerp(new Color(.24f,.26f,.22f),new Color(.49f,.45f,.34f),InverseLerp(.2f,.75f,noise));
                 c=Color.Lerp(c,gravel,1-SmoothStep(0,1,InverseLerp(5,7.5f,distance)));
             }
-            c*= (.91f+.18f*grain)*(1-.35f*InverseLerp(1.2f,0,edge));
+            c*= (.91f+.18f*grain)*(1-.19f*(1-SmoothStep(0,1,InverseLerp(.10f,1.4f,edge))));
             c.a=1;
             pixels[j*n+i]=c;
         }
@@ -82,6 +86,7 @@ internal static class FieldMaterials
         material.SetTextureScale("_BaseMap",Vector2.one);
         material.SetTexture("_BaseMap",Write(name+"_Soil",n,n,pixels));
         material.SetFloat("_Smoothness",.12f);
+        AntiTilingTerrainSetup.Configure(material);
         EditorUtility.SetDirty(material);
     }
 

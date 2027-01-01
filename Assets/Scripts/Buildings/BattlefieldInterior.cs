@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Strategy.Units;
 using Strategy.Core;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace Strategy.Buildings
 {
@@ -19,14 +20,20 @@ namespace Strategy.Buildings
         [SerializeField] private Vector3 _volumeSize = new Vector3(8f, 3f, 8f);
         [SerializeField, Min(1f)] private float _maxHealth = 300f;
         private float _health, _nextCheck;
+        private int _occupantMask;
         private bool _destroyed;
         private bool[] _originalChildren;
+        private Collider[] _rootColliders;
+        private Renderer[] _rootRenderers;
+        private NavMeshObstacle[] _rootObstacles;
+        private bool[] _colliderEnabled,_rendererEnabled,_obstacleEnabled;
         private BuildingHealth _ownedHealth;
         private TeamComponent _owner;
         private BuildingConstructionState _construction;
+        private DestructibleBuilding _destruction;
         public bool IsOwnedStructure=>_ownedHealth!=null;
         public bool Available=>!IsDestroyed && (!_construction || !_construction.IsUnderConstruction);
-        public bool CanOccupy(TeamType team)=>Available && (!_owner || TeamRelations.AreAllied(team,_owner.Team));
+        public bool CanOccupy(TeamType team)=>Capacity > 0 && Available && (!_owner || TeamRelations.AreAllied(team,_owner.Team));
         public bool CanAttack(TeamType team)=>!IsDestroyed && (!_owner || TeamRelations.AreHostile(team,_owner.Team));
         public bool IsDestroyed => _destroyed || (_ownedHealth && _ownedHealth.IsDead);
         public float CurrentHealth => _ownedHealth ? _ownedHealth.CurrentHealth : _health;
@@ -37,9 +44,21 @@ namespace Strategy.Buildings
         private void Awake()
         {
             _health = _maxHealth;
+            if (_roof) _occupantMask = LayerMask.GetMask("PlayerUnit", "EnemyUnit");
             _ownedHealth = GetComponent<BuildingHealth>();
             _owner = GetComponent<TeamComponent>();
             _construction = GetComponent<BuildingConstructionState>();
+            _destruction = GetComponent<DestructibleBuilding>();
+            if (!_ownedHealth && _destruction) _destruction.Bind(this, _destroyedVisual);
+            _rootColliders = GetComponents<Collider>();
+            _rootRenderers = GetComponents<Renderer>();
+            _rootObstacles = GetComponents<NavMeshObstacle>();
+            _colliderEnabled = new bool[_rootColliders.Length];
+            _rendererEnabled = new bool[_rootRenderers.Length];
+            _obstacleEnabled = new bool[_rootObstacles.Length];
+            for (int i=0;i<_rootColliders.Length;i++) _colliderEnabled[i]=_rootColliders[i].enabled;
+            for (int i=0;i<_rootRenderers.Length;i++) _rendererEnabled[i]=_rootRenderers[i].enabled;
+            for (int i=0;i<_rootObstacles.Length;i++) _obstacleEnabled[i]=_rootObstacles[i].enabled;
             _originalChildren = new bool[transform.childCount];
             for(int i=0;i<_originalChildren.Length;i++) _originalChildren[i]=transform.GetChild(i).gameObject.activeSelf;
         }
@@ -54,6 +73,7 @@ namespace Strategy.Buildings
 
         internal void MarkInterior(int area)
         {
+            if (Capacity == 0 || IsDestroyed) return;
             var zone = new GameObject("Infantry navigation") { layer = LayerMask.NameToLayer("Ground") };
             zone.transform.SetParent(transform, false);
             var volume = zone.AddComponent<Unity.AI.Navigation.NavMeshModifierVolume>();
@@ -67,7 +87,7 @@ namespace Strategy.Buildings
 
         public bool Contains(Vector3 worldPoint)
         {
-            if (!Available) return false;
+            if (Capacity == 0 || !Available) return false;
             Vector3 local = transform.InverseTransformPoint(worldPoint) - _volumeCenter;
             return Mathf.Abs(local.x) <= _volumeSize.x * .5f && Mathf.Abs(local.z) <= _volumeSize.z * .5f;
         }
@@ -90,12 +110,15 @@ namespace Strategy.Buildings
 
         internal bool IsSlotFree(int index,SquadController squad)
         {
-            if(!IsOwnedStructure)return true;
-            Vector3 point=Slot(index);
-            foreach(var unit in UnitCombat.All)
-                if(unit && unit.Squad!=null && unit.Squad!=squad && !unit.IsDead &&
-                    ((unit.SlotDestination-point).sqrMagnitude<.8f ||
-                     (unit.transform.position-point).sqrMagnitude<.8f)) return false;
+            Vector3 point = Slot(index);
+            foreach (var unit in UnitCombat.All)
+            {
+                if (!unit || unit.IsDead || unit.Squad == null || unit.Squad == squad) continue;
+                // Враховуємо зайняті місця і резерви союзників, не розкриваючи майбутню позицію ворога.
+                if ((unit.transform.position - point).sqrMagnitude < .8f ||
+                    ((unit.SlotDestination - point).sqrMagnitude < .8f && TeamRelations.AreAllied(squad.Team, unit.Team)))
+                    return false;
+            }
             return true;
         }
 
@@ -112,7 +135,7 @@ namespace Strategy.Buildings
             if (_roof == null || !Available || Time.time < _nextCheck) return;
             _nextCheck = Time.time + .25f;
             int count = Physics.OverlapBoxNonAlloc(transform.TransformPoint(_volumeCenter), _volumeSize * .5f,
-                Occupants, transform.rotation, LayerMask.GetMask("PlayerUnit", "EnemyUnit"), QueryTriggerInteraction.Ignore);
+                Occupants, transform.rotation, _occupantMask, QueryTriggerInteraction.Ignore);
             bool localInside = false;
             for (int i = 0; i < count; i++)
             {
@@ -132,32 +155,54 @@ namespace Strategy.Buildings
             if (NetworkSessionService.IsReplica) return;
             if (IsDestroyed || damage <= 0f) return;
             if (_ownedHealth){_ownedHealth.TakeDamage(damage);return;}
-            RestoreHealth(_health - damage);
+            ApplyHealth(_health - damage, true);
         }
 
-        public void RestoreHealth(float health)
+        // Відновлення збереження не повторює одноразовий ефект обвалу.
+        public void RestoreHealth(float health) => ApplyHealth(health, false);
+
+        internal void ApplyReplicatedHealth(float health, bool animate) => ApplyHealth(health, animate);
+
+        private void ApplyHealth(float health, bool animate)
         {
-            if (_ownedHealth){_ownedHealth.SetCurrentHealthForLoad(health);return;}
+            if (_ownedHealth) { _ownedHealth.SetCurrentHealthForLoad(health); return; }
             _health = Mathf.Clamp(health, 0f, _maxHealth);
             if (_health > 0f)
             {
-                if (!_destroyed) return;
-                _destroyed = false;
-                if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.RefreshRoutes();
-                for (int i=0; i<transform.childCount && i<_originalChildren.Length; i++)
-                    transform.GetChild(i).gameObject.SetActive(_originalChildren[i]);
-                foreach (var collider in GetComponents<Collider>()) collider.enabled = true;
+                if (_destroyed)
+                {
+                    _destroyed = false;
+                    for (int i = 0; i < transform.childCount && i < _originalChildren.Length; i++)
+                        transform.GetChild(i).gameObject.SetActive(_originalChildren[i]);
+                    for (int i=0;i<_rootColliders.Length;i++) if(_rootColliders[i]) _rootColliders[i].enabled=_colliderEnabled[i];
+                    for (int i=0;i<_rootRenderers.Length;i++) if(_rootRenderers[i]) _rootRenderers[i].enabled=_rendererEnabled[i];
+                    for (int i=0;i<_rootObstacles.Length;i++) if(_rootObstacles[i]) _rootObstacles[i].enabled=_obstacleEnabled[i];
+                    if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.RefreshRoutes();
+                }
+                if (_destruction)
+                {
+                    if (animate) _destruction.OnHealthChanged(_health, _maxHealth);
+                    else _destruction.RestoreVisual(_health, _maxHealth);
+                }
                 return;
             }
-            if (_destroyed) return;
+            if (_destroyed)
+            {
+                if (!animate && _destruction) _destruction.RestoreVisual(0, _maxHealth);
+                return;
+            }
+            if (_destruction) _destruction.PrepareCollapse(animate);
             _destroyed = true;
-            if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.RefreshRoutes();
-            // Залишки декору не блокують ігровий прохід.
+            // Авторитетна смерть миттєва: немає зайняття, цілей або старих NavMeshObstacle.
             foreach (Transform child in transform)
                 if (_destroyedVisual == null || child.gameObject != _destroyedVisual)
                     child.gameObject.SetActive(false);
-            foreach (var collider in GetComponents<Collider>()) collider.enabled = false;
+            foreach (var collider in _rootColliders) if(collider) collider.enabled = false;
+            foreach (var renderer in _rootRenderers) if(renderer) renderer.enabled = false;
+            foreach (var obstacle in _rootObstacles) if(obstacle) obstacle.enabled = false;
             if (_destroyedVisual != null) _destroyedVisual.SetActive(true);
+            if (_destruction) _destruction.GameplayDestroyed(animate);
+            if (Maps.BattlefieldTerrain.Active) Maps.BattlefieldTerrain.Active.RefreshRoutes();
         }
     }
 }

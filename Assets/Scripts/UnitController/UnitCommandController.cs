@@ -7,7 +7,6 @@ using Strategy.Maps;
 using Strategy.UI;
 using UnityEngine;
 using UnityEngine.AI;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using SelectionDragBoxUI = Strategy.UI.SelectionDragBoxUI;
 
@@ -44,9 +43,11 @@ namespace Strategy.Units
         private readonly List<GameObject> _commandTargetBuffer = new();
         private UnitPathQuery _moveQuery;
         private UnityEngine.Camera _camera;
-        private int _outpostZoneMask;
-        private Texture2D _captureCursor;
-        private bool _captureCursorActive;
+        private int _outpostZoneMask, _buildingMask;
+        private Texture2D _captureCursor, _attackCursor;
+        private ContextCursor _contextCursor;
+        private RaycastHit[] _commandHits = new RaycastHit[32];
+        private enum ContextCursor { None, Capture, Attack }
         private Vector3 _startPoint;
         private Vector2 _dragStartScreenPoint;
         private Vector2 _dragCurrentScreenPoint;
@@ -87,6 +88,7 @@ namespace Strategy.Units
         {
             _camera = GetComponent<UnityEngine.Camera>();
             _outpostZoneMask = LayerMask.GetMask("OutpostZone");
+            _buildingMask = LayerMask.GetMask("Building");
             _selections ??= new List<GameObject>();
 
             if (_destinationBlockerMask.value == 0)
@@ -104,7 +106,7 @@ namespace Strategy.Units
             EventManager.OnUnitDestroyed -= RemoveDestroyedSelection;
             EventManager.OnBuildingDestroyed -= RemoveDestroyedSelection;
             CancelSelectionPress();
-            SetCaptureCursor(false);
+            SetContextCursor(ContextCursor.None);
         }
 
         private void Update()
@@ -119,7 +121,7 @@ namespace Strategy.Units
             if (mouse == null || InGamePauseMenuUI.IsOpen || BuildingPlacementManager.ConsumesWorldClick)
             {
                 if (_isSelectionPressActive) CancelSelectionPress();
-                SetCaptureCursor(false);
+                SetContextCursor(ContextCursor.None);
                 return;
             }
 
@@ -145,7 +147,7 @@ namespace Strategy.Units
                     if (released) EndSelection();
                 }
             }
-            UpdateCaptureCursor();
+            UpdateContextCursor();
         }
 
         /// <summary>Копіює поточний живий вибір у наданий список, не відкриваючи внутрішню колекцію для змін ззовні.</summary>
@@ -221,26 +223,32 @@ namespace Strategy.Units
             PublishSelectionChanged();
         }
 
-        /// <summary>Кидає промінь від позиції правого кліку до шарів ворогів та землі, направляючи до відповідного обробника — атаки або переміщення.</summary>
         private void UpdateTouch()
         {
             BattleTouchInput.Poll();
-            SetCaptureCursor(false);
-            if (BattleTouchInput.Cancelled || BattleTouchInput.Command)
+            SetContextCursor(ContextCursor.None);
+            if (BattleTouchInput.Cancelled || BuildingPlacementManager.ConsumesWorldClick ||
+                InGamePauseMenuUI.IsOpen || BattleTouchInput.Panning)
             {
-                CancelSelectionPress();
-                if (BattleTouchInput.Command && _selections.Count > 0 &&
-                    !BuildingPlacementManager.ConsumesWorldClick)
-                    ControlUnits();
+                if (_isSelectionPressActive) CancelSelectionPress();
                 return;
             }
-            if (BattleTouchInput.Pressed) StartSelectionPress();
-            if (BattleTouchInput.Held && _isSelectionPressActive) UpdateSelectionPress();
-            if (BattleTouchInput.Released)
+            if (BattleTouchInput.Tap || BattleTouchInput.Command)
             {
-                if (_isSelectionPressActive) UpdateSelectionPress();
-                EndSelection();
+                if (_isSelectionPressActive) CancelSelectionPress();
+                _isCtrlSelectionPress = false;
+                if (BattleTouchInput.Command && _selections.Count > 0)
+                    ControlUnits();
+                else if (!HandleClickSelection()) return;
+                // SelectionManager обробляє лише ті відпускання, які не стали наказом або вибором.
+                _lastHandledLeftReleaseFrame = Time.frameCount;
+                return;
             }
+            if (!BattleTouchInput.BoxSelection) return;
+            if (BattleTouchInput.Pressed) StartSelectionPress();
+            if (!_isSelectionPressActive) return;
+            if (BattleTouchInput.Held || BattleTouchInput.Released) UpdateSelectionPress();
+            if (BattleTouchInput.Released) EndSelection();
         }
 
         private void ControlUnits()
@@ -256,10 +264,10 @@ namespace Strategy.Units
                 return;
             }
 
-            bool attackMove = IsCtrlPressed();
+            bool attackMove = !BattleTouchInput.Enabled && IsCtrlPressed();
             if (TryRaycastInterior(ray, out BattlefieldInterior interior))
             {
-                if (_selections.Exists(IsSquad)) DispatchOrder(PlayerCommandType.AttackMove, interior.Center);
+                if (HasCommandableCombatSelection(true)) DispatchOrder(PlayerCommandType.AttackMove, interior.Center);
                 else if (!interior.IsOwnedStructure) DispatchAttackCommand(interior.transform);
                 return;
             }
@@ -281,7 +289,7 @@ namespace Strategy.Units
         private bool TryRaycastCaptureZone(Ray ray, out OutpostCaptureZone zone)
         {
             zone = null;
-            if (!_selections.Exists(IsSquad) ||
+            if (!HasCommandableCombatSelection(true) ||
                 !Physics.Raycast(ray, out var hit, 1000f, _outpostZoneMask, QueryTriggerInteraction.Collide))
                 return false;
             zone = hit.collider.GetComponentInParent<OutpostCaptureZone>();
@@ -289,41 +297,81 @@ namespace Strategy.Units
                 zone.CanTake(LocalPlayerContext.LocalTeam);
         }
 
-        private void UpdateCaptureCursor()
+        private void UpdateContextCursor()
         {
-            bool attackMove = IsCtrlPressed();
-            bool show = Application.isFocused && !attackMove && !_isSelectionPressActive &&
-                !BuildingPlacementManager.ConsumesWorldClick &&
-                (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()) &&
-                _camera && _camera.pixelRect.Contains((BattleTouchInput.Enabled ? BattleTouchInput.Position : Mouse.current.position.ReadValue())) &&
-                TryCreateMouseRay(out var ray) && TryRaycastCaptureZone(ray, out _) &&
-                !TryRaycastAttackTarget(ray, out _) && !TryRaycastInterior(ray, out _);
-            SetCaptureCursor(show);
+            Mouse mouse = Mouse.current;
+            ContextCursor cursor = ContextCursor.None;
+            if (Application.isFocused && mouse != null && !_isSelectionPressActive &&
+                !BuildingPlacementManager.ConsumesWorldClick && _camera &&
+                _camera.pixelRect.Contains(mouse.position.ReadValue()) &&
+                !BattleInputGuard.IsOverUi(mouse.position.ReadValue()) &&
+                HasCommandableCombatSelection() && TryCreateMouseRay(out var ray))
+            {
+                if (TryRaycastAttackTarget(ray, out _)) cursor = ContextCursor.Attack;
+                else if (!IsCtrlPressed() && TryRaycastCaptureZone(ray, out _) &&
+                    !TryRaycastInterior(ray, out _)) cursor = ContextCursor.Capture;
+            }
+            SetContextCursor(cursor);
         }
 
-        private void SetCaptureCursor(bool show)
+        private void SetContextCursor(ContextCursor cursor)
         {
-            if (_captureCursorActive == show) return;
-            _captureCursorActive = show;
-            if (show)
+            if (_contextCursor == cursor) return;
+            _contextCursor = cursor;
+            if (cursor == ContextCursor.Capture)
             {
                 if (!_captureCursor) _captureCursor = CreateCaptureCursor();
-                Cursor.SetCursor(_captureCursor, new Vector2(1,1), CursorMode.Auto);
+                Cursor.SetCursor(_captureCursor, new Vector2(1, 1), CursorMode.Auto);
+            }
+            else if (cursor == ContextCursor.Attack)
+            {
+                if (!_attackCursor) _attackCursor = CreateAttackCursor();
+                Cursor.SetCursor(_attackCursor, new Vector2(16, 16), CursorMode.Auto);
             }
             else Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
         }
+
+        private static Texture2D CreateAttackCursor()
+        {
+            const int size = 32;
+            var pixels = new Color32[size * size];
+            var outline = new Color32(16, 24, 30, 255);
+            var orange = new Color32(255, 112, 73, 255);
+            var white = new Color32(244, 249, 250, 255);
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = Mathf.Abs(x - 15.5f), dy = Mathf.Abs(y - 15.5f);
+                float radius = Mathf.Sqrt(dx * dx + dy * dy);
+                bool outerTick = dx < 2.5f && dy > 7.5f && dy < 15f ||
+                                 dy < 2.5f && dx > 7.5f && dx < 15f;
+                bool tick = dx < 1.5f && dy > 8.5f && dy < 14f ||
+                            dy < 1.5f && dx > 8.5f && dx < 14f;
+                if (radius >= 9f && radius <= 13f || outerTick) pixels[y * size + x] = outline;
+                if (radius >= 10f && radius <= 12f || tick) pixels[y * size + x] = orange;
+                if (dx < 1.5f && dy < 1.5f) pixels[y * size + x] = outline;
+                if (dx < .6f && dy < .6f) pixels[y * size + x] = white;
+            }
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                { name = "Attack Cursor", filterMode = FilterMode.Point };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            return texture;
+        }
+
 
         private void OnApplicationFocus(bool focused)
         {
             if (focused) return;
             CancelSelectionPress();
-            SetCaptureCursor(false);
+            SetContextCursor(ContextCursor.None);
         }
 
         private void OnDestroy()
         {
-            SetCaptureCursor(false);
+            SetContextCursor(ContextCursor.None);
             if (_captureCursor) Destroy(_captureCursor);
+            if (_attackCursor) Destroy(_attackCursor);
         }
 
         private static Texture2D CreateCaptureCursor()
@@ -360,12 +408,24 @@ namespace Strategy.Units
             texture.Apply(false,false);
             return texture;
         }
-        private static bool TryRaycastInterior(Ray ray, out BattlefieldInterior interior)
+        private int RaycastCommandTargets(Ray ray, int mask)
+        {
+            // Переповнений буфер не гарантує наявності найближчого колайдера.
+            int count;
+            while ((count = Physics.RaycastNonAlloc(ray, _commandHits, 1000f, mask,
+                       QueryTriggerInteraction.Collide)) == _commandHits.Length)
+                System.Array.Resize(ref _commandHits, _commandHits.Length * 2);
+            return count;
+        }
+
+        private bool TryRaycastInterior(Ray ray, out BattlefieldInterior interior)
         {
             interior = null;
             float closest = float.PositiveInfinity;
-            foreach (var hit in Physics.RaycastAll(ray, 1000f, LayerMask.GetMask("Building"), QueryTriggerInteraction.Collide))
+            int count = RaycastCommandTargets(ray, _buildingMask);
+            for (int i = 0; i < count; i++)
             {
+                var hit = _commandHits[i];
                 var candidate = hit.collider.GetComponentInParent<BattlefieldInterior>();
                 if (candidate == null || !candidate.CanOccupy(LocalPlayerContext.LocalTeam) ||
                     !FogOfWar.CanSee(LocalPlayerContext.LocalTeam, candidate.Center) || hit.distance >= closest) continue;
@@ -374,9 +434,6 @@ namespace Strategy.Units
             }
             return interior != null;
         }
-
-        private static bool IsSquad(GameObject unit) =>
-            unit && unit.TryGetComponent(out UnitCombat member) && member.Squad != null;
 
         private void DispatchOrder(PlayerCommandType type, Vector3 position = default, Transform target = null)
         {
@@ -400,57 +457,46 @@ namespace Strategy.Units
         private bool TryRaycastAttackTarget(Ray ray, out Transform target)
         {
             target = null;
-            int attackMask = _enemyMask.value | LayerMask.GetMask("Building");
+            int attackMask = _enemyMask.value | _buildingMask;
 
             if (attackMask == 0)
                 return false;
 
-            RaycastHit[] hits = Physics.RaycastAll(
-                ray,
-                1000f,
-                attackMask,
-                QueryTriggerInteraction.Collide);
-
+            int count = RaycastCommandTargets(ray, attackMask);
             float closestDistance = float.MaxValue;
-
-            for (int i = 0; i < hits.Length; i++)
+            for (int i = 0; i < count; i++)
             {
-                Transform candidate = hits[i].transform;
-
-                if (!IsAttackableTarget(candidate) || hits[i].distance >= closestDistance)
+                if (_commandHits[i].distance >= closestDistance) continue;
+                Transform candidate = _commandHits[i].collider.transform;
+                if (!IsAttackableTarget(candidate))
                     continue;
-
                 target = candidate;
-                closestDistance = hits[i].distance;
+                closestDistance = _commandHits[i].distance;
             }
-
             return target != null;
+        }
+
+        private bool HasCommandableCombatSelection(bool requireSquad = false)
+        {
+            for (int i = 0; i < _selections.Count; i++)
+            {
+                var selection = _selections[i];
+                if (selection && selection.TryGetComponent(out UnitCombat combat) && !combat.IsDead &&
+                    combat.Team == LocalPlayerContext.LocalTeam && combat.Squad?.Locked != true &&
+                    (!requireSquad || combat.Squad != null))
+                    return true;
+            }
+            return false;
         }
 
         private bool IsAttackableTarget(Transform target)
         {
-            if (target == null || target.GetComponentInParent<Outpost>() != null)
+            var team = LocalPlayerContext.LocalTeam;
+            if (!HasCommandableCombatSelection() || !PlayerCommandExecutor.CanAttackTarget(team, target))
                 return false;
-
-            if (target.GetComponentInParent<IDamageable>() is not Component damageable ||
-                !FogOfWar.CanSee(LocalPlayerContext.LocalTeam, damageable.transform.position))
-                return false;
-
-            ITeam targetTeam = target.GetComponentInParent<ITeam>();
-
-            if (targetTeam == null)
-                return false;
-
-            for (int i = 0; i < _selections.Count; i++)
-            {
-                GameObject selection = _selections[i];
-                UnitCombat combat = selection != null ? selection.GetComponent<UnitCombat>() : null;
-
-                if (combat != null && TeamRelations.AreHostile(combat.Team, targetTeam.Team))
-                    return true;
-            }
-
-            return false;
+            // Нейтральну будівлю піхота займає, техніка може обстріляти її.
+            return target.GetComponentInParent<BattlefieldInterior>() is not { } interior ||
+                !interior.CanOccupy(team) || !HasCommandableCombatSelection(true);
         }
 
         /// <summary>
@@ -840,7 +886,7 @@ namespace Strategy.Units
             if (!BattleTouchInput.Enabled && BattleInputGuard.IsOverUi(_dragStartScreenPoint)) return;
             _dragCurrentScreenPoint = _dragStartScreenPoint;
             _hasDragStartGroundPoint = RaycastToGround(out _startPoint);
-            _isCtrlSelectionPress = IsCtrlPressed();
+            _isCtrlSelectionPress = !BattleTouchInput.Enabled && IsCtrlPressed();
             _isSelectionPressActive = true;
         }
 
@@ -1103,10 +1149,28 @@ namespace Strategy.Units
                 return true;
             }
 
+            if (BattleTouchInput.Enabled && HasCommandableCombatSelection() && !TappedFriendlyFlag(ray))
+            {
+                ControlUnits();
+                return true;
+            }
+
             if (!_isCtrlSelectionPress)
                 DeselectAll();
 
             return false;
+        }
+
+        private bool TappedFriendlyFlag(Ray ray)
+        {
+            // Тригер охоплює всю зону. З виділеним загоном відкриваємо панель лише біля прапора.
+            if (!Physics.Raycast(ray, out var hit, 1000f, _outpostZoneMask, QueryTriggerInteraction.Collide) ||
+                hit.collider.GetComponentInParent<OutpostCaptureZone>() is not { } zone ||
+                !zone.Point || zone.Point.Owner != LocalPlayerContext.LocalTeam) return false;
+            Vector2 flag = _camera.WorldToScreenPoint(zone.Flag);
+            float radius = BattleTouchInput.DragThreshold * 2f;
+            return (BattleTouchInput.Position - flag).sqrMagnitude <= radius * radius &&
+                !TryRaycastAttackTarget(ray, out _);
         }
 
         private bool TryFindClickedUnit(Ray ray, out GameObject unit)

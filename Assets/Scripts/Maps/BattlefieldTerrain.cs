@@ -53,7 +53,10 @@ namespace Strategy.Maps
             var terrain = ground.gameObject.AddComponent<BattlefieldTerrain>();
             terrain.Initialize(root, ground, width, depth);
             if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
                 ground.gameObject.AddComponent<Presentation.CraterSoil>().Bind(terrain);
+                Presentation.CraterPoolManager.Bind(terrain, root);
+            }
         }
 
         void Initialize(Transform root, MeshCollider ground, int width, int depth)
@@ -119,8 +122,17 @@ namespace Strategy.Maps
 
         public bool Strike(Vector3 point, bool artillery)
         {
-            if (!CanStrike(point, artillery)) return false;
-            Apply(new Vector4(Mathf.Round(point.x), 0, Mathf.Round(point.z), artillery ? 3.25f : 2.35f));
+            float radius = artillery ? 3.25f : 2.35f;
+            if (!CanStrike(point, artillery))
+            {
+                // На захищеній дорозі — лише слід вибуху, без деформації, укриття чи оновлення NavMesh.
+                // Звичайна воронка нижче вже створює власну декаль через SoilChanged.
+                if (RoadNetworkNavigation.IsProtected(point, radius + .75f, gameObject.scene) ||
+                    Presentation.FieldEffects.IsPaved(point))
+                    Presentation.CraterPoolManager.SpawnCrater(point, radius);
+                return false;
+            }
+            Apply(new Vector4(Mathf.Round(point.x), 0, Mathf.Round(point.z), radius));
             return true;
         }
 
@@ -130,6 +142,7 @@ namespace Strategy.Maps
             float radius = artillery ? 3.25f : 2.35f;
             if (_craters.TryGetValue(key, out var old) && old.w >= radius) return false;
             var center = new Vector3(key.x, 0, key.y);
+            if (RoadNetworkNavigation.IsProtected(center, radius + .75f, gameObject.scene)) return false;
             if (Mathf.Abs(key.x) + radius + 1 >= _width * .5f || Mathf.Abs(key.y) + radius + 1 >= _depth * .5f)
                 return false;
             float limit = (radius + .75f) * (radius + .75f);

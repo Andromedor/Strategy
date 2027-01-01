@@ -18,9 +18,23 @@ namespace Strategy.Presentation
         [SerializeField] Renderer _soil;
         [SerializeField] Mesh _fogSurface;
         [SerializeField] Rain _weather;
-        const int Capacity=768, MaxRainDrops=8192;
+        const int Capacity=768, ImpactCapacity=256, AmbientCapacity=Capacity-ImpactCapacity, MaxRainDrops=8192;
         const float RainCellSize=3f, RainCeiling=19f;
         readonly HashSet<Vector2Int> _asphalt=new();
+        private static FieldEffects _active;
+        public static bool IsPaved(Vector3 point) => RoadNetworkNavigation.IsPaved(point) || _active &&
+            _active._asphalt.Contains(new Vector2Int(Mathf.RoundToInt(point.x / 12), Mathf.RoundToInt(point.z / 12)));
+
+        public static void EmitCollapseDust(Vector3 point, float scale)
+        {
+            if (_active) _active.GroundHit(point, scale);
+        }
+
+        public static void EmitBuildingSmoke(Vector3 point, float scale)
+        {
+            if (_active && _active._buffer != null && _active.Visible(point))
+                _active.EmitSmoke(point, Mathf.Clamp(scale, .25f, 2f), 3, false);
+        }
         readonly Vector4[] _seeds=new Vector4[Capacity*3];
         readonly Light[] _lights=new Light[6];
         readonly float[] _scores=new float[6];
@@ -35,7 +49,7 @@ namespace Strategy.Presentation
         UnityEngine.Camera _view;
         Texture _visibility;
         float _next, _till, _wet=-1;
-        int _write, _cursor, _quality;
+        int _ambientWrite, _impactWrite, _cursor, _quality, _groundMask, _ambientScan;
         bool _changed;
         public Bounds GroundBounds=>_soil.bounds;
 
@@ -118,12 +132,16 @@ namespace Strategy.Presentation
         void OnEnable()
         {
             _view=GetComponent<UnityEngine.Camera>();
+            _active=this;
             _groundBlock=new MaterialPropertyBlock();
             _particles=new MaterialPropertyBlock();
             _asphalt.Clear();
             if(_roads!=null)_asphalt.UnionWith(_roads);
             _wet=-1;
-            if(!SystemInfo.supportsComputeShaders || !_aerosol || !_shaft)return;
+            // Деякі мобільні GPU мають compute, але не дозволяють читати буфер у вершинному шейдері.
+            if (!SystemInfo.supportsComputeShaders || SystemInfo.maxComputeBufferInputsVertex < 1 ||
+                !_aerosol || !_aerosol.shader.isSupported || !_shaft || !_shaft.shader.isSupported) return;
+            _groundMask = LayerMask.GetMask("Ground");
             _buffer=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity*3,16);
             _changed=true;
             _particles.SetBuffer("_Spawn",_buffer);
@@ -144,6 +162,7 @@ namespace Strategy.Presentation
 
         void OnDisable()
         {
+            if (_active == this) _active = null;
             _buffer?.Dispose();_buffer=null;
             foreach(var spot in _lights)if(spot)Destroy(spot.gameObject);
             foreach(var shaft in _shafts)if(shaft)Destroy(shaft.gameObject);
@@ -155,40 +174,78 @@ namespace Strategy.Presentation
             if(_soil)_soil.SetPropertyBlock(null);
         }
 
-        bool Visible(Vector3 p)
+        bool InView(Vector3 p,float range,float margin)
         {
-            if((p-transform.position).sqrMagnitude>10000 || !FogOfWar.CanSee(LocalPlayerContext.LocalTeam,p))return false;
+            if((p-transform.position).sqrMagnitude>range*range)return false;
             var at=_view.WorldToViewportPoint(p);
-            return at.z>0 && at.x>-.07f && at.x<1.07f && at.y>-.07f && at.y<1.07f;
+            return at.z>0 && at.x>=-margin && at.x<=1+margin && at.y>=-margin && at.y<=1+margin;
+        }
+
+        bool Visible(Vector3 p) => InView(p,100f,.07f) && FogOfWar.CanSee(LocalPlayerContext.LocalTeam,p);
+
+        // Пил рухомої техніки не може витіснити частинки щойно здійсненого вибуху.
+        private int NextSeed(bool impact)
+        {
+            if (impact)
+            {
+                int index=AmbientCapacity+_impactWrite;
+                _impactWrite=(_impactWrite+1)%ImpactCapacity;
+                return index*3;
+            }
+            int ambient=_ambientWrite;
+            _ambientWrite=(_ambientWrite+1)%AmbientCapacity;
+            return ambient*3;
         }
 
         // Кільцевий буфер обмежує пам'ять навіть для одночасних влучань.
-        void Emit(Vector3 p,float scale,int count,bool impact)
+        int Emit(Vector3 p,float scale,int count,bool impact)
         {
-            bool paved=_asphalt.Contains(new Vector2Int(Mathf.RoundToInt(p.x/12),Mathf.RoundToInt(p.z/12)));
+            if(count<=0)return 0;
+            bool paved=IsPaved(p);
             float wet=_weather.Strength;
             if(paved && !impact){scale*=.55f;count=Mathf.Max(1,count/2);}
-            var tint=Color.Lerp(paved?new Color(.34f,.34f,.32f):new Color(.54f,.37f,.19f),
-                new Color(.52f,.71f,.83f),wet);
+            // Сухий ґрунт піднімає теплий пил; бруківка майже не пилить,
+            // вологий ґрунт дає коротку темнішу бризку замість білої хмари.
+            float grass=Mathf.PerlinNoise((p.x+187)*.062f,(p.z+305)*.062f);
+            var soil=Color.Lerp(new Color(.52f,.34f,.18f),new Color(.38f,.42f,.25f),grass);
+            var tint=Color.Lerp(paved?new Color(.34f,.34f,.32f):soil,
+                paved?new Color(.41f,.51f,.57f):new Color(.31f,.25f,.18f),wet);
             float born=Time.timeSinceLevelLoad;
             for(int i=0;i<count;i++)
             {
-                int j=_write*3;
+                int j=NextSeed(impact);
                 _seeds[j]=new Vector4(p.x,p.y+.12f,p.z,born);
                 _seeds[j+1]=new Vector4(scale,impact?1:0,wet,paved?1:0);
                 _seeds[j+2]=tint;
-                _write=(_write+1)%Capacity;
             }
 #if UNITY_EDITOR
             Emitted+=count;
 #endif
             _changed=true;
-            _till=born+2.1f;
+            _till=Mathf.Max(_till,born+2.1f);
+            return count;
+        }
+
+        // Вихлоп і дим будівель використовують лише атмосферну частину GPU-буфера.
+        private int EmitSmoke(Vector3 point,float scale,int count,bool engine)
+        {
+            if(count<=0)return 0;
+            float born = Time.timeSinceLevelLoad;
+            for (int i=0;i<count;i++)
+            {
+                int j = NextSeed(false);
+                _seeds[j]=new Vector4(point.x,point.y,point.z,born);
+                _seeds[j+1]=new Vector4(scale,engine?2f:3f,0,0);
+                _seeds[j+2]=engine?new Color(.37f,.36f,.34f,.24f):new Color(.19f,.18f,.16f,.38f);
+            }
+            _changed=true;
+            _till=Mathf.Max(_till,born+3.2f);
+            return count;
         }
 
         public void GroundHit(Vector3 p,float scale)
         {
-            if(_buffer==null)return;
+            if(_buffer==null || !_weather)return;
             if(Visible(p))Emit(p,Mathf.Clamp(scale,.45f,1.7f),_quality>0?48:18,true);
         }
 
@@ -212,26 +269,70 @@ namespace Strategy.Presentation
             foreach(var p in _poles)Consider(p,Vector3.down,budget);
             var units=UnitCombat.All;
             int count=Mathf.Min(units.Count,_quality>0?120:60);
+            int remaining=_quality>0?36:24;
+            float ambientDistance=_quality>0?80f:68f;
+            int resume=-1;
+            _ambientScan=(_ambientScan+1)%40;
             for(int i=0;i<count;i++)
             {
                 if(_cursor>=units.Count)_cursor=0;
-                var u=units[_cursor++];
+                int unitIndex=_cursor++;
+                var u=units[unitIndex];
                 if(!u || u.IsDead || !u.isActiveAndEnabled || !u.UnitData)continue;
                 var tr=u.transform;var p=tr.position;
                 if(!Visible(p))continue;
                 bool foot=u.UnitData.IsInfantry;
-                if(!foot && u.TryGetComponent<NavMeshVehicleMotor>(out _))
+                NavMeshVehicleMotor motor=null;
+                if(!foot && u.TryGetComponent(out motor))
                     Consider(tr.TransformPoint(0,.95f,2.36f),(tr.forward-Vector3.up*.21f).normalized,budget,tr);
+                // Далі лише атмосфера в межах реального кадру і дальності деталізації.
+                if(remaining<=0 || !InView(p,ambientDistance,0))continue;
+
                 var agent=u.Navigation;
-                if(!agent || !agent.isActiveAndEnabled || !agent.isOnNavMesh || agent.velocity.sqrMagnitude<.7f)continue;
-                if(foot)Emit(p-tr.forward*.23f,.19f,1,false);
-                else
+                bool moving=agent && agent.isActiveAndEnabled && agent.isOnNavMesh && agent.velocity.sqrMagnitude>=.7f;
+                TankTrackAnimator tracks=null;
+                if(!foot)u.TryGetComponent(out tracks);
+                float halfWidth=tracks?tracks.TrackHalfWidth:1.08f;
+                float rear=tracks?tracks.MarkRearOffset:1.35f;
+                if(!foot && !tracks && moving && u.TryGetComponent<WheeledVehicleAnimator>(out var wheels) &&
+                   wheels.TryGetMarkGeometry(out float wheelOffset,out float rearAxle,out _))
                 {
-                    var back=p-tr.forward*1.72f;
-                    Emit(back+tr.right*1.08f,.54f,4,false);
-                    Emit(back-tr.right*1.08f,.54f,4,false);
+                    halfWidth=wheelOffset;rear=rearAxle;
                 }
+
+                if(moving && foot)
+                    remaining-=Emit(p-tr.forward*.23f,.19f,1,false);
+                else if(moving)
+                {
+                    Vector3 back=p-tr.forward*rear;
+                    float strength=Mathf.InverseLerp(.7f,6f,agent.velocity.magnitude);
+                    float scale=Mathf.Lerp(.24f,.58f,strength);
+                    int dust=Mathf.Max(1,Mathf.RoundToInt(Mathf.Lerp(1,_quality>0?4:2,strength)));
+                    Vector3 left=back+tr.right*halfWidth,right=back-tr.right*halfWidth;
+                    if(remaining>0 && Physics.Raycast(left+Vector3.up*2f,Vector3.down,out var leftHit,5f,_groundMask,QueryTriggerInteraction.Ignore))
+                        remaining-=Emit(leftHit.point,scale,Mathf.Min(dust,remaining),false);
+                    if(remaining>0 && Physics.Raycast(right+Vector3.up*2f,Vector3.down,out var rightHit,5f,_groundMask,QueryTriggerInteraction.Ignore))
+                        remaining-=Emit(rightHit.point,scale,Mathf.Min(dust,remaining),false);
+                }
+
+                // На холостому ходу дим подається фазами, тільки рухомі мотори — кожну вибірку.
+                if(remaining>0 && motor)
+                {
+                    float speed=motor.CurrentVelocity.magnitude;
+                    bool running=speed>.7f || moving;
+                    if(running || (unitIndex+_ambientScan)%(_quality>0?8:5)==0)
+                    {
+                        int exhaust=Mathf.Min(remaining,running && _quality>0?2:1);
+                        remaining-=EmitSmoke(tr.TransformPoint(0,.85f,-rear-.35f),
+                            Mathf.Lerp(.22f,.52f,Mathf.InverseLerp(0,6,speed)),exhaust,true);
+                    }
+                }
+                if(remaining==0 && resume<0)resume=_cursor;
             }
+            // Коли бюджет витрачено, наступний прохід починається з іншої групи,
+            // навіть якщо цей прохід продовжив пошук найближчих фар.
+            if(resume>=0)_cursor=resume;
+
 #if UNITY_EDITOR
             LightCount=0;
 #endif
@@ -281,6 +382,9 @@ namespace Strategy.Presentation
             _particles.SetVector("_Field",new Vector4(bounds.min.x,bounds.min.z,1/bounds.size.x,1/bounds.size.z));
             _particles.SetFloat("_Masked",_visibility?1:0);
             _particles.SetFloat("_Clock",Time.timeSinceLevelLoad);
+            bool depth=_view.TryGetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>(out var cameraData)
+                && cameraData.requiresDepthTexture;
+            _particles.SetFloat("_UseSoftDepth",depth?1:0);
             _spray.enabled=Time.timeSinceLevelLoad<_till;
             if(_spray.enabled)_spray.SetPropertyBlock(_particles);
             if(_worldRain)

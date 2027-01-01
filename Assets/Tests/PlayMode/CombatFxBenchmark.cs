@@ -102,7 +102,8 @@ namespace Strategy.Tests
                     profile.FindProperty("_maxHealth").floatValue = 100000;
                     profile.ApplyModifiedPropertiesWithoutUndo();
                 }
-                foreach (int count in new[] { 100, 250, 500 })
+                int[] counts = Environment.GetEnvironmentVariable("STRATEGY_FX_BENCH_COUNTS") == "100" ? new[] { 100 } : new[] { 100, 250, 500 };
+                foreach (int count in counts)
                 {
                     var formation = new GameObject("Formation");
                     formation.transform.SetParent(root.transform);

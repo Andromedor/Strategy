@@ -11,11 +11,12 @@ Shader "Strategy/Aerosol"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             StructuredBuffer<float4> _Spawn;
             TEXTURE2D(_Vision); SAMPLER(sampler_Vision);
             float4 _Field, _RainGrid, _RainLayer;
-            float _Masked,_Clock,_Rain,_RainDensity;
-            struct V { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; half4 tint:COLOR0; };
+            float _Masked,_Clock,_Rain,_RainDensity,_UseSoftDepth;
+            struct V { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; float4 screen:TEXCOORD1; float eye:TEXCOORD2; half4 tint:COLOR0; };
             float rand(float v){return frac(sin(v*53.59+7.72)*7437.37);}
             V Vert(float3 card:POSITION)
             {
@@ -59,7 +60,8 @@ Shader "Strategy/Aerosol"
                 }
                 float4 anchor=_Spawn[k*3], s=_Spawn[k*3+1];
                 float age=_Clock-anchor.w;
-                float life=lerp(.72,1.68,s.y)*(.68+.5*seed)*(1-.38*s.z);
+                bool smoke=s.y>1.5;
+                float life=smoke?lerp(1.7,2.65,seed):lerp(.72,1.68,s.y)*(.68+.5*seed)*(1-.38*s.z);
                 if(s.x==0 || age<0 || age>life){o.pos=float4(2,2,2,1);return o;}
                 float t=age/life;
                 float angle=rand(k+789)*6.283;
@@ -68,22 +70,38 @@ Shader "Strategy/Aerosol"
                 float grit=step(.68,seed)*s.y;
                 float speed=s.x*(.3+seed)*(1+s.y*3);
                 float3 p=anchor.xyz;
-                p.xz+=radial*speed*(1-exp(-age*2))*.73;
-                p.y+=lerp(s.x*t*(1.3+seed),s.x*(.7+2*s.y)*4*t*(1-t),max(grit,hard));
-                p.x-=age*.38;
+                if(smoke)
+                {
+                    p.xz+=radial*s.x*(.15+.65*t)+float2(-.25,.08)*age;
+                    p.y+=s.x*(1.4+seed)*age;
+                }
+                else
+                {
+                    p.xz+=radial*speed*(1-exp(-age*2))*.73;
+                    p.y+=lerp(s.x*t*(1.3+seed),s.x*(.7+2*s.y)*4*t*(1-t),max(grit,hard));
+                    p.x-=age*.38;
+                }
                 float2 cell=(p.xz-_Field.xy)*_Field.zw;
                 float mask=SAMPLE_TEXTURE2D_LOD(_Vision,sampler_Vision,cell,0).a*_Masked;
-                float size=lerp(.45+1.26*t,.095,max(grit,hard))*s.x;
+                float size=smoke?s.x*(.42+1.7*t):lerp(.45+1.26*t,.095,max(grit,hard))*s.x;
                 float3 view=TransformWorldToView(p);
-                view.xy+=q*size*float2(1,lerp(.7,1.7,hard));
+                view.xy+=q*size*float2(1,smoke?1.1:lerp(.7,1.7,hard));
                 o.pos=mul(UNITY_MATRIX_P,float4(view,1));
-                o.tint=half4(_Spawn[k*3+2].rgb*(.73+seed*.4),
-                    (1-step(.12,mask))*(1-t)*(1-t)*lerp(.31,.88,max(grit,hard)));
+                o.screen=ComputeScreenPos(o.pos);
+                o.eye=max(0,-view.z);
+                float alpha=smoke?_Spawn[k*3+2].a*(1-t)*(1-t)*smoothstep(0,.12,t):
+                    (1-t)*(1-t)*lerp(.31,.88,max(grit,hard));
+                o.tint=half4(_Spawn[k*3+2].rgb*(.73+seed*.4),(1-step(.12,mask))*alpha);
                 return o;
             }
             half4 Frag(V i):SV_Target
             {
                 half fade=saturate(1-dot(i.uv,i.uv));
+                if(_UseSoftDepth>.5 && i.eye>0 && i.screen.w>0)
+                {
+                    float depth=LinearEyeDepth(SampleSceneDepth(i.screen.xy/i.screen.w),_ZBufferParams);
+                    fade*=saturate((depth-i.eye)*2.5);
+                }
                 return half4(i.tint.rgb,i.tint.a*fade*fade);
             }
             ENDHLSL

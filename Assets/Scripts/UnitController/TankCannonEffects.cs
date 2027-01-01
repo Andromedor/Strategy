@@ -21,11 +21,9 @@ namespace Strategy.Units
 
         private ParticleSystem _muzzleFlash;
         private ParticleSystem _smoke;
-        private Light _muzzleLight;
         private bool _infantry;
         private UnitCombat _weapon;
         private Coroutine _recoilCoroutine;
-        private Coroutine _lightCoroutine;
         private Vector3 _gunRestLocalPosition;
         private bool _hasGunRestPosition;
 
@@ -37,7 +35,6 @@ namespace Strategy.Units
         private void OnDestroy()
         {
             // Після відділення моделі її дуло може пережити бойовий компонент.
-            if (_muzzleLight != null) _muzzleLight.enabled = false;
             if (_muzzleFlash != null) _muzzleFlash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             if (_smoke != null) _smoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
@@ -58,15 +55,14 @@ namespace Strategy.Units
         }
 
         /// <summary>
-        /// Запускає спалахи систем частинок дула та диму, починає корутину відкату гармати,
-        /// та спалахує підсвітку дула (якщо увімкнено). Будь-який поточний відкат/світло перезапускається.
+        /// Відкат гармати не залежить від видимості спалаху й доступності спільного пулу світла.
         /// </summary>
         public void PlayShotEffect()
         {
             EnsureReady();
 
-            bool compact = _muzzle != null &&
-                CombatFx.InScene().Muzzle(_muzzle.position, _muzzle.forward, CombatFxProfile.Classify(_weapon));
+            var fx = _muzzle ? CombatFx.InScene() : null;
+            bool compact = !fx || fx.Muzzle(_muzzle.position, _muzzle.forward, CombatFxProfile.Classify(_weapon), source: transform);
 
             if (!compact && _muzzleFlash != null)
                 _muzzleFlash.Emit(_flashParticles);
@@ -82,18 +78,12 @@ namespace Strategy.Units
                 _recoilCoroutine = StartCoroutine(PlayRecoil());
             }
 
-            if (!compact && _useMuzzleLight && _muzzleLight != null)
-            {
-                if (_lightCoroutine != null)
-                    StopCoroutine(_lightCoroutine);
-
-                _lightCoroutine = StartCoroutine(FlashMuzzleLight());
-            }
+            if (!compact && _useMuzzleLight)
+                fx.FlashMuzzle(_muzzle.position,_infantry?1.45f:4f,_infantry?2.2f:8f,.045f);
         }
 
         /// <summary>
-        /// Ліниво ініціалізує всі об'єкти під час виконання: записує позицію спокою гармати, створює
-        /// системи частинок спалаху та диму, та за потреби створює точкове світло дула.
+        /// Підтримує призначення дула як у префабі, так і після створення зброї.
         /// </summary>
         private void EnsureReady()
         {
@@ -115,9 +105,6 @@ namespace Strategy.Units
 
             if (_smoke == null)
                 _smoke = CreateSmoke();
-
-            if (_useMuzzleLight && _muzzleLight == null)
-                _muzzleLight = CreateMuzzleLight();
         }
 
         /// <summary>
@@ -131,6 +118,7 @@ namespace Strategy.Units
             ParticleSystem.MainModule main = particles.main;
             main.loop = false;
             main.playOnAwake = false;
+            main.maxParticles = 50;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = _infantry ? new ParticleSystem.MinMaxCurve(.035f, .057f) : new ParticleSystem.MinMaxCurve(.035f, .08f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(2.6f, 4.6f);
@@ -170,6 +158,7 @@ namespace Strategy.Units
             ParticleSystem.MainModule main = particles.main;
             main.loop = false;
             main.playOnAwake = false;
+            main.maxParticles = 50;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = _infantry ? new ParticleSystem.MinMaxCurve(.22f, .4f) : new ParticleSystem.MinMaxCurve(.45f, .9f);
             main.startSpeed = _infantry ? new ParticleSystem.MinMaxCurve(.55f, 1.35f) : new ParticleSystem.MinMaxCurve(.75f, 3.35f);
@@ -239,27 +228,6 @@ namespace Strategy.Units
             return particles;
         }
 
-        /// <summary>
-        /// Створює помаранчеве точкове світло у позиції дула, спочатку вимкнене, готове для
-        /// корутини FlashMuzzleLight.
-        /// </summary>
-        private Light CreateMuzzleLight()
-        {
-            GameObject lightObject = new GameObject("Muzzle Light");
-            lightObject.layer = gameObject.layer;
-            lightObject.transform.SetParent(_muzzle, false);
-            lightObject.transform.localPosition = Vector3.zero;
-            lightObject.transform.localRotation = Quaternion.identity;
-
-            Light light = lightObject.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.color = new Color(1f, 0.62f, 0.18f);
-            light.range = _infantry ? 1.45f : 4f;
-            light.intensity = 0f;
-            light.enabled = false;
-
-            return light;
-        }
 
         /// <summary>
         /// Корутина, що миттєво переміщує гармату до позиції відкату за _recoilBackDuration, потім
@@ -309,17 +277,5 @@ namespace Strategy.Units
             _gun.localPosition = to;
         }
 
-        /// <summary>
-        /// Корутина, що вмикає підсвітку дула на повну інтенсивність на 45 мс, потім вимикає її.
-        /// </summary>
-        private IEnumerator FlashMuzzleLight()
-        {
-            _muzzleLight.enabled = true;
-            _muzzleLight.intensity = _infantry ? 2.2f : 8f;
-            yield return new WaitForSeconds(0.045f);
-            _muzzleLight.intensity = 0f;
-            _muzzleLight.enabled = false;
-            _lightCoroutine = null;
-        }
     }
 }

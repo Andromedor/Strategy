@@ -155,7 +155,7 @@ namespace Strategy.Units
                            BattlefieldInterior.FindForTeam(_squad.Goal, _squad.Team) == null;
             foreach (var unit in _squad.Members)
             {
-                if (unit == null) continue;
+                if (unit == null || unit.IsChargingMelee) continue;
                 var agent = unit.Navigation;
                 if (!agent || !agent.isOnNavMesh || agent.pathPending) continue;
                 var offset = unit.transform.position - center;

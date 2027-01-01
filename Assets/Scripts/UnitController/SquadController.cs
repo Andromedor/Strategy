@@ -18,6 +18,8 @@ namespace Strategy.Units
         private float _nextCheck;
         private bool _regroup, _engaged;
         private BattlefieldInterior _assignedInterior;
+        internal SquadController TargetSquad { get; private set; }
+        internal Vector3 LastKnownTarget => _lastTarget;
         public string Id { get; internal set; } = Guid.NewGuid().ToString("N");
         public SquadData Data { get; }
         public TeamType Team { get; }
@@ -195,10 +197,78 @@ namespace Strategy.Units
         public bool Attack(Transform target)
         {
             if (Locked || !Leader || !target) return false;
-            if (Order == SquadOrder.Attack && Target == target) return true;
+            var enemy = target.GetComponentInParent<UnitCombat>();
+            var enemySquad = enemy ? enemy.Squad : null;
+            if (enemy && enemy.IsDead) return false;
+            if (Order == SquadOrder.Attack && Target == target && TargetSquad == enemySquad) return true;
             Begin(SquadOrder.Attack, target.position);
-            Target = target;
+            TargetSquad = enemySquad;
+            Target = enemy ? enemy.transform : target;
             Approach();
+            return true;
+        }
+
+        // Команда спрямована на загін, а не на одного бійця. Не шукаємо невидимих противників.
+        internal UnitCombat FindVisibleMember(TeamType observer, Vector3 origin, Transform preferred = null)
+        {
+            if (!TeamRelations.AreHostile(observer, Team)) return null;
+            UnitCombat nearest = null;
+            float best = float.PositiveInfinity;
+            foreach (var member in Members)
+            {
+                if (!member || member.IsDead || !member.gameObject.activeInHierarchy ||
+                    !TeamRelations.AreHostile(observer, member.Team) ||
+                    !FogOfWar.CanSee(observer, member.transform.position)) continue;
+                if (member.transform == preferred) return member;
+                float distance = (member.transform.position - origin).sqrMagnitude;
+                if (distance >= best) continue;
+                nearest = member;
+                best = distance;
+            }
+            return nearest;
+        }
+
+        internal void RestoreSquadAttack(SquadController enemySquad, Transform preferred, Vector3 lastKnown)
+        {
+            if (Locked || !Leader || enemySquad == null || enemySquad.Count == 0 ||
+                !TeamRelations.AreHostile(Team, enemySquad.Team)) return;
+            var member = enemySquad.FindVisibleMember(Team, Leader.transform.position, preferred);
+            if (member) { Attack(member.transform); return; }
+            Begin(SquadOrder.Attack, lastKnown);
+            TargetSquad = enemySquad;
+            _lastTarget = lastKnown;
+            _formation.Arrange(lastKnown);
+        }
+
+        private bool RefreshSquadAttack()
+        {
+            if (TargetSquad.Count == 0 || !TeamRelations.AreHostile(Team, TargetSquad.Team))
+            {
+                Begin(SquadOrder.Idle, Leader.transform.position);
+                return false;
+            }
+            var next = TargetSquad.FindVisibleMember(Team, Leader.transform.position, Target);
+            if (!next)
+            {
+                // Пам'ятаємо наказ та останню видиму позицію, але не стежимо за рухом у тумані.
+                if (!ReferenceEquals(Target, null) || _regroup)
+                {
+                    Target = null;
+                    Goal = _lastTarget;
+                    _assignedInterior = BattlefieldInterior.FindForTeam(Goal, Team);
+                    foreach (var member in Members) if (member) member.ClearSquadTarget();
+                    _formation.Face(Goal);
+                    _formation.Arrange(Goal);
+                }
+                return false;
+            }
+            if (Target != next.transform)
+            {
+                Target = next.transform;
+                _formation.Face(Target.position);
+                Approach();
+                return false;
+            }
             return true;
         }
 
@@ -333,6 +403,7 @@ namespace Strategy.Units
             Order = order;
             Goal = goal;
             Target = null;
+            TargetSquad = null;
             _assignedInterior = null;
             _regroup = _engaged = false;
             _formation.Face(goal);
@@ -376,11 +447,17 @@ namespace Strategy.Units
             }
             if (Order == SquadOrder.Attack)
             {
-                if (!Target || !Target.gameObject.activeInHierarchy ||
-                    Target.GetComponentInParent<ITeam>() is not { } other || !TeamRelations.AreHostile(Team, other.Team))
+                if (TargetSquad != null)
+                {
+                    if (RefreshSquadAttack() && (_regroup || (Target.position - _lastTarget).sqrMagnitude > 2.25f))
+                        Approach();
+                }
+                else if (!Target || !Target.gameObject.activeInHierarchy)
                     Begin(SquadOrder.Idle, Leader.transform.position);
                 else if (!FogOfWar.CanSee(Team, Target.position))
                     Move(_lastTarget, true);
+                else if (!PlayerCommandExecutor.CanAttackTarget(Team, Target))
+                    Begin(SquadOrder.Idle, Leader.transform.position);
                 else if (_regroup || (Target.position - _lastTarget).sqrMagnitude > 2.25f) Approach();
             }
             else if (Order == SquadOrder.AttackMove)

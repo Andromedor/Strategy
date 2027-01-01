@@ -41,6 +41,7 @@ namespace Strategy.Units
 
         private Coroutine _attackCoroutine;
         private Transform _manualAttackTarget;
+        private SquadController _manualAttackSquad;
         private Transform _currentAttackTarget;
         private Transform _aimTarget;
         private Transform _cachedColliderTarget;
@@ -56,7 +57,9 @@ namespace Strategy.Units
         internal void ClearSquadTarget()
         {
             _manualAttackTarget = _aimTarget = null;
+            _manualAttackSquad = null;
             _hasPlayerMoveCommand = false;
+            EventManager.RaiseUnitAttackTargetChanged(gameObject, null);
             _loadout?.CancelPickup();
             StopAttack();
         }
@@ -71,6 +74,19 @@ namespace Strategy.Units
             return weapon.Damage * modifier * (Role != null ? Role.Skill(weapon.Weapon) : 1f) * Squad.Equipment.Multiplier(weapon);
         }
         internal Transform AimTarget => _aimTarget;
+
+        // Ближній боєць може ігнорувати придушення під час наступу, але не самовільно
+        // покидати прапор, утримання позиції, відступ або звичайний наказ руху.
+        internal bool MeleeAdvanceAllowed => Squad == null
+            ? !_hasPlayerMoveCommand || _manualAttackTarget != null
+            : Squad.Order == SquadOrder.Attack ||
+              (Squad.Stance == SquadStance.Aggressive &&
+               Squad.Order is SquadOrder.Idle or SquadOrder.AttackMove);
+        internal bool MeleeAdvancePosture => WeaponData != null && WeaponData.IsMelee &&
+            (MeleeAdvanceAllowed || Squad == null || (Squad.Stance == SquadStance.Aggressive &&
+             Squad.Order == SquadOrder.Move));
+        private bool CanChargeMelee => MeleeAdvanceAllowed && WeaponData != null && WeaponData.IsMelee;
+        internal bool IsChargingMelee => CanChargeMelee && _aimTarget != null;
 
         internal float WeaponScore(UnitData weapon, Transform target)
         {
@@ -138,6 +154,10 @@ namespace Strategy.Units
         }
 
         private UnitPathQuery _attackQuery;
+        private Transform _incompleteMeleeTarget;
+        private Vector3 _incompleteMeleeGoal;
+        private float _nextIncompleteMeleeRetry;
+        private const float IncompleteMeleeRetryDelay = .65f;
         private LayerMask _targetMask;
         private const float AttackPositionSampleRadius = 4f;
         private bool _hasPlayerMoveCommand;
@@ -157,6 +177,7 @@ namespace Strategy.Units
         public bool IsDead => _health != null && _health.IsDead;
         public bool IsAiming => _aimTarget != null || _currentAttackTarget != null;
         internal Transform ManualAttackTarget => _manualAttackTarget;
+        internal SquadController ManualAttackSquad => _manualAttackSquad;
         internal Transform NetworkAimTarget => _aimTarget != null ? _aimTarget : _currentAttackTarget;
         internal void ApplyNetworkAim(Transform target) => _aimTarget = target;
 
@@ -247,7 +268,11 @@ namespace Strategy.Units
         public void SetManualAttackTarget(Transform target)
         {
             if (_loadout != null) _loadout.CancelPickup();
+            var victim = target ? target.GetComponentInParent<UnitCombat>() : null;
+            if (victim) target = victim.transform;
+            _manualAttackSquad = Squad == null && victim ? victim.Squad : null;
             _manualAttackTarget = target;
+            _hasPlayerMoveCommand = false;
 
             if (IsTargetValid(target))
             {
@@ -257,6 +282,31 @@ namespace Strategy.Units
             }
 
             EventManager.RaiseUnitAttackTargetChanged(gameObject, target);
+        }
+
+        internal void RestoreManualSquadTarget(SquadController enemy, int preferredSlot)
+        {
+            if (Squad != null || enemy == null || !TeamRelations.AreHostile(Team, enemy.Team)) return;
+            var preferred = preferredSlot >= 0 && preferredSlot < enemy.Members.Length
+                ? enemy.Members[preferredSlot] : null;
+            var visible = enemy.FindVisibleMember(Team, transform.position, preferred ? preferred.transform : null);
+            if (visible) SetManualAttackTarget(visible.transform);
+            else _manualAttackSquad = enemy;
+        }
+
+        private void RefreshManualSquadTarget()
+        {
+            if (_manualAttackSquad == null || Squad != null) return;
+            if (_manualAttackSquad.Count == 0 || !TeamRelations.AreHostile(Team, _manualAttackSquad.Team))
+            {
+                SetManualAttackTarget(null);
+                return;
+            }
+            var next = _manualAttackSquad.FindVisibleMember(Team, transform.position, _manualAttackTarget);
+            Transform newTarget = next ? next.transform : null;
+            if (ReferenceEquals(newTarget, _manualAttackTarget)) return;
+            _manualAttackTarget = newTarget;
+            EventManager.RaiseUnitAttackTargetChanged(gameObject, newTarget);
         }
 
         /// <summary>
@@ -322,6 +372,7 @@ namespace Strategy.Units
                 return;
 
             _manualAttackTarget = null;
+            _manualAttackSquad = null;
             _aimTarget = null;
             StopAttack();
 
@@ -345,6 +396,7 @@ namespace Strategy.Units
             if (_hasPlayerMoveCommand && HasReachedPlayerMoveDestination())
                 _hasPlayerMoveCommand = false;
 
+            RefreshManualSquadTarget();
             bool hasManualTarget = IsTargetValid(_manualAttackTarget);
             Transform target = hasManualTarget ? _manualAttackTarget : FindAutoTarget();
 
@@ -365,6 +417,25 @@ namespace Strategy.Units
                 return;
             }
             float distance = Vector3.Distance(transform.position, ContactPoint(target));
+
+            if (CanChargeMelee)
+            {
+                _aimTarget = target;
+                _lastTargetTime = Time.time;
+                if (distance > AttackRange)
+                {
+                    StopAttack();
+                    MoveToAttackRange(target);
+                    return;
+                }
+
+                // Бійці дотримуються дистанції удару, а не продовжують іти до слота загону.
+                if (_agent != null && _agent.enabled && _agent.isOnNavMesh && (_agent.hasPath || _agent.pathPending))
+                    _agent.ResetPath();
+                if (AimAtTarget(target)) StartAttackIfNeeded(target);
+                else StopAttack();
+                return;
+            }
 
             if (hasManualTarget && distance > AttackRange)
             {
@@ -478,6 +549,7 @@ namespace Strategy.Units
         {
             int count;
             float scanRange = _loadout != null ? _loadout.MaximumRange : AttackRange;
+            if (CanChargeMelee) scanRange = Mathf.Max(scanRange, 12f);
             // Спільний буфер використовується послідовно в основному потоці. При переповненні
             // повторюємо запит, щоб порядок колайдерів не приховав пріоритетну ціль.
             while (true)
@@ -517,6 +589,17 @@ namespace Strategy.Units
                 closestTarget = target;
             }
 
+            // При атаці з рухом стрільці можуть першими побачити ворога й зупинити стрій.
+            // Ближник підхоплює видиму ціль загону замість того, щоб стояти поза радіусом удару.
+            if (!closestTarget && CanChargeMelee && Squad != null && Squad.Order == SquadOrder.AttackMove)
+                foreach (var member in Squad.Members)
+                {
+                    if (!member || member == this || !IsTargetValid(member.AimTarget)) continue;
+                    float distanceSqr = (member.AimTarget.position - transform.position).sqrMagnitude;
+                    if (distanceSqr >= closestDistanceSqr) continue;
+                    closestDistanceSqr = distanceSqr;
+                    closestTarget = member.AimTarget;
+                }
             return closestTarget;
         }
 
@@ -552,6 +635,12 @@ namespace Strategy.Units
             Vector3 attackPosition =
                 point + directionFromTarget * (AttackRange * (WeaponData.IsMelee ? .5f : .85f));
 
+            bool melee = WeaponData.IsMelee;
+            Vector3 requestedGoal = attackPosition;
+            if (melee && _incompleteMeleeTarget == target && Time.time < _nextIncompleteMeleeRetry &&
+                (_incompleteMeleeGoal - requestedGoal).sqrMagnitude < .25f)
+                return;
+
             if (UnitPathQuery.Sample(_agent, attackPosition, AttackPositionSampleRadius, out NavMeshHit hit))
                 attackPosition = hit.position;
 
@@ -560,7 +649,18 @@ namespace Strategy.Units
                 return;
 
             _attackQuery ??= new UnitPathQuery();
-            _attackQuery.TrySetPath(_agent, attackPosition, out _, requireComplete: false);
+            bool accepted = _attackQuery.TrySetPath(_agent, attackPosition, out Vector3 resolved, requireComplete: false);
+            if (melee && (!accepted || (resolved - attackPosition).sqrMagnitude > .0625f ||
+                          (attackPosition - requestedGoal).sqrMagnitude > .25f))
+            {
+                _incompleteMeleeTarget = target;
+                _incompleteMeleeGoal = requestedGoal;
+                _nextIncompleteMeleeRetry = Time.time + IncompleteMeleeRetryDelay;
+            }
+            else
+            {
+                _incompleteMeleeTarget = null;
+            }
         }
 
         /// <summary>
@@ -619,6 +719,7 @@ namespace Strategy.Units
         {
             SetupTargetMask();
             _manualAttackTarget = null;
+            _manualAttackSquad = null;
             _aimTarget = null;
             StopAttack();
         }
@@ -803,7 +904,9 @@ namespace Strategy.Units
         /// </summary>
         protected bool IsTargetValid(Transform target)
         {
-            if (target == null || !target.gameObject.activeInHierarchy)
+            if (target == null || !target.gameObject.activeInHierarchy ||
+                target.GetComponentInParent<UnitCombat>() is { IsDead: true } ||
+                target.GetComponentInParent<BuildingHealth>() is { IsDead: true })
                 return false;
 
             if (target.GetComponentInParent<IDamageable>() is not Component damageable ||
